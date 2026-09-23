@@ -290,7 +290,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
           </div>
         </div>
         <div className="text-center text-[9.5px] text-slate-300 font-medium mt-1 drop-shadow">
-          LAKHWINDER SINGH (Operating as ShareInAir / CloudDrive Online) &bull; Legal Business Entity
+          CloudDrive Online Technologies &bull; Legal Business Entity
         </div>
       </footer>
 

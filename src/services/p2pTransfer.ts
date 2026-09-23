@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot, arrayUnion } from 'firebase/firestore';
+import { doc, setDoc, onSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
 
 export type P2PStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -7,7 +7,6 @@ export interface P2PFileTransferCallbacks {
   onStatusChange?: (status: P2PStatus) => void;
   onFileTransferProgress?: (fileId: string, percent: number, bytesTransferred: number) => void;
   onFileReceived?: (fileId: string, blob: Blob) => void;
-  onFileRequested?: (fileId: string) => Promise<File | Blob | null | undefined> | File | Blob | null | undefined;
   onError?: (err: any) => void;
 }
 
@@ -16,8 +15,6 @@ const ICE_SERVERS = {
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' },
   ],
 };
 
@@ -88,13 +85,8 @@ export class P2PTransferManager {
         if (data.answer && this.pc.signalingState === 'have-local-offer') {
           await this.pc.setRemoteDescription(new RTCSessionDescription(data.answer));
         }
-        const candidates = Array.isArray(data.receiverCandidates)
-          ? data.receiverCandidates
-          : data.receiverCandidate
-          ? [data.receiverCandidate]
-          : [];
-        if (candidates.length > 0 && this.pc.remoteDescription) {
-          for (const cand of candidates) {
+        if (Array.isArray(data.receiverCandidates) && this.pc.remoteDescription) {
+          for (const cand of data.receiverCandidates) {
             const key = JSON.stringify(cand);
             if (!this.seenCandidates.has(key)) {
               this.seenCandidates.add(key);
@@ -105,7 +97,7 @@ export class P2PTransferManager {
           }
         }
       } else {
-        if (data.offer && (this.pc.signalingState === 'stable' || this.pc.signalingState === 'have-local-offer')) {
+        if (data.offer && this.pc.signalingState === 'stable') {
           await this.pc.setRemoteDescription(new RTCSessionDescription(data.offer));
           const answer = await this.pc.createAnswer();
           await this.pc.setLocalDescription(answer);
@@ -113,13 +105,8 @@ export class P2PTransferManager {
             answer: { type: answer.type, sdp: answer.sdp },
           });
         }
-        const candidates = Array.isArray(data.senderCandidates)
-          ? data.senderCandidates
-          : data.senderCandidate
-          ? [data.senderCandidate]
-          : [];
-        if (candidates.length > 0 && this.pc.remoteDescription) {
-          for (const cand of candidates) {
+        if (Array.isArray(data.senderCandidates) && this.pc.remoteDescription) {
+          for (const cand of data.senderCandidates) {
             const key = JSON.stringify(cand);
             if (!this.seenCandidates.has(key)) {
               this.seenCandidates.add(key);
@@ -164,11 +151,7 @@ export class P2PTransferManager {
 
         this.pc.onicecandidate = (event) => {
           if (event.candidate && !this.isDestroyed) {
-            const cand = event.candidate.toJSON();
-            this.postSignal({
-              senderCandidate: cand,
-              senderCandidates: arrayUnion(cand),
-            });
+            this.postSignal({ senderCandidate: event.candidate.toJSON() });
           }
         };
 
@@ -199,7 +182,7 @@ export class P2PTransferManager {
             const data = await res.json();
             this.handleIncomingSignal(data);
           } catch {}
-        }, 1000);
+        }, 500);
       } else {
         // Receiver handles incoming data channel
         this.pc.ondatachannel = (event) => {
@@ -209,11 +192,7 @@ export class P2PTransferManager {
 
         this.pc.onicecandidate = (event) => {
           if (event.candidate && !this.isDestroyed) {
-            const cand = event.candidate.toJSON();
-            this.postSignal({
-              receiverCandidate: cand,
-              receiverCandidates: arrayUnion(cand),
-            });
+            this.postSignal({ receiverCandidate: event.candidate.toJSON() });
           }
         };
 
@@ -236,7 +215,7 @@ export class P2PTransferManager {
             const data = await res.json();
             this.handleIncomingSignal(data);
           } catch {}
-        }, 1000);
+        }, 500);
       }
     } catch (err) {
       console.warn('P2P initialization error:', err);
@@ -261,18 +240,11 @@ export class P2PTransferManager {
       this.callbacks.onError?.(err);
     };
 
-    channel.onmessage = async (event) => {
+    channel.onmessage = (event) => {
       if (typeof event.data === 'string') {
         try {
           const meta = JSON.parse(event.data);
-          if (meta.type === 'REQUEST_FILE' && meta.fileId) {
-            if (this.callbacks.onFileRequested) {
-              const requestedFile = await this.callbacks.onFileRequested(meta.fileId);
-              if (requestedFile) {
-                this.sendFile(meta.fileId, requestedFile);
-              }
-            }
-          } else if (meta.type === 'START_FILE') {
+          if (meta.type === 'START_FILE') {
             this.activeIncomingFileId = meta.fileId;
             this.incomingMimeType = meta.mimeType || 'application/octet-stream';
             this.incomingFileSize = meta.size;
@@ -299,18 +271,6 @@ export class P2PTransferManager {
         }
       }
     };
-  }
-
-  public requestFile(fileId: string): boolean {
-    if (!this.dataChannel || this.dataChannel.readyState !== 'open') {
-      return false;
-    }
-    try {
-      this.dataChannel.send(JSON.stringify({ type: 'REQUEST_FILE', fileId }));
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   public async sendFile(

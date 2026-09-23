@@ -307,11 +307,10 @@ export const AboutModal: React.FC<ModalProps> = ({ isOpen, onClose }) => {
                 <div className="mt-6 p-5 bg-slate-50 rounded-2xl border border-slate-200 text-slate-800">
                   <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 mb-2">Legal Business Entity Information</h3>
                   <div className="space-y-1.5 text-xs text-slate-700">
-                    <p><strong className="text-slate-900">Legal Name / Proprietor:</strong> LAKHWINDER SINGH</p>
-                    <p><strong className="text-slate-900">Business / Trade Name:</strong> CloudDrive Online / ShareInAir</p>
-                    <p><strong className="text-slate-900">Registered Entity Type:</strong> Sole Proprietorship / Individual Merchant</p>
+                    <p><strong className="text-slate-900">Business Legal Name:</strong> CloudDrive Online Technologies</p>
+                    <p><strong className="text-slate-900">Registered Entity Type:</strong> Sole Proprietorship / Private Tech Services</p>
                     <p><strong className="text-slate-900">Operational Support:</strong> support@shareinair.com</p>
-                    <p className="text-[11px] text-slate-500 mt-2">This platform (ShareInAir / CloudDrive Online) is officially owned and operated by <strong>LAKHWINDER SINGH</strong> for secure digital file transfers, cloud storage, and real-time collaboration services.</p>
+                    <p className="text-[11px] text-slate-500 mt-2">This platform (ShareInAir / CloudDrive Online) is owned and operated by the legal entity specified above for secure digital file transfers and cloud storage collaboration.</p>
                   </div>
                 </div>
 

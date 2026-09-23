@@ -1,4 +1,3 @@
-// ShareInAir Production Build v2.4.0 - Direct Upload & Legal Compliance Updated
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
@@ -6,7 +5,6 @@ import {
   signInWithPopup,
   signOut,
   onAuthStateChanged,
-  signInAnonymously,
   User,
 } from 'firebase/auth';
 import {
@@ -35,7 +33,7 @@ import {
 } from 'firebase/firestore';
 import { FileCategory, FileItem, Room } from '../types';
 import { getFileCategory } from '../utils/fileUtils';
-import { isStaticDeployment, setStaticDeploymentDetected, checkBackendAvailability } from '../utils/apiUtils';
+import { isStaticDeployment, setStaticDeploymentDetected } from '../utils/apiUtils';
 import firebaseConfigJson from '../../firebase-applet-config.json';
 
 export const firebaseConfig = {
@@ -69,18 +67,6 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
-
-// Automatically ensure client has an active Firebase Auth session (anonymous or Google)
-// This guarantees Firebase Storage and Firestore rules authorize direct browser uploads on any domain!
-if (typeof window !== 'undefined') {
-  onAuthStateChanged(auth, (user) => {
-    if (!user) {
-      signInAnonymously(auth).catch((err) => {
-        console.warn('Anonymous auth init notice:', err?.message || err);
-      });
-    }
-  });
-}
 
 // CRITICAL: Bind to the exact Firestore database instance requested with undefined safety
 export const db = (() => {
@@ -273,12 +259,9 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
   try {
     let roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
     if (!roomSnap.exists()) {
-      // Retry up to 4 times with 600ms intervals to handle write propagation delay across devices
-      for (let attempt = 0; attempt < 4; attempt++) {
-        await new Promise((r) => setTimeout(r, 600));
-        roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
-        if (roomSnap.exists()) break;
-      }
+      // Retry once after 350ms to handle ephemeral network or write propagation delay
+      await new Promise((r) => setTimeout(r, 350));
+      roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
       if (!roomSnap.exists()) {
         return null;
       }
@@ -545,19 +528,11 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-let _isStorageDisabled = (() => {
-  try {
-    return typeof window !== 'undefined' && sessionStorage.getItem('airshare_fb_storage_disabled') === 'true';
-  } catch {
-    return false;
-  }
-})();
-
-const FIRESTORE_CHUNK_SIZE = 512 * 1024; // 512KB binary, optimal balance of write speed and low doc count
-const PARALLEL_FIRESTORE_WORKERS = 2; // 2 concurrent streams to prevent Firestore WebChannel contention
+const FIRESTORE_CHUNK_SIZE = 384 * 1024; // 384KB binary (~512KB base64), safe under 1MB Firestore doc limit
+const PARALLEL_FIRESTORE_WORKERS = 3; // 3 parallel streams for high throughput without choking WebChannel
 
 /**
- * Uploads file chunks to Firestore subcollection in parallel with real-time progressive streaming
+ * Uploads file chunks to Firestore subcollection in parallel for high-speed transfers
  */
 export async function uploadChunksToFirestore(
   code: string,
@@ -567,52 +542,34 @@ export async function uploadChunksToFirestore(
 ): Promise<number> {
   const cleanCode = code.trim().toUpperCase();
   const buffer = await file.arrayBuffer();
-  const totalChunks = Math.max(1, Math.ceil(buffer.byteLength / FIRESTORE_CHUNK_SIZE));
+  const totalChunks = Math.ceil(buffer.byteLength / FIRESTORE_CHUNK_SIZE);
   const startTime = Date.now();
 
   let completedBytes = 0;
   let nextChunkIndex = 0;
   let isDone = false;
-  let highestReportedBytes = 0;
-  const chunkInFlightProgress = new Map<number, number>();
 
-  // Report initial progress immediately
-  onProgress?.(1, Math.min(buffer.byteLength, 1024), 'Starting...');
-
-  // Real-time smooth progress ticker running every 100ms
+  // Real-time smooth progress ticker running every 200ms
   const ticker = setInterval(() => {
     if (isDone || cancelledUploads.has(fileId)) return;
     const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
-    
-    // Sum completed bytes + in-flight estimated progress
-    let inFlightBytes = 0;
-    chunkInFlightProgress.forEach((b) => { inFlightBytes += b; });
-    const totalEstimatedLoaded = Math.max(
-      highestReportedBytes,
-      Math.min(buffer.byteLength * 0.98, completedBytes + inFlightBytes)
-    );
-    highestReportedBytes = totalEstimatedLoaded;
-    
-    const pct = Math.min(99, Math.max(1, Math.round((totalEstimatedLoaded / (buffer.byteLength || 1)) * 100)));
-    const speedBytes = totalEstimatedLoaded / elapsed;
+    const pct = Math.min(99, Math.round((completedBytes / buffer.byteLength) * 100));
+    const speedBytes = completedBytes / elapsed;
     const speedStr =
       speedBytes >= 1024 * 1024
         ? `${(speedBytes / (1024 * 1024)).toFixed(1)} MB/s`
         : `${Math.round(speedBytes / 1024)} KB/s`;
 
-    onProgress?.(pct, Math.round(totalEstimatedLoaded), speedStr);
-  }, 100);
+    onProgress?.(pct, completedBytes, speedStr);
+  }, 200);
 
   const uploadWithTimeout = async (chunkIndex: number): Promise<void> => {
     const start = chunkIndex * FIRESTORE_CHUNK_SIZE;
     const end = Math.min(buffer.byteLength, start + FIRESTORE_CHUNK_SIZE);
     const chunkSize = end - start;
 
-    chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.25));
-
     const chunkBuf = buffer.slice(start, end);
     const base64Data = arrayBufferToBase64(chunkBuf);
-    chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.5));
 
     const chunkDocRef = doc(db, 'rooms', cleanCode, 'file_chunks', `${fileId}_part_${chunkIndex}`);
 
@@ -622,7 +579,6 @@ export async function uploadChunksToFirestore(
         throw new Error('Upload cancelled');
       }
       try {
-        chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.75));
         await Promise.race([
           setDoc(chunkDocRef, {
             fileId,
@@ -632,13 +588,11 @@ export async function uploadChunksToFirestore(
             createdAt: Date.now(),
           }),
           new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Chunk ${chunkIndex + 1}/${totalChunks} write timeout`)), 30000)
+            setTimeout(() => reject(new Error(`Chunk ${chunkIndex} write timeout`)), 12000)
           ),
         ]);
 
-        chunkInFlightProgress.delete(chunkIndex);
         completedBytes += chunkSize;
-        highestReportedBytes = Math.max(highestReportedBytes, completedBytes);
         const pct = Math.min(99, Math.round((completedBytes / buffer.byteLength) * 100));
         const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
         const speedBytes = completedBytes / elapsed;
@@ -651,14 +605,13 @@ export async function uploadChunksToFirestore(
         return;
       } catch (err: any) {
         lastError = err;
-        console.warn(`[Firestore Upload] Chunk ${chunkIndex + 1}/${totalChunks} attempt ${attempt} notice:`, err?.message || err);
+        console.warn(`[Firestore Upload] Chunk ${chunkIndex} attempt ${attempt} warning:`, err?.message || err);
         if (attempt < 3) {
-          await new Promise((r) => setTimeout(r, 400 * attempt));
+          await new Promise((r) => setTimeout(r, 350 * attempt));
         }
       }
     }
-    chunkInFlightProgress.delete(chunkIndex);
-    throw lastError || new Error(`Failed to upload chunk ${chunkIndex + 1} of ${totalChunks}`);
+    throw lastError || new Error(`Failed to upload chunk ${chunkIndex}`);
   };
 
   const worker = async () => {
@@ -714,7 +667,7 @@ export async function fetchFileFromFirestoreChunks(
         const snap = await Promise.race([
           getDoc(chunkDocRef),
           new Promise<any>((_, reject) =>
-            setTimeout(() => reject(new Error('Fetch chunk timeout')), 30000)
+            setTimeout(() => reject(new Error('Fetch chunk timeout')), 10000)
           ),
         ]);
         if (!snap || !snap.exists()) {
@@ -750,7 +703,7 @@ export async function fetchFileFromFirestoreChunks(
 }
 
 /**
- * Direct upload to Firebase Cloud Storage with resilient handshake
+ * Direct upload to Firebase Cloud Storage (Client-side, works on Cloudflare Pages with zero backend server)
  */
 export async function uploadToFirebaseStorageDirect(
   code: string,
@@ -758,16 +711,13 @@ export async function uploadToFirebaseStorageDirect(
   fileId: string,
   onProgress?: (percent: number, bytesTransferred: number, speed?: string) => void
 ): Promise<string> {
-  if (_isStorageDisabled) {
-    throw new Error('Firebase Storage is not enabled');
-  }
-
   const cleanCode = code.trim().toUpperCase();
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `rooms/${cleanCode}/${fileId}_${safeName}`;
   const fileRef = storageRef(storage, path);
   const uploadTask = uploadBytesResumable(fileRef, file);
 
+  const startTime = Date.now();
   let lastReport = Date.now();
   let lastBytes = 0;
   let speedStr = '';
@@ -777,19 +727,14 @@ export async function uploadToFirebaseStorageDirect(
     const timeout = setTimeout(() => {
       if (!hasProgressed) {
         try { uploadTask.cancel(); } catch {}
-        _isStorageDisabled = true;
-        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
-        reject(new Error('Firebase Storage initial handshake timeout'));
+        reject(new Error('Firebase Storage timeout'));
       }
-    }, 2500);
+    }, 4000);
 
     uploadTask.on(
       'state_changed',
       (snapshot) => {
-        if (snapshot.bytesTransferred > 0) {
-          hasProgressed = true;
-          clearTimeout(timeout);
-        }
+        hasProgressed = true;
         const now = Date.now();
         const dt = (now - lastReport) / 1000;
         if (dt >= 0.2 || snapshot.bytesTransferred === snapshot.totalBytes) {
@@ -806,13 +751,11 @@ export async function uploadToFirebaseStorageDirect(
           lastBytes = snapshot.bytesTransferred;
         }
 
-        const pct = Math.min(100, Math.round((snapshot.bytesTransferred / (snapshot.totalBytes || 1)) * 100));
+        const pct = Math.round((snapshot.bytesTransferred / (snapshot.totalBytes || 1)) * 100);
         onProgress?.(pct, snapshot.bytesTransferred, speedStr);
       },
       (error) => {
         clearTimeout(timeout);
-        _isStorageDisabled = true;
-        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
         reject(error);
       },
       async () => {
@@ -1161,10 +1104,9 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // 2. Determine backend capability proactively
-  const hasServer = await checkBackendAvailability();
-  const isStatic = !hasServer || isStaticDeployment();
-  const DIRECT_UPLOAD_LIMIT = 200 * 1024 * 1024; // 200MB threshold for server direct stream
+  // 2. Decide storage strategy based on size (WeTransfer-grade continuous single-stream upload for files up to 200MB, chunked stream for massive 200MB - 2GB+ files)
+  const isStatic = isStaticDeployment();
+  const DIRECT_UPLOAD_LIMIT = 200 * 1024 * 1024; // 200MB threshold: gives max ISP line throughput (10-15s for 64MB+)
 
   if (!isStatic && file.size <= DIRECT_UPLOAD_LIMIT) {
     try {
@@ -1257,7 +1199,6 @@ export async function uploadFileUniversally(
           if (xhr.status >= 200 && xhr.status < 300) {
             const contentType = xhr.getResponseHeader('Content-Type') || '';
             if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
-              setStaticDeploymentDetected(true);
               reject(new Error('Static deploy: backend upload endpoint not available'));
               return;
             }
@@ -1267,15 +1208,12 @@ export async function uploadFileUniversally(
               reject(new Error('Invalid response from server'));
             }
           } else {
-            if (xhr.status === 404 || xhr.status === 405) {
-              setStaticDeploymentDetected(true);
-            }
             reject(new Error(`Upload failed with status ${xhr.status}`));
           }
         };
 
-        xhr.onerror = () => { cleanup(); setStaticDeploymentDetected(true); reject(new Error('Network error during upload')); };
-        xhr.timeout = 45000;
+        xhr.onerror = () => { cleanup(); reject(new Error('Network error during upload')); };
+        xhr.timeout = 300000;
         xhr.ontimeout = () => { cleanup(); reject(new Error('Upload timed out')); };
         xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
         xhr.send(formData);
@@ -1292,14 +1230,35 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String(err?.message).toLowerCase().includes('cancel') || String(err?.message).toLowerCase().includes('abort')) {
         throw new Error('Upload cancelled');
       }
-      console.warn('Backend HTTP upload unavailable, uploading directly via Firestore:', err?.message || err);
-      if (file.size <= 600 * 1024) {
-        onProgress?.(100, file.size, 'Done');
-      } else {
-        chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
-          onProgress?.(pct, bytes, speed);
-        });
-        isChunkedInFirestore = true;
+      console.warn('Fast multipart upload notice (fallback to HTTP chunks or direct Firebase):', err);
+      try {
+        const httpFile = await uploadLargeFileInHttpChunks(
+          cleanCode,
+          file,
+          fileId,
+          (pct, loaded, speed) => {
+            onProgress?.(pct, loaded, speed);
+          },
+          { ...uploaderInfo, folderName }
+        );
+        finalDownloadUrl = httpFile.downloadUrl || '';
+        finalStoragePath = httpFile.storagePath || '';
+      } catch (httpErr) {
+        if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
+          throw new Error('Upload cancelled');
+        }
+        console.warn('Backend HTTP upload unavailable (Cloudflare/static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
+        try {
+          finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
+            onProgress?.(pct, bytes, speed);
+          });
+        } catch (storageErr) {
+          console.warn('Firebase Storage direct upload notice (using Firestore chunks):', storageErr);
+          chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
+            onProgress?.(pct, bytes, speed);
+          });
+          isChunkedInFirestore = true;
+        }
       }
     }
   } else if (!isStatic) {
@@ -1320,19 +1279,34 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.warn('Backend HTTP chunk upload unavailable, falling back to Firestore chunks:', httpErr);
-      chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
-        onProgress?.(pct, bytes, speed);
-      });
-      isChunkedInFirestore = true;
+      console.warn('Backend HTTP chunk upload unavailable (Cloudflare/static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
+      try {
+        finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
+          onProgress?.(pct, bytes, speed);
+        });
+      } catch (storageErr) {
+        console.warn('Firebase Storage direct upload notice (using Firestore chunks):', storageErr);
+        chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
+          onProgress?.(pct, bytes, speed);
+        });
+        isChunkedInFirestore = true;
+      }
     }
   } else {
-    // Static Deployment (e.g. Cloudflare Pages / Vercel / Netlify / Custom Domain): Direct P2P stream
-    // Guarantees immediate zero-hang instant readiness for WebRTC direct transfer
+    // Static Deployment (e.g. Cloudflare Pages / Custom Domain): Direct client upload to Firestore chunks
+    // Guarantees immediate zero-server upload and persistence across devices
     if (file.size <= 600 * 1024) {
       onProgress?.(100, file.size, 'Done');
     } else {
-      onProgress?.(100, file.size, 'Ready for P2P Transfer');
+      chunkCount = await uploadChunksToFirestore(
+        cleanCode,
+        file,
+        fileId,
+        (pct, bytes, speed) => {
+          onProgress?.(pct, bytes, speed);
+        }
+      );
+      isChunkedInFirestore = true;
     }
   }
 
@@ -1353,8 +1327,8 @@ export async function uploadFileUniversally(
     } catch {}
   }
 
-  // For files between 600KB and 3MB on any environment, ensure Firestore chunks exist if no server download URL was generated
-  if (!isChunkedInFirestore && !finalDownloadUrl && file.size > 600 * 1024 && file.size <= 3 * 1024 * 1024) {
+  // For files over 600KB on any environment, ensure Firestore chunks exist if no server download URL was generated
+  if (!isChunkedInFirestore && !finalDownloadUrl && file.size > 600 * 1024) {
     try {
       chunkCount = await uploadChunksToFirestore(
         cleanCode,

@@ -1229,10 +1229,13 @@ export default function App() {
     }, 4500);
 
     try {
-      // 1. If code exists, check Firestore fully with retries
+      // 1. If code exists, check Firestore first (with 2.5s maximum timeout so we never hang)
       let firestoreRoom: Room | null = null;
       if (codeToJoin) {
-        firestoreRoom = await getRoomFromFirestore(codeToJoin).catch(() => null);
+        firestoreRoom = await Promise.race([
+          getRoomFromFirestore(codeToJoin),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]).catch(() => null);
       }
 
       const existingFilesToSend = firestoreRoom?.files || activeRoom?.files || [];
@@ -1357,9 +1360,11 @@ export default function App() {
           setActiveRoom(fallbackHostRoom);
           setCodeError(null);
           setStep('upload');
-          createOrUpdateRoomInFirestore(fallbackHostRoom).catch((e) =>
-            console.warn('Firestore room initial sync notice:', e)
-          );
+          if (!codeToJoin || existingFiles.length > 0) {
+            createOrUpdateRoomInFirestore(fallbackHostRoom).catch((e) =>
+              console.warn('Firestore room initial sync notice:', e)
+            );
+          }
           try {
             localStorage.setItem('airshare_active_room_code', fallbackHostRoom.code);
             localStorage.setItem('airshare_user_role_' + fallbackHostRoom.code, 'sender');
@@ -1371,42 +1376,7 @@ export default function App() {
           return;
         }
 
-        if (codeToJoin) {
-          throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
-        }
-
-        const targetCode = generateRoomCode();
-        const fallbackReceiverRoom: Room = {
-          code: targetCode,
-          roomName: cleanRoomName || `Room #${targetCode}`,
-          isPaused: false,
-          isEnded: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          allowMemberUploads: true,
-          members: [
-            { id: 'host', name: 'Host', color: 'sky', isHost: true, joinedAt: Date.now() },
-            {
-              id: myMemberProfile.id,
-              name: myMemberProfile.name,
-              color: myMemberProfile.color,
-              isHost: false,
-              joinedAt: Date.now(),
-              canUpload: true,
-            },
-          ],
-          files: [],
-        };
-        setActiveRoom(fallbackReceiverRoom);
-        setCodeError(null);
-        setStep('upload');
-        createOrUpdateRoomInFirestore(fallbackReceiverRoom).catch(() => {});
-        try {
-          localStorage.setItem('airshare_active_room_code', fallbackReceiverRoom.code);
-          localStorage.setItem('airshare_user_role_' + fallbackReceiverRoom.code, 'receiver');
-        } catch {}
-        updateUrlCode(fallbackReceiverRoom.code);
-        return;
+        throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
       }
 
       const data = serverData;
@@ -1558,7 +1528,42 @@ export default function App() {
         err?.message?.toLowerCase().includes('not found') ||
         err?.message?.toLowerCase().includes('does not exist');
 
-
+      // Resilient fallback for receiver: only if it's NOT a "room not found" error
+      if (isReceiverJoin && codeToJoin && !isNotFound) {
+        const cleanCode = codeToJoin.trim().toUpperCase();
+        const fallbackRoom: Room = {
+          code: cleanCode,
+          isPaused: false,
+          isEnded: false,
+          allowMemberUploads: allowUploadsOption !== undefined ? allowUploadsOption : false,
+          hostId: '',
+          hostName: myMemberProfile.name || getRandomNickname(),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          files: [],
+          members: [
+            {
+              id: myMemberProfile.id,
+              name: myMemberProfile.name,
+              color: myMemberProfile.color,
+              isHost: false,
+              joinedAt: Date.now(),
+            },
+          ],
+        };
+        setActiveRoom(fallbackRoom);
+        setCodeError(null);
+        setStep('upload');
+        updateUrlCode(cleanCode);
+        try {
+          localStorage.setItem('airshare_active_room_code', cleanCode);
+          sessionStorage.setItem('airshare_user_role_' + cleanCode, assignedRole);
+          localStorage.setItem('airshare_user_role_' + cleanCode, assignedRole);
+          localStorage.removeItem('airshare_ended_' + cleanCode);
+        } catch {}
+        addToast('Joined Room', `Connected to Room ${cleanCode}`, 'success');
+        return;
+      }
 
       const finalMsg = isNotFound ? 'Room does not exist. Please check the code.' : (err?.message || 'Room does not exist');
 
@@ -1928,18 +1933,7 @@ export default function App() {
 
     const currentCode = activeRoom.code;
     const p2p = new P2PTransferManager({
-      onStatusChange: (status) => {
-        setP2pStatus(status);
-        if (status === 'connected' && userRole === 'sender') {
-          // Proactively send cached files to connected receiver
-          localFilesMapRef.current.forEach((file, fileId) => {
-            p2p.sendFile(fileId, file);
-          });
-        }
-      },
-      onFileRequested: (fileId) => {
-        return localFilesMapRef.current.get(fileId);
-      },
+      onStatusChange: (status) => setP2pStatus(status),
       onFileReceived: (fileId, blob) => {
         const blobUrl = URL.createObjectURL(blob);
         blobUrlCacheRef.current.set(fileId, blobUrl);
