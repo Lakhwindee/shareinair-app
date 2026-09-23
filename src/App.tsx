@@ -1229,13 +1229,10 @@ export default function App() {
     }, 4500);
 
     try {
-      // 1. If code exists, check Firestore first (with 2.5s maximum timeout so we never hang)
+      // 1. If code exists, check Firestore fully with retries
       let firestoreRoom: Room | null = null;
       if (codeToJoin) {
-        firestoreRoom = await Promise.race([
-          getRoomFromFirestore(codeToJoin),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
-        ]).catch(() => null);
+        firestoreRoom = await getRoomFromFirestore(codeToJoin).catch(() => null);
       }
 
       const existingFilesToSend = firestoreRoom?.files || activeRoom?.files || [];
@@ -1376,7 +1373,11 @@ export default function App() {
           return;
         }
 
-        const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
+        if (codeToJoin) {
+          throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
+        }
+
+        const targetCode = generateRoomCode();
         const fallbackReceiverRoom: Room = {
           code: targetCode,
           roomName: cleanRoomName || `Room #${targetCode}`,
