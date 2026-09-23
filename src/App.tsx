@@ -1560,42 +1560,7 @@ export default function App() {
         err?.message?.toLowerCase().includes('not found') ||
         err?.message?.toLowerCase().includes('does not exist');
 
-      // Resilient fallback for receiver: only if it's NOT a "room not found" error
-      if (isReceiverJoin && codeToJoin && !isNotFound) {
-        const cleanCode = codeToJoin.trim().toUpperCase();
-        const fallbackRoom: Room = {
-          code: cleanCode,
-          isPaused: false,
-          isEnded: false,
-          allowMemberUploads: allowUploadsOption !== undefined ? allowUploadsOption : false,
-          hostId: '',
-          hostName: myMemberProfile.name || getRandomNickname(),
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          files: [],
-          members: [
-            {
-              id: myMemberProfile.id,
-              name: myMemberProfile.name,
-              color: myMemberProfile.color,
-              isHost: false,
-              joinedAt: Date.now(),
-            },
-          ],
-        };
-        setActiveRoom(fallbackRoom);
-        setCodeError(null);
-        setStep('upload');
-        updateUrlCode(cleanCode);
-        try {
-          localStorage.setItem('airshare_active_room_code', cleanCode);
-          sessionStorage.setItem('airshare_user_role_' + cleanCode, assignedRole);
-          localStorage.setItem('airshare_user_role_' + cleanCode, assignedRole);
-          localStorage.removeItem('airshare_ended_' + cleanCode);
-        } catch {}
-        addToast('Joined Room', `Connected to Room ${cleanCode}`, 'success');
-        return;
-      }
+
 
       const finalMsg = isNotFound ? 'Room does not exist. Please check the code.' : (err?.message || 'Room does not exist');
 
