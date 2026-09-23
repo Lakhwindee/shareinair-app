@@ -755,6 +755,10 @@ export async function uploadToFirebaseStorageDirect(
   fileId: string,
   onProgress?: (percent: number, bytesTransferred: number, speed?: string) => void
 ): Promise<string> {
+  if (_isStorageDisabled) {
+    throw new Error('Firebase Storage is not enabled');
+  }
+
   const cleanCode = code.trim().toUpperCase();
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `rooms/${cleanCode}/${fileId}_${safeName}`;
@@ -770,9 +774,11 @@ export async function uploadToFirebaseStorageDirect(
     const timeout = setTimeout(() => {
       if (!hasProgressed) {
         try { uploadTask.cancel(); } catch {}
+        _isStorageDisabled = true;
+        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
         reject(new Error('Firebase Storage initial handshake timeout'));
       }
-    }, 15000);
+    }, 2500);
 
     uploadTask.on(
       'state_changed',
@@ -802,6 +808,8 @@ export async function uploadToFirebaseStorageDirect(
       },
       (error) => {
         clearTimeout(timeout);
+        _isStorageDisabled = true;
+        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
         reject(error);
       },
       async () => {
@@ -1317,32 +1325,23 @@ export async function uploadFileUniversally(
     }
   } else {
     // Static Deployment (e.g. Cloudflare Pages / Vercel / Netlify / Custom Domain): Direct client upload
-    // Guarantees immediate zero-server upload and persistence across devices
+    // Guarantees immediate zero-server upload without hanging on unconfigured storage
     if (file.size <= 600 * 1024) {
       onProgress?.(100, file.size, 'Done');
     } else {
       try {
-        finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
-          onProgress?.(pct, bytes, speed);
-        });
-      } catch (storageErr) {
-        console.warn('Firebase Storage upload notice, using P2P / Firestore chunks fallback:', storageErr);
-        if (file.size <= 3 * 1024 * 1024) {
-          try {
-            chunkCount = await uploadChunksToFirestore(
-              cleanCode,
-              file,
-              fileId,
-              (pct, bytes, speed) => {
-                onProgress?.(pct, bytes, speed);
-              }
-            );
-            isChunkedInFirestore = true;
-          } catch {}
-        } else {
-          // Large files (> 3MB) on static deploy use WebRTC P2P direct stream - instant 100% readiness
-          onProgress?.(100, file.size, 'Ready for P2P Transfer');
-        }
+        chunkCount = await uploadChunksToFirestore(
+          cleanCode,
+          file,
+          fileId,
+          (pct, bytes, speed) => {
+            onProgress?.(pct, bytes, speed);
+          }
+        );
+        isChunkedInFirestore = true;
+      } catch (chunkErr) {
+        console.warn('Firestore chunk upload notice, using P2P transfer readiness:', chunkErr);
+        onProgress?.(100, file.size, 'Ready for P2P Transfer');
       }
     }
   }

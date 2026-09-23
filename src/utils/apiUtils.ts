@@ -17,6 +17,10 @@ export function isStaticDeployment(): boolean {
     hostname.includes('pages.dev') ||
     hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
+    hostname.includes('netlify.app') ||
+    hostname.includes('vercel.app') ||
+    hostname === 'shareinair.com' ||
+    hostname.endsWith('.shareinair.com') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
@@ -37,23 +41,28 @@ export function setStaticDeploymentDetected(isStatic: boolean) {
 export async function checkBackendAvailability(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if (_isStaticDetected !== null) return !_isStaticDetected;
-  if (_backendCheckPromise) return _backendCheckPromise;
 
   const hostname = window.location.hostname.toLowerCase();
   if (
     hostname.includes('pages.dev') ||
     hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
+    hostname.includes('netlify.app') ||
+    hostname.includes('vercel.app') ||
+    hostname === 'shareinair.com' ||
+    hostname.endsWith('.shareinair.com') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
     return false;
   }
 
+  if (_backendCheckPromise) return _backendCheckPromise;
+
   _backendCheckPromise = (async () => {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
+      const timeout = setTimeout(() => controller.abort(), 1200);
       const res = await fetch(`/api/health?_t=${Date.now()}`, {
         signal: controller.signal,
         cache: 'no-store',

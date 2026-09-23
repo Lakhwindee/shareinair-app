@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { doc, setDoc, onSnapshot, arrayUnion } from 'firebase/firestore';
 import { db } from './firebase';
 
 export type P2PStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -16,6 +16,8 @@ const ICE_SERVERS = {
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
   ],
 };
 
@@ -86,8 +88,13 @@ export class P2PTransferManager {
         if (data.answer && this.pc.signalingState === 'have-local-offer') {
           await this.pc.setRemoteDescription(new RTCSessionDescription(data.answer));
         }
-        if (Array.isArray(data.receiverCandidates) && this.pc.remoteDescription) {
-          for (const cand of data.receiverCandidates) {
+        const candidates = Array.isArray(data.receiverCandidates)
+          ? data.receiverCandidates
+          : data.receiverCandidate
+          ? [data.receiverCandidate]
+          : [];
+        if (candidates.length > 0 && this.pc.remoteDescription) {
+          for (const cand of candidates) {
             const key = JSON.stringify(cand);
             if (!this.seenCandidates.has(key)) {
               this.seenCandidates.add(key);
@@ -98,7 +105,7 @@ export class P2PTransferManager {
           }
         }
       } else {
-        if (data.offer && this.pc.signalingState === 'stable') {
+        if (data.offer && (this.pc.signalingState === 'stable' || this.pc.signalingState === 'have-local-offer')) {
           await this.pc.setRemoteDescription(new RTCSessionDescription(data.offer));
           const answer = await this.pc.createAnswer();
           await this.pc.setLocalDescription(answer);
@@ -106,8 +113,13 @@ export class P2PTransferManager {
             answer: { type: answer.type, sdp: answer.sdp },
           });
         }
-        if (Array.isArray(data.senderCandidates) && this.pc.remoteDescription) {
-          for (const cand of data.senderCandidates) {
+        const candidates = Array.isArray(data.senderCandidates)
+          ? data.senderCandidates
+          : data.senderCandidate
+          ? [data.senderCandidate]
+          : [];
+        if (candidates.length > 0 && this.pc.remoteDescription) {
+          for (const cand of candidates) {
             const key = JSON.stringify(cand);
             if (!this.seenCandidates.has(key)) {
               this.seenCandidates.add(key);
@@ -152,7 +164,11 @@ export class P2PTransferManager {
 
         this.pc.onicecandidate = (event) => {
           if (event.candidate && !this.isDestroyed) {
-            this.postSignal({ senderCandidate: event.candidate.toJSON() });
+            const cand = event.candidate.toJSON();
+            this.postSignal({
+              senderCandidate: cand,
+              senderCandidates: arrayUnion(cand),
+            });
           }
         };
 
@@ -183,7 +199,7 @@ export class P2PTransferManager {
             const data = await res.json();
             this.handleIncomingSignal(data);
           } catch {}
-        }, 500);
+        }, 1000);
       } else {
         // Receiver handles incoming data channel
         this.pc.ondatachannel = (event) => {
@@ -193,7 +209,11 @@ export class P2PTransferManager {
 
         this.pc.onicecandidate = (event) => {
           if (event.candidate && !this.isDestroyed) {
-            this.postSignal({ receiverCandidate: event.candidate.toJSON() });
+            const cand = event.candidate.toJSON();
+            this.postSignal({
+              receiverCandidate: cand,
+              receiverCandidates: arrayUnion(cand),
+            });
           }
         };
 
@@ -216,7 +236,7 @@ export class P2PTransferManager {
             const data = await res.json();
             this.handleIncomingSignal(data);
           } catch {}
-        }, 500);
+        }, 1000);
       }
     } catch (err) {
       console.warn('P2P initialization error:', err);
