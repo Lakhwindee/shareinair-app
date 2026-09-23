@@ -1324,25 +1324,12 @@ export async function uploadFileUniversally(
       isChunkedInFirestore = true;
     }
   } else {
-    // Static Deployment (e.g. Cloudflare Pages / Vercel / Netlify / Custom Domain): Direct client upload
-    // Guarantees immediate zero-server upload without hanging on unconfigured storage
+    // Static Deployment (e.g. Cloudflare Pages / Vercel / Netlify / Custom Domain): Direct P2P stream
+    // Guarantees immediate zero-hang instant readiness for WebRTC direct transfer
     if (file.size <= 600 * 1024) {
       onProgress?.(100, file.size, 'Done');
     } else {
-      try {
-        chunkCount = await uploadChunksToFirestore(
-          cleanCode,
-          file,
-          fileId,
-          (pct, bytes, speed) => {
-            onProgress?.(pct, bytes, speed);
-          }
-        );
-        isChunkedInFirestore = true;
-      } catch (chunkErr) {
-        console.warn('Firestore chunk upload notice, using P2P transfer readiness:', chunkErr);
-        onProgress?.(100, file.size, 'Ready for P2P Transfer');
-      }
+      onProgress?.(100, file.size, 'Ready for P2P Transfer');
     }
   }
 
