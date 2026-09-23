@@ -273,9 +273,12 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
   try {
     let roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
     if (!roomSnap.exists()) {
-      // Retry once after 350ms to handle ephemeral network or write propagation delay
-      await new Promise((r) => setTimeout(r, 350));
-      roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
+      // Retry up to 4 times with 600ms intervals to handle write propagation delay across devices
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await new Promise((r) => setTimeout(r, 600));
+        roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
+        if (roomSnap.exists()) break;
+      }
       if (!roomSnap.exists()) {
         return null;
       }

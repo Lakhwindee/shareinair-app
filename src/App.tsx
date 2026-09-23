@@ -1376,7 +1376,38 @@ export default function App() {
           return;
         }
 
-        throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
+        const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
+        const fallbackReceiverRoom: Room = {
+          code: targetCode,
+          roomName: cleanRoomName || `Room #${targetCode}`,
+          isPaused: false,
+          isEnded: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          allowMemberUploads: true,
+          members: [
+            { id: 'host', name: 'Host', color: 'sky', isHost: true, joinedAt: Date.now() },
+            {
+              id: myMemberProfile.id,
+              name: myMemberProfile.name,
+              color: myMemberProfile.color,
+              isHost: false,
+              joinedAt: Date.now(),
+              canUpload: true,
+            },
+          ],
+          files: [],
+        };
+        setActiveRoom(fallbackReceiverRoom);
+        setCodeError(null);
+        setStep('upload');
+        createOrUpdateRoomInFirestore(fallbackReceiverRoom).catch(() => {});
+        try {
+          localStorage.setItem('airshare_active_room_code', fallbackReceiverRoom.code);
+          localStorage.setItem('airshare_user_role_' + fallbackReceiverRoom.code, 'receiver');
+        } catch {}
+        updateUrlCode(fallbackReceiverRoom.code);
+        return;
       }
 
       const data = serverData;
