@@ -1357,11 +1357,9 @@ export default function App() {
           setActiveRoom(fallbackHostRoom);
           setCodeError(null);
           setStep('upload');
-          if (!codeToJoin || existingFiles.length > 0) {
-            createOrUpdateRoomInFirestore(fallbackHostRoom).catch((e) =>
-              console.warn('Firestore room initial sync notice:', e)
-            );
-          }
+          createOrUpdateRoomInFirestore(fallbackHostRoom).catch((e) =>
+            console.warn('Firestore room initial sync notice:', e)
+          );
           try {
             localStorage.setItem('airshare_active_room_code', fallbackHostRoom.code);
             localStorage.setItem('airshare_user_role_' + fallbackHostRoom.code, 'sender');
