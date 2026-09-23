@@ -1,0 +1,6 @@
+{
+  "name": "ShareInAir - Instant File Transfer",
+  "description": "High-performance instant P2P and cloud file transfer with rooms, code generator, and an enterprise-grade /admin monitoring and management console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,339 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Sparkles,
+  Layers,
+  Info,
+  ExternalLink,
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  Play,
+  ChevronDown,
+  ChevronUp,
+  CheckCircle2,
+  Megaphone,
+} from 'lucide-react';
+import {
+  PromotionCampaign,
+  getAllActiveCampaigns,
+  saveUserCampaign,
+} from '../data/promotions';
+import { StoryModal } from './StoryModal';
+import { CampaignStudioModal } from './CampaignStudioModal';
+import { PromoteInfoModal } from './PromoteInfoModal';
+import { PricingModal, AboutModal, ContactModal, TermsModal, HowItWorksModal } from './MarketingModals';
+
+interface WeTransferBackgroundProps {
+  children?: React.ReactNode;
+  activeCampaignIndex: number;
+  onCampaignChange: (index: number) => void;
+  isPausedCampaigns: boolean;
+  onTogglePauseCampaigns: () => void;
+  isStoryOpen?: boolean;
+  onOpenStory?: () => void;
+  onCloseStory?: () => void;
+  isPromoteInfoOpen?: boolean;
+  onOpenPromoteInfo?: () => void;
+  onClosePromoteInfo?: () => void;
+  isCampaignStudioOpen?: boolean;
+  onOpenCampaignStudio?: () => void;
+  onCloseCampaignStudio?: () => void;
+  onShowToast?: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
+  onRequestUpgrade?: () => void;
+}
+
+export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
+  children,
+  activeCampaignIndex,
+  onCampaignChange,
+  isPausedCampaigns,
+  onTogglePauseCampaigns,
+  isStoryOpen: externalIsStoryOpen,
+  onOpenStory,
+  onCloseStory,
+  isPromoteInfoOpen: externalIsPromoteInfoOpen,
+  onOpenPromoteInfo,
+  onClosePromoteInfo,
+  isCampaignStudioOpen: externalIsStudioOpen,
+  onOpenCampaignStudio,
+  onCloseCampaignStudio,
+  onShowToast = (_title: string, _message: string, _type?: 'success' | 'error' | 'info') => {},
+  onRequestUpgrade
+}) => {
+  const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(getAllActiveCampaigns());
+  const [internalStoryOpen, setInternalStoryOpen] = useState(false);
+  const [internalPromoteOpen, setInternalPromoteOpen] = useState(false);
+  const [internalStudioOpen, setInternalStudioOpen] = useState(false);
+  const [isPromoCardMinimized, setIsPromoCardMinimized] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [showPricing, setShowPricing] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
+  const [showContact, setShowContact] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+
+  const isStoryOpen = externalIsStoryOpen !== undefined ? externalIsStoryOpen : internalStoryOpen;
+  const handleOpenStory = onOpenStory || (() => setInternalStoryOpen(true));
+  const handleCloseStory = onCloseStory || (() => setInternalStoryOpen(false));
+
+  const isPromoteInfoOpen =
+    externalIsPromoteInfoOpen !== undefined ? externalIsPromoteInfoOpen : internalPromoteOpen;
+  const handleOpenPromote = onOpenPromoteInfo || (() => setInternalPromoteOpen(true));
+  const handleClosePromote = onClosePromoteInfo || (() => setInternalPromoteOpen(false));
+
+  const isStudioOpen =
+    externalIsStudioOpen !== undefined ? externalIsStudioOpen : internalStudioOpen;
+  const handleOpenStudio = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (onOpenCampaignStudio) {
+      onOpenCampaignStudio();
+    } else {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('view', 'advertiser-studio');
+        window.history.pushState(null, '', url.toString());
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      } catch {
+        setInternalStudioOpen(true);
+      }
+    }
+  };
+  const handleCloseStudio = onCloseCampaignStudio || (() => setInternalStudioOpen(false));
+
+  const currentCampaign = campaignsList[activeCampaignIndex] || campaignsList[0];
+  const INTERVAL_MS = 14000; // 14s per wallpaper
+
+  // Auto cycle timer using elapsed time
+  useEffect(() => {
+    if (isPausedCampaigns) {
+      setProgress(0);
+      return;
+    }
+
+    const startTime = Date.now();
+    const timer = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      if (elapsed >= INTERVAL_MS) {
+        setProgress(0);
+        onCampaignChange((activeCampaignIndex + 1) % campaignsList.length);
+      } else {
+        setProgress(Math.min(100, (elapsed / INTERVAL_MS) * 100));
+      }
+    }, 100);
+
+    return () => clearInterval(timer);
+  }, [activeCampaignIndex, isPausedCampaigns, onCampaignChange, campaignsList.length]);
+
+  const handleNext = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setProgress(0);
+    onCampaignChange((activeCampaignIndex + 1) % campaignsList.length);
+  };
+
+  const handlePrev = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setProgress(0);
+    onCampaignChange(
+      (activeCampaignIndex - 1 + campaignsList.length) % campaignsList.length
+    );
+  };
+
+  const handleSelectById = (id: string) => {
+    const idx = campaignsList.findIndex((c) => c.id === id);
+    if (idx !== -1) {
+      setProgress(0);
+      onCampaignChange(idx);
+    }
+  };
+
+  // When a user creates a new campaign in Campaign Studio
+  const handleCampaignCreated = (newCamp: PromotionCampaign) => {
+    setCampaignsList((prev) => {
+      const filtered = prev.filter((c) => c.id !== newCamp.id);
+      return [newCamp, ...filtered];
+    });
+    setProgress(0);
+    onCampaignChange(0); // Immediately display user's campaign
+  };
+
+  return (
+    <div
+      id="wetransfer-background-container"
+      className="relative h-screen h-[100dvh] max-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default overflow-hidden"
+    >
+      {/* Top Ambient Picture Duration Indicator */}
+      <div
+        id="wallpaper-duration-progress-bar"
+        className="fixed top-0 left-0 right-0 z-50 h-[2px] bg-white/10 overflow-hidden pointer-events-none"
+        title={`${Math.round((INTERVAL_MS - (progress / 100) * INTERVAL_MS) / 1000)}s until next wallpaper`}
+      >
+        <div
+          className="h-full bg-sky-400/80 transition-all duration-100 ease-linear"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+
+      {/* Background Image Layer with Smooth Crossfade */}
+      <div className="fixed inset-0 z-0 pointer-events-none">
+        <AnimatePresence mode="sync">
+          <motion.div
+            key={currentCampaign.id}
+            initial={{ opacity: 0, scale: 1.03 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.8, ease: 'easeInOut' }}
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+            style={{
+              backgroundImage: `url(${currentCampaign.imageUrl})`,
+            }}
+          />
+        </AnimatePresence>
+
+        {/* Natural Wallpaper Layer - pure and vibrant without artificial dark fading */}
+        <div className="absolute inset-0 bg-black/5 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/20 pointer-events-none" />
+      </div>
+
+      {/* Main Foreground Content (Header, Hero card, Room files, etc.) */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden cursor-default">
+        {children}
+      </div>
+
+      {/* ==================== CLEAN CENTERED BOTTOM NAVIGATION BAR ==================== */}
+      <footer
+        id="wetransfer-promo-bar"
+        className="relative z-20 w-full px-4 sm:px-4 py-1.5 sm:py-2 bg-transparent shrink-0 flex flex-col items-center justify-center pb-[max(10px,env(safe-area-inset-bottom))]"
+      >
+        <div className="max-w-7xl mx-auto flex items-center justify-center">
+          {/* DESKTOP UI ONLY: Side-by-side in one line */}
+          <div className="hidden sm:flex items-center px-4 py-1.5 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100/50 gap-4">
+            <button
+              onClick={() => setShowHowItWorks(true)}
+              className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+            >
+              <span>How it works</span>
+            </button>
+            <span className="text-slate-300">&bull;</span>
+            <button
+              onClick={() => setShowPricing(true)}
+              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Pricing
+            </button>
+            <span className="text-slate-300">&bull;</span>
+            <button
+              onClick={() => setShowAbout(true)}
+              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              About
+            </button>
+            <span className="text-slate-300">&bull;</span>
+            <button
+              onClick={() => setShowContact(true)}
+              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Contacts
+            </button>
+            <span className="text-slate-300">&bull;</span>
+            <button
+              onClick={() => setShowTerms(true)}
+              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Terms & Privacy
+            </button>
+          </div>
+
+          {/* MOBILE UI ONLY: Sleek mobile explore menu button */}
+          <div className="sm:hidden relative flex flex-col items-center">
+            {showMobileMenu && (
+              <div className="absolute bottom-12 mb-1 flex flex-col gap-1.5 p-2 rounded-2xl bg-white/95 backdrop-blur-xl shadow-xl border border-slate-200/80 min-w-[160px] z-30 animate-in fade-in slide-in-from-bottom-2">
+                <button
+                  onClick={() => { setShowHowItWorks(true); setShowMobileMenu(false); }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-sky-600 hover:bg-sky-50 transition-colors"
+                >
+                  How it Works
+                </button>
+                <button
+                  onClick={() => { setShowPricing(true); setShowMobileMenu(false); }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
+                >
+                  Pricing
+                </button>
+                <button
+                  onClick={() => { setShowAbout(true); setShowMobileMenu(false); }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
+                >
+                  About
+                </button>
+                <button
+                  onClick={() => { setShowContact(true); setShowMobileMenu(false); }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
+                >
+                  Contacts
+                </button>
+                <button
+                  onClick={() => { setShowTerms(true); setShowMobileMenu(false); }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
+                >
+                  Terms & Privacy
+                </button>
+              </div>
+            )}
+            <button
+              onClick={() => setShowMobileMenu(!showMobileMenu)}
+              className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100/50 text-xs font-bold text-slate-800 active:scale-95 transition-transform"
+            >
+              <span>Explore Menu &bull; &bull; &bull;</span>
+            </button>
+          </div>
+        </div>
+        <div className="text-center text-[9.5px] text-slate-300 font-medium mt-1 drop-shadow">
+          LAKHWINDER SINGH (Operating as ShareInAir / CloudDrive Online) &bull; Legal Business Entity
+        </div>
+      </footer>
+
+      {/* Story Narrative Modal */}
+      <StoryModal
+        campaign={currentCampaign}
+        isOpen={isStoryOpen}
+        onClose={handleCloseStory}
+        onSelectCampaign={handleSelectById}
+        allCampaigns={campaignsList}
+      />
+
+      {/* Campaign Studio Modal (Manage & Run Ad Campaigns) */}
+      <CampaignStudioModal
+        isOpen={isStudioOpen}
+        onClose={handleCloseStudio}
+        allCampaigns={campaignsList}
+        activeCampaignIndex={activeCampaignIndex}
+        onSelectCampaign={(idx) => {
+          setProgress(0);
+          onCampaignChange(idx);
+        }}
+        onCampaignCreated={handleCampaignCreated}
+        onShowToast={onShowToast}
+      />
+
+      {/* Wallpaper Model Explanation Modal */}
+      <PromoteInfoModal
+        isOpen={isPromoteInfoOpen}
+        onClose={handleClosePromote}
+      />
+      <PricingModal 
+        isOpen={showPricing} 
+        onClose={() => setShowPricing(false)} 
+        onUpgrade={() => {
+          setShowPricing(false);
+          onRequestUpgrade?.();
+        }}
+      />
+      <AboutModal isOpen={showAbout} onClose={() => setShowAbout(false)} />
+      <ContactModal isOpen={showContact} onClose={() => setShowContact(false)} />
+      <TermsModal isOpen={showTerms} onClose={() => setShowTerms(false)} />
+      <HowItWorksModal isOpen={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
+    </div>
+  );
+};

@@ -1,0 +1,119 @@
+[
+  {
+    "code": "AIR888",
+    "isPaused": false,
+    "isEnded": false,
+    "createdAt": 1789588810608,
+    "updatedAt": 1789588810608,
+    "files": [
+      {
+        "id": "demo-doc-1",
+        "name": "Welcome_to_AirShare_Quickstart.pdf",
+        "size": 142800,
+        "type": "application/pdf",
+        "uploadedAt": 1789589110608,
+        "category": "document",
+        "dataUrl": "data:application/pdf;base64,JVBERi0xLjQKJcTl8uXrp/Og0MTGCjQgMCBvYmoKPDwKL0tpZHMgWyAzIDAgUiBdCi9Db3VudCAxCj4+CmVuZG9iagoxIDAgb2JqCjw8Ci9UeXBlIC9DYXRhbG9nCi9QYWdlcyA0IDAgUgo+PgplbmRvYmoKMyAwIG9iago8PAovVHlwZSAvUGFnZQovUGFyZW50IDQgMCBSCi9NZWRpYUJveCBbIDAgMCA1OTUgODQyIF0KL0NvbnRlbnRzIDUgMCBSCi9SZXNvdXJjZXMgPDwKL0ZvbnQgPDwKL0YxIDYgMCBSCj4+Cj4+Cj4+CmVuZG9iag=="
+      },
+      {
+        "id": "demo-code-2",
+        "name": "airshare-config.json",
+        "size": 450,
+        "type": "application/json",
+        "uploadedAt": 1789589410608,
+        "category": "code",
+        "dataUrl": "data:application/json;base64,ewogICJhcHBOYW1lIjogIkFpclNoYXJlIiwKICAicHJvdG9jb2wiOiAiUmVhbC10aW1lIDYtZGlnaXQgZHJvcCIsCiAgIm1heFN5bmNTaXplIjogIjE1TUIgcGVyIGZpbGUiLAogICJmZWF0dXJlcyI6IFsKICAgICJ6ZXJvLWxvZ2luIiwKICAgICJpbnN0YW50LWRyb3AiLAogICAgImNyb3NzLWRldmljZSIsCiAgICAiaW5zdGFudC1wcmV2aWV3IgogIF0KfQ=="
+      }
+    ],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1789588810608,
+        "canUpload": true,
+        "lastSeen": 1789595026062
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "411220",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": true,
+    "createdAt": 1789589969379,
+    "updatedAt": 1789590504940,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1789589969379,
+        "canUpload": true,
+        "lastSeen": 1789595026062
+      },
+      {
+        "id": "m_mu4jiffd_yfpx2q7",
+        "name": "jd",
+        "color": "cyan",
+        "isHost": false,
+        "joinedAt": 1789590504940,
+        "canUpload": true,
+        "lastSeen": 1789590504940
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "872213",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "createdAt": 1789591115722,
+    "updatedAt": 1789592150965,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1789591115722,
+        "canUpload": true,
+        "lastSeen": 1789595026062
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host",
+    "lastHostActivityTimestamp": 1789592065802
+  },
+  {
+    "code": "838350",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "createdAt": 1789593073698,
+    "updatedAt": 1789599899831,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1789593073698,
+        "canUpload": true,
+        "lastSeen": 1789599899831
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host",
+    "lastHostActivityTimestamp": 1789593106502
+  }
+]

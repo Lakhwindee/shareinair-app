@@ -1,0 +1,2121 @@
+import express from "express";
+import path from "path";
+import fs from "fs";
+import multer from "multer";
+import { createAdminRouter } from "./server/adminRoutes.ts";
+import {
+  trackFileDownload,
+  getOrCreateAnonymousUser,
+  checkAnonymousQuota,
+  recordAnonymousUpload,
+  recordAnonymousDownload,
+  recordAnonymousShare,
+  checkRateLimit,
+} from "./server/adminManager.ts";
+
+const RANDOM_ROOM_NAMES = [
+  'Cosmic Vault',
+  'Swift Drop',
+  'Apex Share',
+  'Nebula Hub',
+  'Quantum Stream',
+  'Stellar Vault',
+  'Horizon Drop',
+  'Pulse Share',
+  'Vortex Transfer',
+  'Echo Vault',
+  'Zenith Share',
+  'Cyber Drop',
+];
+
+function getRandomRoomName(): string {
+  return RANDOM_ROOM_NAMES[Math.floor(Math.random() * RANDOM_ROOM_NAMES.length)];
+}
+
+// Prevent unhandled errors or client connection aborts from terminating the server process
+process.on("uncaughtException", (err) => {
+  console.error("[AirShare Server] Uncaught exception prevented:", err);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("[AirShare Server] Unhandled rejection prevented:", reason);
+});
+
+// Ensure uploads directory exists
+const uploadsDir = path.join(process.cwd(), "uploads");
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+const storageEngine = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadsDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const sanitizedName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+    cb(null, `${uniqueSuffix}-${sanitizedName}`);
+  }
+});
+
+const upload = multer({ 
+  storage: storageEngine,
+  limits: { fileSize: 2 * 1024 * 1024 * 1024 } // 2GB limit
+});
+
+interface ServerMember {
+  id: string;
+  name: string;
+  color: string;
+  isHost: boolean;
+  joinedAt: number;
+  canUpload?: boolean;
+  lastSeen?: number;
+}
+
+interface ServerFileInfo {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  dataUrl?: string;
+  downloadUrl?: string;
+  storagePath?: string;
+  thumbnailUrl?: string;
+  uploadedAt: number;
+  category: 'image' | 'video' | 'audio' | 'document' | 'code' | 'archive' | 'other';
+  folderName?: string;
+  uploaderId?: string;
+  uploaderName?: string;
+  uploaderColor?: string;
+}
+
+interface ServerRoom {
+  code: string;
+  roomName?: string;
+  isPaused: boolean;
+  isEnded: boolean;
+  allowMemberUploads?: boolean;
+  hostId?: string;
+  hostName?: string;
+  members?: ServerMember[];
+  createdAt: number;
+  updatedAt: number;
+  sessionDurationDays?: number;
+  storageLimitGb?: number;
+  lastHostActivityTimestamp?: number;
+  files: ServerFileInfo[];
+}
+
+function checkRoomExpiration(room: ServerRoom) {
+  if (!room || room.isEnded) return;
+  const now = Date.now();
+
+  // 1. Check sessionDurationDays expiration (defaults to 1 day if not explicitly specified)
+  const durationDays = room.sessionDurationDays && room.sessionDurationDays > 0 ? room.sessionDurationDays : 1;
+  const durationMs = durationDays * 24 * 60 * 60 * 1000;
+  if (now - (room.createdAt || now) > durationMs) {
+    room.isEnded = true;
+    return;
+  }
+}
+
+const rooms = new Map<string, ServerRoom>();
+
+function generateRoomCode(): string {
+  const digits = "0123456789";
+  let result = "";
+  // 6 characters MUST BE numbers (0-9)
+  for (let i = 0; i < 6; i++) {
+    result += digits.charAt(Math.floor(Math.random() * digits.length));
+  }
+  // Ensure uniqueness among currently active rooms
+  if (rooms.has(result) && !rooms.get(result)!.isEnded) {
+    return generateRoomCode();
+  }
+  return result;
+}
+
+// Disk persistence path for active rooms
+const ROOMS_DATA_PATH = path.join(uploadsDir, "rooms_data.json");
+
+// Deduplicate files by ID, downloadUrl, storagePath, or exact name + size
+function deduplicateServerFiles(existing: ServerFileInfo[], incoming: ServerFileInfo[]): ServerFileInfo[] {
+  const list = [...existing];
+  for (const item of incoming) {
+    const idx = list.findIndex(f => 
+      f.id === item.id ||
+      (f.downloadUrl && item.downloadUrl && f.downloadUrl === item.downloadUrl) ||
+      (f.storagePath && item.storagePath && f.storagePath === item.storagePath) ||
+      (f.name === item.name && Number(f.size) === Number(item.size))
+    );
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        ...item,
+        id: item.id || list[idx].id,
+        downloadUrl: item.downloadUrl || list[idx].downloadUrl,
+        storagePath: item.storagePath || list[idx].storagePath,
+        uploadedAt: list[idx].uploadedAt || item.uploadedAt,
+        uploaderId: item.uploaderId || list[idx].uploaderId,
+        uploaderName: item.uploaderName || list[idx].uploaderName,
+        uploaderColor: item.uploaderColor || list[idx].uploaderColor,
+      };
+    } else {
+      list.push(item);
+    }
+  }
+  return list;
+}
+
+function cleanFileDuplicates(files: ServerFileInfo[]): ServerFileInfo[] {
+  const unique: ServerFileInfo[] = [];
+  for (const f of files) {
+    const idx = unique.findIndex(u => 
+      u.id === f.id ||
+      (u.downloadUrl && f.downloadUrl && u.downloadUrl === f.downloadUrl) ||
+      (u.storagePath && f.storagePath && u.storagePath === f.storagePath) ||
+      (u.name === f.name && Number(u.size) === Number(f.size))
+    );
+    if (idx >= 0) {
+      unique[idx] = {
+        ...unique[idx],
+        ...f,
+        id: f.uploaderName ? f.id : unique[idx].id,
+        uploadedAt: unique[idx].uploadedAt || f.uploadedAt,
+        uploaderId: f.uploaderId || unique[idx].uploaderId,
+        uploaderName: f.uploaderName || unique[idx].uploaderName,
+        uploaderColor: f.uploaderColor || unique[idx].uploaderColor,
+      };
+    } else {
+      unique.push(f);
+    }
+  }
+  return unique;
+}
+
+function ensureHostInRoom(
+  room: ServerRoom,
+  preferredHostId?: string,
+  preferredHostName?: string,
+  preferredHostColor?: string
+): void {
+  if (!room.members) {
+    room.members = [];
+  }
+  const hostId = preferredHostId || room.hostId || "host";
+  const hostName = preferredHostName || room.hostName || "Host";
+  const hostColor = preferredHostColor || "sky";
+
+  room.hostId = hostId;
+  room.hostName = hostName;
+
+  // 1. Remove all duplicate hosts or host-like entries
+  const nonHostMembers = room.members.filter(
+    (m) => !m.isHost && m.id !== "host" && m.id !== hostId
+  );
+
+  // 2. Insert exactly one clean, authoritative Host entry at the beginning
+  const singleHost: ServerMember = {
+    id: hostId,
+    name: hostName,
+    color: hostColor,
+    isHost: true,
+    joinedAt: room.createdAt || Date.now(),
+    canUpload: true,
+    lastSeen: Date.now(),
+  };
+
+  room.members = [singleHost, ...nonHostMembers];
+}
+
+function pruneStaleMembers(room: ServerRoom): boolean {
+  if (!room.members) return false;
+  const now = Date.now();
+  const STALE_TIMEOUT = 120000; // 2 minutes of silence = disconnected/left
+  const initialLength = room.members.length;
+  room.members = room.members.filter((m) => {
+    if (m.isHost || m.id === "host" || m.id === room.hostId) return true;
+    // Never prune members who have uploaded files in this session
+    if (room.files && room.files.some((f) => f.uploaderId === m.id)) return true;
+    if (m.lastSeen && now - m.lastSeen > STALE_TIMEOUT) {
+      return false;
+    }
+    return true;
+  });
+  ensureHostInRoom(room);
+  return room.members.length !== initialLength;
+}
+
+function loadRoomsFromDisk(): void {
+  try {
+    if (fs.existsSync(ROOMS_DATA_PATH)) {
+      const content = fs.readFileSync(ROOMS_DATA_PATH, "utf-8");
+      const list: ServerRoom[] = JSON.parse(content);
+      if (Array.isArray(list)) {
+        for (const r of list) {
+          if (r && r.code) {
+            const existingInMemory = rooms.get(r.code);
+            if (existingInMemory) {
+              const combinedFiles = deduplicateServerFiles(r.files || [], existingInMemory.files || []);
+              r.files = combinedFiles;
+            }
+            if (Array.isArray(r.files)) {
+              r.files = cleanFileDuplicates(r.files);
+            }
+            ensureHostInRoom(r);
+            rooms.set(r.code, r);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Could not load rooms from disk:", err);
+  }
+}
+
+function saveRoomsToDisk(): void {
+  try {
+    if (fs.existsSync(ROOMS_DATA_PATH)) {
+      try {
+        const diskContent = fs.readFileSync(ROOMS_DATA_PATH, "utf-8");
+        const diskList: ServerRoom[] = JSON.parse(diskContent);
+        if (Array.isArray(diskList)) {
+          for (const diskRoom of diskList) {
+            if (!diskRoom || !diskRoom.code) continue;
+            const memRoom = rooms.get(diskRoom.code);
+            if (!memRoom) {
+              rooms.set(diskRoom.code, diskRoom);
+            } else {
+              const merged = deduplicateServerFiles(diskRoom.files || [], memRoom.files || []);
+              memRoom.files = cleanFileDuplicates(merged);
+              if (!memRoom.roomName && diskRoom.roomName) memRoom.roomName = diskRoom.roomName;
+              if (diskRoom.sessionDurationDays && !memRoom.sessionDurationDays) memRoom.sessionDurationDays = diskRoom.sessionDurationDays;
+            }
+          }
+        }
+      } catch {}
+    }
+    const list = Array.from(rooms.values());
+    fs.writeFileSync(ROOMS_DATA_PATH, JSON.stringify(list, null, 2), "utf-8");
+  } catch (err) {
+    console.warn("Could not save rooms to disk:", err);
+  }
+}
+
+function getOrLoadRoom(code: string): ServerRoom | undefined {
+  const normCode = (code || "").trim().toUpperCase();
+  if (!normCode) return undefined;
+  let room = rooms.get(normCode);
+  if (!room) {
+    loadRoomsFromDisk();
+    room = rooms.get(normCode);
+  }
+  return room;
+}
+
+// Active Server-Sent Events (SSE) connections for multi-device zero-latency sync
+const roomClients = new Map<string, Set<express.Response>>();
+
+function broadcastToRoom(code: string, eventType: string, payload: any): void {
+  const normCode = (code || "").trim().toUpperCase();
+  if (!normCode) return;
+  const clients = roomClients.get(normCode);
+  if (!clients || clients.size === 0) return;
+  const data = JSON.stringify({ type: eventType, roomCode: normCode, ...payload, timestamp: Date.now() });
+  const message = `event: ${eventType}\ndata: ${data}\n\n`;
+  for (const client of Array.from(clients)) {
+    try {
+      client.write(message);
+    } catch {
+      clients.delete(client);
+    }
+  }
+}
+
+// Load previously active rooms from disk on server startup
+loadRoomsFromDisk();
+
+// Seed sample room for immediate discovery and testing if desired
+const demoCode = "AIR888";
+if (!rooms.has(demoCode)) {
+  rooms.set(demoCode, {
+    code: demoCode,
+    isPaused: false,
+    isEnded: false,
+    createdAt: Date.now() - 1000 * 60 * 15,
+    updatedAt: Date.now() - 1000 * 60 * 15,
+    files: [
+      {
+        id: "demo-doc-1",
+        name: "Welcome_to_AirShare_Quickstart.pdf",
+        size: 142800,
+        type: "application/pdf",
+        uploadedAt: Date.now() - 1000 * 60 * 10,
+        category: "document",
+        dataUrl: "data:application/pdf;base64,JVBERi0xLjQKJcTl8uXrp/Og0MTGCjQgMCBvYmoKPDwKL0tpZHMgWyAzIDAgUiBdCi9Db3VudCAxCj4+CmVuZG9iagoxIDAgb2JqCjw8Ci9UeXBlIC9DYXRhbG9nCi9QYWdlcyA0IDAgUgo+PgplbmRvYmoKMyAwIG9iago8PAovVHlwZSAvUGFnZQovUGFyZW50IDQgMCBSCi9NZWRpYUJveCBbIDAgMCA1OTUgODQyIF0KL0NvbnRlbnRzIDUgMCBSCi9SZXNvdXJjZXMgPDwKL0ZvbnQgPDwKL0YxIDYgMCBSCj4+Cj4+Cj4+CmVuZG9iag=="
+      },
+      {
+        id: "demo-code-2",
+        name: "airshare-config.json",
+        size: 450,
+        type: "application/json",
+        uploadedAt: Date.now() - 1000 * 60 * 5,
+        category: "code",
+        dataUrl: "data:application/json;base64," + Buffer.from(JSON.stringify({
+          appName: "AirShare",
+          protocol: "Real-time 6-digit drop",
+          maxSyncSize: "15MB per file",
+          features: ["zero-login", "instant-drop", "cross-device", "instant-preview"]
+        }, null, 2)).toString("base64")
+      }
+    ]
+  });
+}
+
+async function startServer() {
+  const app = express();
+  const PORT = Number(process.env.PORT) || 3000;
+
+  // Liveness / readiness probe endpoints for Cloud Run health checks
+  app.get("/health", (_req, res) => {
+    res.status(200).send("OK");
+  });
+  app.get("/api/health", (_req, res) => {
+    res.status(200).json({ status: "healthy", timestamp: Date.now() });
+  });
+
+  // Body parser with 50mb limit for base64 file payloads
+  app.use(express.json({ limit: "50mb" }));
+  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+  // Dedicated direct file download with ?download=1 on /uploads/:filename
+  app.get("/uploads/:filename", (req, res, next) => {
+    if (req.query.download === "1" || req.query.dl === "1") {
+      const filename = path.basename(req.params.filename);
+      const filePath = path.join(uploadsDir, filename);
+      if (fs.existsSync(filePath)) {
+        const originalName = req.query.name ? String(req.query.name) : filename;
+        try {
+          const stat = fs.statSync(filePath);
+          trackFileDownload(filename, stat.size || 0);
+        } catch {}
+        return res.download(filePath, originalName);
+      }
+    }
+    next();
+  });
+
+  // Serve static uploads with 404 protection (NEVER fall through to Vite SPA index.html)
+  app.use("/uploads", express.static(uploadsDir, {
+    setHeaders: (res, filePath) => {
+      // Allow range requests and video streaming
+      res.setHeader("Accept-Ranges", "bytes");
+    }
+  }));
+  app.all("/uploads/*", (_req, res) => {
+    res.status(404).json({ error: "File not found or expired on this server" });
+  });
+
+  // Production-Ready AirShare Admin Panel API
+  app.use("/api/admin", createAdminRouter(rooms, saveRoomsToDisk, broadcastToRoom, uploadsDir));
+
+  // Dedicated download endpoint with Content-Disposition
+  app.get("/api/rooms/:code/files/:fileId/download", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const fileId = req.params.fileId;
+    const room = getOrLoadRoom(code);
+    let file = room?.files.find((f) => f.id === fileId);
+
+    if (!file) {
+      for (const r of rooms.values()) {
+        const found = r.files.find((f) => f.id === fileId);
+        if (found) {
+          file = found;
+          break;
+        }
+      }
+    }
+
+    if (file?.storagePath && fs.existsSync(file.storagePath)) {
+      trackFileDownload(file.id, file.size || 0);
+      return res.download(file.storagePath, file.name);
+    }
+
+    if (file?.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
+      const filename = path.basename(file.downloadUrl.split('?')[0]);
+      const diskPath = path.join(uploadsDir, filename);
+      if (fs.existsSync(diskPath)) {
+        trackFileDownload(file.id, file.size || 0);
+        return res.download(diskPath, file.name);
+      }
+    }
+
+    // Disk search fallback: find file on disk containing fileId
+    try {
+      const diskFiles = fs.readdirSync(uploadsDir);
+      const matched = diskFiles.find((f) => f.includes(fileId));
+      if (matched) {
+        const diskPath = path.join(uploadsDir, matched);
+        const originalName = file?.name || matched.split('-').slice(2).join('-') || matched;
+        trackFileDownload(fileId, fs.statSync(diskPath).size || 0);
+        return res.download(diskPath, originalName);
+      }
+    } catch {}
+
+    res.status(404).json({ error: "Binary file not found on server disk" });
+  });
+
+  // Dedicated inline file preview endpoint (for streaming videos, audios, images, PDFs without forcing download)
+  app.get("/api/rooms/:code/files/:fileId/view", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const fileId = req.params.fileId;
+    const room = getOrLoadRoom(code);
+    let file = room?.files.find((f) => f.id === fileId);
+
+    if (!file) {
+      for (const r of rooms.values()) {
+        const found = r.files.find((f) => f.id === fileId);
+        if (found) {
+          file = found;
+          break;
+        }
+      }
+    }
+
+    const checkAndSend = (filePath: string) => {
+      if (fs.existsSync(filePath)) {
+        res.setHeader("Accept-Ranges", "bytes");
+        return res.sendFile(filePath);
+      }
+      return false;
+    };
+
+    if (file?.storagePath && checkAndSend(file.storagePath)) return;
+
+    if (file?.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
+      const filename = path.basename(file.downloadUrl.split("?")[0]);
+      const diskPath = path.join(uploadsDir, filename);
+      if (checkAndSend(diskPath)) return;
+    }
+
+    try {
+      const diskFiles = fs.readdirSync(uploadsDir);
+      const matched = diskFiles.find((f) => f.includes(fileId));
+      if (matched && checkAndSend(path.join(uploadsDir, matched))) return;
+    } catch {}
+
+    res.status(404).json({ error: "File not found for preview" });
+  });
+
+  // Dedicated direct file download by filename
+  app.get("/api/download/:filename", (req, res) => {
+    const filename = path.basename(req.params.filename.split('?')[0]);
+    const filePath = path.join(uploadsDir, filename);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: "File not found on server" });
+    }
+    const originalName = req.query.name ? String(req.query.name) : filename;
+    try {
+      const stat = fs.statSync(filePath);
+      trackFileDownload(filename, stat.size || 0);
+    } catch {}
+    res.download(filePath, originalName);
+  });
+
+  // Active in-memory tracking for chunk uploads to eliminate intermediate part files and disk re-reading
+  interface ChunkSession {
+    receivedChunks: Set<number>;
+    totalChunks: number;
+    fileName: string;
+    fileSize: number;
+    mimeType: string;
+    inProgressFilePath: string;
+    lastActive: number;
+    folderName?: string;
+    uploaderId?: string;
+    uploaderName?: string;
+    uploaderColor?: string;
+  }
+  const activeChunkSessions = new Map<string, ChunkSession>();
+
+  // Periodic cleanup of stale temporary upload sessions
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, session] of activeChunkSessions.entries()) {
+      if (now - session.lastActive > 2 * 60 * 60 * 1000) {
+        activeChunkSessions.delete(key);
+        try {
+          if (fs.existsSync(session.inProgressFilePath)) {
+            fs.unlinkSync(session.inProgressFilePath);
+          }
+        } catch {}
+      }
+    }
+  }, 15 * 60 * 1000);
+
+  // GET /api/rooms/:code/chunk-upload-status/:fileId - Check upload progress for resumption
+  app.get("/api/rooms/:code/chunk-upload-status/:fileId", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const fileId = req.params.fileId;
+    const sessionKey = `${code}_${fileId}`;
+    const session = activeChunkSessions.get(sessionKey);
+    
+    if (session) {
+      res.json({ receivedChunks: Array.from(session.receivedChunks) });
+    } else {
+      res.json({ receivedChunks: [] });
+    }
+  });
+
+  // POST /api/rooms/:code/chunk-upload - Ultra-fast chunked upload with non-blocking async direct offset writes
+  app.post("/api/rooms/:code/chunk-upload", express.raw({ type: "application/octet-stream", limit: "100mb" }), async (req, res) => {
+    try {
+      const code = req.params.code.trim().toUpperCase();
+      const fileId = req.headers["x-file-id"] as string;
+      const fileName = decodeURIComponent((req.headers["x-file-name"] as string) || "file");
+      const chunkIndex = parseInt(req.headers["x-chunk-index"] as string, 10);
+      const totalChunks = parseInt(req.headers["x-total-chunks"] as string, 10);
+      const fileSize = parseInt(req.headers["x-file-size"] as string, 10);
+      const mimeType = (req.headers["x-mime-type"] as string) || "application/octet-stream";
+      const headerOffset = parseInt(req.headers["x-chunk-offset"] as string, 10);
+
+      const rawUploaderId = req.headers["x-uploader-id"] as string;
+      const rawUploaderName = req.headers["x-uploader-name"] as string;
+      const rawUploaderColor = req.headers["x-uploader-color"] as string;
+      const rawFolderName = req.headers["x-folder-name"] as string;
+      const uploaderId = rawUploaderId ? decodeURIComponent(rawUploaderId) : undefined;
+      const uploaderName = rawUploaderName ? decodeURIComponent(rawUploaderName) : undefined;
+      const uploaderColor = rawUploaderColor ? decodeURIComponent(rawUploaderColor) : undefined;
+      const folderName = rawFolderName ? decodeURIComponent(rawFolderName) : undefined;
+
+      if (!fileId || isNaN(chunkIndex) || isNaN(totalChunks)) {
+        return res.status(400).json({ error: "Missing chunk upload headers" });
+      }
+
+      const chunkBuffer = req.body as Buffer;
+      if (!chunkBuffer || !Buffer.isBuffer(chunkBuffer)) {
+        return res.status(400).json({ error: "Empty or invalid chunk body" });
+      }
+
+      const sessionKey = `${code}_${fileId}`;
+      const inProgressFilePath = path.join(uploadsDir, `temp_${code}_${fileId}.tmp`);
+
+      let session = activeChunkSessions.get(sessionKey);
+      if (!session) {
+        if (!fs.existsSync(inProgressFilePath)) {
+          await fs.promises.writeFile(inProgressFilePath, Buffer.alloc(0));
+        }
+        session = {
+          receivedChunks: new Set<number>(),
+          totalChunks,
+          fileName,
+          fileSize,
+          mimeType,
+          inProgressFilePath,
+          lastActive: Date.now(),
+          folderName,
+          uploaderId,
+          uploaderName,
+          uploaderColor,
+        };
+        activeChunkSessions.set(sessionKey, session);
+      } else {
+        if (!session.folderName && folderName) session.folderName = folderName;
+        if (!session.uploaderId && uploaderId) session.uploaderId = uploaderId;
+        if (!session.uploaderName && uploaderName) session.uploaderName = uploaderName;
+        if (!session.uploaderColor && uploaderColor) session.uploaderColor = uploaderColor;
+      }
+      session.lastActive = Date.now();
+
+      // Async Direct-offset write: non-blocking high-speed write directly to kernel page cache
+      const targetOffset = !isNaN(headerOffset) ? headerOffset : (chunkIndex * chunkBuffer.length);
+      const fileHandle = await fs.promises.open(inProgressFilePath, "r+");
+      try {
+        await fileHandle.write(chunkBuffer, 0, chunkBuffer.length, targetOffset);
+      } finally {
+        await fileHandle.close();
+      }
+
+      session.receivedChunks.add(chunkIndex);
+
+      // When all chunks have safely arrived, instantaneously rename and register
+      if (session.receivedChunks.size === totalChunks) {
+        activeChunkSessions.delete(sessionKey);
+
+        const sanitizedName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const finalFileName = `${Date.now()}-${fileId}-${sanitizedName}`;
+        const finalFilePath = path.join(uploadsDir, finalFileName);
+
+        if (fs.existsSync(finalFilePath)) {
+          try { fs.unlinkSync(finalFilePath); } catch {}
+        }
+        fs.renameSync(inProgressFilePath, finalFilePath);
+
+        const downloadUrl = `/uploads/${finalFileName}`;
+        const category = getServerFileCategory(fileName, mimeType);
+
+        let room = rooms.get(code);
+        if (!room) {
+          loadRoomsFromDisk();
+          room = rooms.get(code);
+        }
+        if (!room) {
+          room = { code, isPaused: false, isEnded: false, allowMemberUploads: false, createdAt: Date.now(), updatedAt: Date.now(), files: [] };
+          rooms.set(code, room);
+        }
+
+        const finalFolderName = folderName || session.folderName;
+        const finalUploaderId = uploaderId || session.uploaderId || '';
+        const finalUploaderName = uploaderName || session.uploaderName || '';
+        const finalUploaderColor = uploaderColor || session.uploaderColor || '';
+
+        const fileItem: ServerFileInfo = {
+          id: fileId,
+          name: fileName,
+          folderName: finalFolderName,
+          size: fileSize || fs.statSync(finalFilePath).size,
+          type: mimeType,
+          category,
+          uploadedAt: Date.now(),
+          downloadUrl,
+          storagePath: finalFilePath,
+          uploaderId: finalUploaderId,
+          uploaderName: finalUploaderName,
+          uploaderColor: finalUploaderColor,
+        };
+
+        const existingIdx = room.files.findIndex(
+          (f) => f.id === fileId || (f.name === fileItem.name && f.size === fileItem.size)
+        );
+        if (existingIdx >= 0) {
+          room.files[existingIdx] = {
+            ...room.files[existingIdx],
+            ...fileItem,
+            uploadedAt: room.files[existingIdx].uploadedAt || fileItem.uploadedAt,
+          };
+        } else {
+          room.files.push(fileItem);
+        }
+        room.updatedAt = Date.now();
+        saveRoomsToDisk();
+
+        // Broadcast to room
+        broadcastToRoom(code, "files_updated", {
+          files: room.files,
+          room: {
+            code: room.code,
+            isPaused: room.isPaused,
+            isEnded: room.isEnded,
+            allowMemberUploads: room.allowMemberUploads === true,
+            hostId: room.hostId,
+            hostName: room.hostName,
+            members: room.members || [],
+            files: room.files,
+            updatedAt: room.updatedAt
+          }
+        });
+
+        return res.json({
+          success: true,
+          complete: true,
+          file: fileItem
+        });
+      }
+
+      return res.json({
+        success: true,
+        complete: false,
+        chunkIndex,
+        receivedChunks: session.receivedChunks.size,
+        totalChunks
+      });
+    } catch (err: any) {
+      console.error("Chunk upload error:", err);
+      res.status(500).json({ error: err.message || "Failed to process chunk" });
+    }
+  });
+
+  // Helper for server file category
+  function getServerFileCategory(name: string, mimeType: string): 'image' | 'video' | 'audio' | 'document' | 'code' | 'archive' | 'other' {
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    if (mimeType.startsWith('image/') || ['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp', 'bmp', 'ico', 'heic', 'avif'].includes(ext)) return 'image';
+    if (mimeType.startsWith('video/') || ['mp4', 'webm', 'mov', 'avi', 'mkv', 'flv', 'wmv', 'm4v'].includes(ext)) return 'video';
+    if (mimeType.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'aac', 'flac', 'm4a', 'wma'].includes(ext)) return 'audio';
+    if (mimeType === 'application/pdf' || mimeType.includes('word') || mimeType.includes('document') || ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'rtf', 'csv', 'md'].includes(ext)) return 'document';
+    if (mimeType.includes('javascript') || mimeType.includes('json') || ['js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'py', 'java', 'sql', 'sh'].includes(ext)) return 'code';
+    if (mimeType.includes('zip') || ['zip', 'rar', '7z', 'tar', 'gz', 'iso'].includes(ext)) return 'archive';
+    return 'other';
+  }
+
+  // GET /api/anonymous/session
+  app.get("/api/anonymous/session", (req, res) => {
+    const anonIdHeader = req.headers["x-anonymous-user-id"] as string;
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    const ua = req.headers["user-agent"] || "";
+    const user = getOrCreateAnonymousUser(anonIdHeader, ip, ua);
+    res.json({
+      success: true,
+      anonymousUserId: user.anonymousUserId,
+      storageUsedBytes: user.storageUsedBytes,
+      storageQuotaBytes: user.storageQuotaBytes,
+      fileCount: user.fileCount,
+      uploadCount: user.uploadCount,
+      downloadCount: user.downloadCount,
+      shareCount: user.shareCount,
+      status: user.status,
+    });
+  });
+
+  // POST /api/rooms/:code/upload - Upload files via multipart/form-data
+  app.post("/api/rooms/:code/upload", upload.array("files"), (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const uploadedFiles = req.files as Express.Multer.File[];
+
+    if (!uploadedFiles || uploadedFiles.length === 0) {
+      return res.status(400).json({ error: "No files uploaded" });
+    }
+
+    const anonId = (req.headers["x-anonymous-user-id"] as string) || req.body.anonymousUserId;
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    const ua = req.headers["user-agent"] || "";
+    const anonUser = getOrCreateAnonymousUser(anonId, ip, ua);
+
+    const totalIncomingBytes = uploadedFiles.reduce((acc, f) => acc + f.size, 0);
+    const quotaCheck = checkAnonymousQuota(anonUser.anonymousUserId, totalIncomingBytes);
+    if (!quotaCheck.allowed) {
+      for (const f of uploadedFiles) {
+        try { fs.unlinkSync(f.path); } catch {}
+      }
+      return res.status(403).json({ error: quotaCheck.message || "Storage quota exceeded" });
+    }
+
+    let room = rooms.get(code);
+    if (!room) {
+      loadRoomsFromDisk();
+      room = rooms.get(code);
+    }
+    if (!room) {
+      room = {
+        code,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: []
+      };
+      rooms.set(code, room);
+    }
+
+    const clientFileId = typeof req.body.fileId === 'string' && req.body.fileId ? req.body.fileId : null;
+    const uploaderId = typeof req.body.uploaderId === 'string' ? req.body.uploaderId : '';
+    const uploaderName = typeof req.body.uploaderName === 'string' ? req.body.uploaderName : '';
+    const uploaderColor = typeof req.body.uploaderColor === 'string' ? req.body.uploaderColor : '';
+    const folderName = typeof req.body.folderName === 'string' && req.body.folderName ? req.body.folderName : undefined;
+    const thumbnailUrl = typeof req.body.thumbnailUrl === 'string' ? req.body.thumbnailUrl : '';
+
+    if (req.body.allowMemberUploads !== undefined) {
+      room.allowMemberUploads = req.body.allowMemberUploads === true || req.body.allowMemberUploads === 'true';
+    }
+
+    const newFileItems: ServerFileInfo[] = uploadedFiles.map((file, idx) => {
+      const fileId = (clientFileId && (uploadedFiles.length === 1 || idx === 0))
+        ? clientFileId
+        : `file_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      const downloadUrl = `/uploads/${file.filename}`;
+      const category = getServerFileCategory(file.originalname, file.mimetype);
+      const uploadedAt = req.body.uploadedAt ? Number(req.body.uploadedAt) : Date.now();
+
+      return {
+        id: fileId,
+        name: file.originalname,
+        folderName: folderName || (file.originalname.includes('/') ? file.originalname.split('/')[0] : undefined),
+        size: file.size,
+        type: file.mimetype || 'application/octet-stream',
+        category,
+        uploadedAt,
+        downloadUrl,
+        storagePath: file.path,
+        thumbnailUrl,
+        uploaderId,
+        uploaderName,
+        uploaderColor,
+      };
+    });
+
+    room.files = deduplicateServerFiles(room.files, newFileItems);
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    for (const file of uploadedFiles) {
+      recordAnonymousUpload(anonUser.anonymousUserId, file.size);
+    }
+
+    // Broadcast file update to all connected devices in this room in real-time
+    broadcastToRoom(code, "files_updated", {
+      files: room.files,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members || [],
+        files: room.files,
+        updatedAt: room.updatedAt
+      }
+    });
+
+    res.json({
+      success: true,
+      files: newFileItems,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        files: room.files
+      }
+    });
+  });
+
+  // GET /api/rooms/:code/events - Real-Time Server-Sent Events (SSE) stream for multi-device instant sync
+  app.get("/api/rooms/:code/events", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    let room = rooms.get(code);
+
+    if (!room) {
+      loadRoomsFromDisk();
+      room = rooms.get(code);
+    }
+
+    if (!room) {
+      // Auto-initialize active room so SSE stream connects seamlessly
+      room = {
+        code,
+        roomName: `Room #${code}`,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+      };
+      rooms.set(code, room);
+      saveRoomsToDisk();
+    }
+
+    if (room.isEnded) {
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "close",
+        "Access-Control-Allow-Origin": "*"
+      });
+      res.write(`event: room_ended\ndata: ${JSON.stringify({ code, isEnded: true, message: "Room session ended by host" })}\n\n`);
+      res.end();
+      return;
+    }
+
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+      "Access-Control-Allow-Origin": "*"
+    });
+
+    if (!roomClients.has(code)) {
+      roomClients.set(code, new Set());
+    }
+    const clients = roomClients.get(code)!;
+    clients.add(res);
+
+    // Send immediate initial sync state to client upon connection
+    pruneStaleMembers(room);
+    ensureHostInRoom(room);
+    const initialSyncData = {
+      code: room.code,
+      roomName: room.roomName || `Room #${room.code}`,
+      isPaused: room.isPaused,
+      isEnded: room.isEnded,
+      allowMemberUploads: room.allowMemberUploads === true,
+      hostId: room.hostId,
+      hostName: room.hostName,
+      members: room.members || [],
+      files: room.files || [],
+      createdAt: room.createdAt,
+      updatedAt: room.updatedAt
+    };
+    res.write(`event: sync\ndata: ${JSON.stringify(initialSyncData)}\n\n`);
+
+    // Keepalive ping comment every 15s to keep cellular/proxy connections open
+    const pingInterval = setInterval(() => {
+      try {
+        res.write(": keepalive\n\n");
+      } catch {
+        clearInterval(pingInterval);
+        clients.delete(res);
+      }
+    }, 15000);
+
+    req.on("close", () => {
+      clearInterval(pingInterval);
+      clients.delete(res);
+      if (clients.size === 0) {
+        roomClients.delete(code);
+      }
+    });
+  });
+
+  // GET /api/rooms/:code - Fetch room details & files
+  app.get("/api/rooms/:code", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    let room = getOrLoadRoom(code);
+
+    if (!room) {
+      return res.status(404).json({ error: "Room not found", code });
+    }
+
+    checkRoomExpiration(room);
+    if (room.isEnded) {
+      return res.status(410).json({ error: "Room session ended by host", isEnded: true, code });
+    }
+
+    pruneStaleMembers(room);
+    ensureHostInRoom(room);
+    // Always clean duplicates
+    room.files = cleanFileDuplicates(room.files);
+
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    res.json({
+      code: room.code,
+      roomName: room.roomName || `Room #${room.code}`,
+      isPaused: room.isPaused,
+      isEnded: room.isEnded,
+      allowMemberUploads: room.allowMemberUploads === true,
+      hostId: room.hostId,
+      hostName: room.hostName,
+      members: room.members || [],
+      createdAt: room.createdAt,
+      updatedAt: room.updatedAt,
+      files: room.files
+    });
+  });
+
+  // POST /api/rooms - Register or join room
+  app.post("/api/rooms", (req, res) => {
+    const isJoin = req.body.isJoin === true;
+    const rawCode = req.body.code ? String(req.body.code).trim().toUpperCase() : "";
+    const allowMemberUploads = req.body.allowMemberUploads === true;
+
+    // If receiver is joining with a code
+    if (isJoin) {
+      if (!rawCode) {
+        return res.status(400).json({ error: "Room code is required to join" });
+      }
+
+      let room = getOrLoadRoom(rawCode);
+
+      if (!room) {
+        return res.status(404).json({ error: "Room not found" });
+      }
+      
+      checkRoomExpiration(room);
+      if (room.isEnded) {
+        return res.status(410).json({ error: "This room session was ended by the host", isEnded: true, code: rawCode });
+      }
+
+      ensureHostInRoom(room);
+      room.files = cleanFileDuplicates(room.files);
+
+      return res.json({
+        success: true,
+        isNew: false,
+        room: {
+          code: room.code,
+          isPaused: room.isPaused,
+          isEnded: room.isEnded,
+          allowMemberUploads: room.allowMemberUploads === true,
+          hostId: room.hostId,
+          hostName: room.hostName,
+          members: room.members || [],
+          createdAt: room.createdAt,
+          updatedAt: room.updatedAt,
+          files: room.files
+        }
+      });
+    }
+
+    // Sender creating or generating a room
+    const code = rawCode || generateRoomCode();
+    const incomingFiles: ServerFileInfo[] = Array.isArray(req.body.files) ? req.body.files : [];
+    const sessionDurationDays = typeof req.body.sessionDurationDays === 'number' && req.body.sessionDurationDays > 0 ? req.body.sessionDurationDays : 1;
+    const customRoomName = typeof req.body.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim().slice(0, 60) : `Room #${code}`;
+
+    let room = getOrLoadRoom(code);
+
+    if (room) {
+      // If room exists, re-activate if needed and ALWAYS preserve existing files and members
+      room.isEnded = false;
+      if (req.body.roomName && req.body.roomName.trim()) {
+        room.roomName = customRoomName;
+      }
+      if (req.body.allowMemberUploads !== undefined) {
+        room.allowMemberUploads = allowMemberUploads;
+      }
+      if (req.body.sessionDurationDays !== undefined) {
+        room.sessionDurationDays = sessionDurationDays;
+      }
+
+      // Append any incoming files (NEVER wipe existing room.files when reconnecting or refreshing)
+      if (incomingFiles.length > 0) {
+        room.files = deduplicateServerFiles(room.files, incomingFiles);
+      }
+
+      ensureHostInRoom(room, req.body.hostId, req.body.hostName, req.body.hostColor);
+      room.files = cleanFileDuplicates(room.files);
+      room.updatedAt = Date.now();
+      saveRoomsToDisk();
+      return res.json({
+        success: true,
+        isNew: false,
+        room: {
+          code: room.code,
+          roomName: room.roomName || `Room #${room.code}`,
+          isPaused: room.isPaused,
+          isEnded: room.isEnded,
+          allowMemberUploads: room.allowMemberUploads === true,
+          sessionDurationDays: room.sessionDurationDays || 1,
+          hostId: room.hostId,
+          hostName: room.hostName,
+          members: room.members || [],
+          createdAt: room.createdAt,
+          updatedAt: room.updatedAt,
+          files: room.files
+        }
+      });
+    }
+
+    // Create brand new room
+    room = {
+      code,
+      roomName: customRoomName,
+      isPaused: false,
+      isEnded: false,
+      allowMemberUploads,
+      sessionDurationDays,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      files: cleanFileDuplicates(incomingFiles),
+      members: []
+    };
+
+    ensureHostInRoom(room, req.body.hostId, req.body.hostName, req.body.hostColor);
+    rooms.set(code, room);
+    saveRoomsToDisk();
+
+    res.status(201).json({
+      success: true,
+      isNew: true,
+      room: {
+        code: room.code,
+        roomName: room.roomName || `Room #${room.code}`,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        sessionDurationDays: room.sessionDurationDays || 1,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members || [],
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        files: room.files
+      }
+    });
+  });
+
+  // PATCH /api/rooms/:code/name - Rename room
+  app.patch("/api/rooms/:code/name", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const room = getOrLoadRoom(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+    const newName = typeof req.body.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim().slice(0, 60) : `Room #${code}`;
+    room.roomName = newName;
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+    res.json({ success: true, roomName: room.roomName });
+  });
+
+  // POST /api/rooms/:code/files - Upload new files
+  app.post("/api/rooms/:code/files", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    let incomingFiles: ServerFileInfo[] = [];
+
+    if (Array.isArray(req.body.files)) {
+      incomingFiles = req.body.files;
+    } else if (req.body.file) {
+      incomingFiles = [req.body.file];
+    }
+
+    if (incomingFiles.length === 0) {
+      return res.status(400).json({ error: "No files provided in request body" });
+    }
+
+    let room = getOrLoadRoom(code);
+    if (!room) {
+      room = {
+        code,
+        roomName: `Room #${code}`,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: req.body.allowMemberUploads === true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+        members: [],
+      };
+      ensureHostInRoom(room);
+      rooms.set(code, room);
+      saveRoomsToDisk();
+    }
+
+    if (room.isEnded) {
+      return res.status(410).json({ error: "Room session ended by host", isEnded: true });
+    }
+
+    if (req.body.allowMemberUploads !== undefined) {
+      room.allowMemberUploads = req.body.allowMemberUploads === true || req.body.allowMemberUploads === 'true';
+    }
+
+    // Ensure folderName and uploader metadata are retained
+    incomingFiles = incomingFiles.map((f: any) => ({
+      ...f,
+      folderName: f.folderName || undefined,
+      uploaderId: f.uploaderId || '',
+      uploaderName: f.uploaderName || '',
+      uploaderColor: f.uploaderColor || '',
+    }));
+
+    // Deduplicate and append
+    room.files = deduplicateServerFiles(room.files, incomingFiles);
+    room.files = cleanFileDuplicates(room.files);
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "files_updated", {
+      files: room.files,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members || [],
+        files: room.files,
+        updatedAt: room.updatedAt
+      }
+    });
+
+    res.json({
+      success: true,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        files: room.files
+      },
+      files: room.files
+    });
+  });
+
+  // PATCH /api/rooms/:code/allow-uploads - Toggle or set member uploads permission
+  app.patch("/api/rooms/:code/allow-uploads", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    let room = rooms.get(code);
+
+    if (!room) {
+      room = {
+        code,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: typeof req.body.allowMemberUploads === "boolean" ? req.body.allowMemberUploads : true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+        members: []
+      };
+      rooms.set(code, room);
+    } else {
+      if (typeof req.body.allowMemberUploads === "boolean") {
+        room.allowMemberUploads = req.body.allowMemberUploads;
+      } else {
+        room.allowMemberUploads = !Boolean(room.allowMemberUploads);
+      }
+    }
+
+    // When disabling member uploads with removeMemberFiles flag, prune all member uploaded files
+    if (room.allowMemberUploads === false) {
+      if (req.body.removeMemberFiles === true) {
+        const memberFilesToDelete = (room.files || []).filter((f) => {
+          const isHostFile =
+            !f.uploaderId ||
+            f.uploaderId === "host" ||
+            f.uploaderId === "host_default" ||
+            f.uploaderName === "Host" ||
+            f.uploaderName === "Admin" ||
+            (room.hostId && f.uploaderId === room.hostId) ||
+            (room.hostName && f.uploaderName === room.hostName);
+          return !isHostFile;
+        });
+
+        for (const f of memberFilesToDelete) {
+          if (f.storagePath && fs.existsSync(f.storagePath)) {
+            try { fs.unlinkSync(f.storagePath); } catch {}
+          }
+        }
+
+        room.files = (room.files || []).filter((f) => {
+          const isHostFile =
+            !f.uploaderId ||
+            f.uploaderId === "host" ||
+            f.uploaderId === "host_default" ||
+            f.uploaderName === "Host" ||
+            f.uploaderName === "Admin" ||
+            (room.hostId && f.uploaderId === room.hostId) ||
+            (room.hostName && f.uploaderName === room.hostName);
+          return isHostFile;
+        });
+      }
+
+      // Filter members to host only when member collaboration is disabled
+      room.members = (room.members || []).filter((m: any) => m.isHost || m.id === "host" || (room.hostId && m.id === room.hostId));
+    }
+
+    room.updatedAt = Date.now();
+    room.lastHostActivityTimestamp = Date.now();
+    saveRoomsToDisk();
+
+    // Broadcast instant update across all devices connected to the room
+    const syncPayload = {
+      code: room.code,
+      isPaused: room.isPaused,
+      isEnded: room.isEnded,
+      allowMemberUploads: room.allowMemberUploads === true,
+      isExplicitToggle: true,
+      hostId: room.hostId,
+      hostName: room.hostName,
+      members: room.members || [],
+      files: room.files,
+      updatedAt: room.updatedAt
+    };
+    broadcastToRoom(code, "room_update", {
+      allowMemberUploads: room.allowMemberUploads === true,
+      isExplicitToggle: true,
+      room: syncPayload
+    });
+    broadcastToRoom(code, "sync", syncPayload);
+
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    res.json({
+      success: true,
+      allowMemberUploads: room.allowMemberUploads === true,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members || [],
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        sessionDurationDays: room.sessionDurationDays,
+        storageLimitGb: room.storageLimitGb,
+        files: room.files
+      }
+    });
+  });
+
+  // PATCH /api/rooms/:code/settings - Update room duration and storage limit
+  app.patch("/api/rooms/:code/settings", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    let room = rooms.get(code);
+
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    const { sessionDurationDays, storageLimitGb } = req.body;
+    if (sessionDurationDays !== undefined) room.sessionDurationDays = Number(sessionDurationDays);
+    if (storageLimitGb !== undefined) room.storageLimitGb = Number(storageLimitGb);
+
+    room.updatedAt = Date.now();
+    room.lastHostActivityTimestamp = Date.now();
+    saveRoomsToDisk();
+
+    res.json({
+      success: true,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members || [],
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        sessionDurationDays: room.sessionDurationDays,
+        storageLimitGb: room.storageLimitGb,
+        files: room.files
+      }
+    });
+  });
+
+  // PATCH /api/rooms/:code/pause - Toggle or set pause state
+  app.patch("/api/rooms/:code/pause", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const room = rooms.get(code);
+
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    if (typeof req.body.isPaused === "boolean") {
+      room.isPaused = req.body.isPaused;
+    } else {
+      room.isPaused = !room.isPaused;
+    }
+
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "room_update", {
+      isPaused: room.isPaused,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members || [],
+        files: room.files,
+        updatedAt: room.updatedAt
+      }
+    });
+
+    res.json({
+      success: true,
+      isPaused: room.isPaused,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        files: room.files
+      }
+    });
+  });
+
+  // DELETE /api/rooms/:code/files/:fileId - Delete a single file
+  app.delete("/api/rooms/:code/files/:fileId", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const fileId = req.params.fileId;
+    const room = rooms.get(code);
+
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    const sessionKey = `${code}_${fileId}`;
+    const chunkSession = activeChunkSessions.get(sessionKey);
+    if (chunkSession) {
+      activeChunkSessions.delete(sessionKey);
+      if (fs.existsSync(chunkSession.inProgressFilePath)) {
+        try { fs.unlinkSync(chunkSession.inProgressFilePath); } catch {}
+      }
+    }
+
+    const targetFile = room.files.find(f => f.id === fileId);
+    if (targetFile?.storagePath && fs.existsSync(targetFile.storagePath)) {
+      try { fs.unlinkSync(targetFile.storagePath); } catch {}
+    }
+
+    room.files = room.files.filter(f => f.id !== fileId);
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "files_updated", {
+      files: room.files,
+      deletedFileId: fileId,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        members: room.members || [],
+        files: room.files,
+        updatedAt: room.updatedAt
+      }
+    });
+
+    res.json({
+      success: true,
+      fileId,
+      files: room.files
+    });
+  });
+
+  // DELETE /api/rooms/:code/files - Delete all files or bulk list of files
+  app.delete("/api/rooms/:code/files", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const room = rooms.get(code);
+
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    const { fileIds } = req.body || {};
+    const idsToDelete = Array.isArray(fileIds) && fileIds.length > 0 ? new Set(fileIds) : null;
+
+    const filesToRemove = idsToDelete
+      ? room.files.filter((f) => idsToDelete.has(f.id))
+      : [...room.files];
+
+    for (const targetFile of filesToRemove) {
+      if (targetFile?.storagePath && fs.existsSync(targetFile.storagePath)) {
+        try { fs.unlinkSync(targetFile.storagePath); } catch {}
+      }
+    }
+
+    if (idsToDelete) {
+      room.files = room.files.filter((f) => !idsToDelete.has(f.id));
+    } else {
+      room.files = [];
+    }
+
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "files_updated", {
+      files: room.files,
+      allFilesDeleted: !idsToDelete,
+      room: {
+        code: room.code,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members || [],
+        files: room.files,
+        updatedAt: room.updatedAt
+      }
+    });
+
+    res.json({
+      success: true,
+      deletedCount: filesToRemove.length,
+      files: room.files
+    });
+  });
+
+  // POST /api/rooms/:code/members - Join or update member profile in server room
+  app.post("/api/rooms/:code/members", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const { id, name, color, isHost, allowMemberUploads } = req.body;
+
+    if (!id || !name) {
+      return res.status(400).json({ error: "Member ID and name required" });
+    }
+
+    let room = rooms.get(code);
+    if (!room) {
+      room = {
+        code,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: allowMemberUploads !== undefined ? Boolean(allowMemberUploads) : true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+        members: []
+      };
+      rooms.set(code, room);
+    } else if (allowMemberUploads === true) {
+      room.allowMemberUploads = true;
+    }
+
+    if (!room.members) room.members = [];
+
+    const existingIndex = room.members.findIndex(m => m.id === id);
+    if (existingIndex < 0 && room.members.length >= 10) {
+      return res.status(400).json({ error: "Room is full (maximum 10 members allowed)" });
+    }
+    if (existingIndex >= 0) {
+      const existing = room.members[existingIndex];
+      const finalName = name && (name !== "Guest" || !existing.name || existing.name === "Guest") ? name : existing.name;
+      room.members[existingIndex] = {
+        ...existing,
+        name: finalName || name || "Guest",
+        color: color || existing.color,
+        isHost: isHost !== undefined ? Boolean(isHost) : existing.isHost,
+        lastSeen: Date.now()
+      };
+    } else {
+      room.members.push({
+        id,
+        name: name || "Guest",
+        color: color || "purple",
+        isHost: Boolean(isHost),
+        joinedAt: Date.now(),
+        canUpload: true,
+        lastSeen: Date.now()
+      });
+    }
+
+    ensureHostInRoom(room);
+    pruneStaleMembers(room);
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "members_updated", {
+      members: room.members,
+      count: room.members.length
+    });
+
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    res.json({
+      success: true,
+      members: room.members,
+      count: room.members.length
+    });
+  });
+
+  // POST /api/rooms/:code/heartbeat - Member presence ping (keeps count strictly dynamic)
+  app.post("/api/rooms/:code/heartbeat", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const { id, name, color, isHost } = req.body;
+    const room = rooms.get(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+    if (!room.members) room.members = [];
+
+    const now = Date.now();
+    let memberChanged = false;
+    if (isHost) {
+      if (!room.hostId || room.hostId === "host" || room.hostId === id) {
+        ensureHostInRoom(room, id, name, color);
+      }
+    } else if (id) {
+      const existingIndex = room.members.findIndex((m) => m.id === id);
+      if (existingIndex >= 0) {
+        room.members[existingIndex].lastSeen = now;
+        const existing = room.members[existingIndex];
+        if (name && (name !== "Guest" || !existing.name || existing.name === "Guest")) {
+          if (existing.name !== name) {
+            existing.name = name;
+            memberChanged = true;
+          }
+        }
+        // Never overwrite a member's chosen vibrant color with default fallback "sky"
+        if (color && (color !== "sky" || !existing.color || existing.color === "sky")) {
+          if (existing.color !== color) {
+            existing.color = color;
+            memberChanged = true;
+          }
+        }
+      } else if (name) {
+        room.members.push({
+          id,
+          name: name || "Member",
+          color: color && color !== "sky" ? color : "purple",
+          isHost: false,
+          joinedAt: now,
+          canUpload: true,
+          lastSeen: now
+        });
+        memberChanged = true;
+      }
+      ensureHostInRoom(room);
+    }
+
+    const prunedChanged = pruneStaleMembers(room);
+
+    // If members changed or pruned, broadcast so all tabs update member count immediately
+    if (memberChanged || prunedChanged) {
+      saveRoomsToDisk();
+      broadcastToRoom(code, "members_updated", {
+        members: room.members,
+        count: room.members.length
+      });
+    }
+
+    res.json({
+      success: true,
+      members: room.members,
+      count: room.members.length
+    });
+  });
+
+  // POST /api/rooms/:code/leave - Member explicitly leaves room (decreases count immediately)
+  app.post("/api/rooms/:code/leave", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    let memberId = req.body?.id || req.query?.id;
+    if (!memberId && typeof req.body === 'string') {
+      try {
+        const parsed = JSON.parse(req.body);
+        memberId = parsed.id;
+      } catch {}
+    }
+    const room = rooms.get(code);
+    if (!room) {
+      return res.json({ success: true, count: 1 });
+    }
+    if (room.members && memberId) {
+      // Remove this member from room presence (Host cannot be removed by leave)
+      room.members = room.members.filter((m) => m.id !== memberId || m.isHost);
+      ensureHostInRoom(room);
+      room.updatedAt = Date.now();
+      saveRoomsToDisk();
+
+      broadcastToRoom(code, "members_updated", {
+        members: room.members,
+        count: room.members.length
+      });
+    }
+    res.json({
+      success: true,
+      members: room.members,
+      count: room.members.length
+    });
+  });
+
+  // PATCH /api/rooms/:code/members/:memberId - Toggle member upload permission
+  app.patch("/api/rooms/:code/members/:memberId", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const memberId = req.params.memberId;
+    const { canUpload } = req.body;
+
+    const room = rooms.get(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    if (room.members) {
+      room.members = room.members.map(m => {
+        if (m.id === memberId) {
+          return { ...m, canUpload: Boolean(canUpload) };
+        }
+        return m;
+      });
+    }
+
+    ensureHostInRoom(room);
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "members_updated", {
+      members: room.members,
+      memberId,
+      canUpload: Boolean(canUpload)
+    });
+
+    res.json({
+      success: true,
+      members: room.members
+    });
+  });
+
+  // DELETE /api/rooms/:code/members/:memberId - Delete member folder & all their files
+  app.delete("/api/rooms/:code/members/:memberId", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const memberId = req.params.memberId;
+
+    const room = rooms.get(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    if (memberId === room.hostId || memberId === "host") {
+      return res.status(400).json({ error: "Host folder cannot be deleted" });
+    }
+
+    // Delete physical files
+    const filesToDelete = room.files.filter(f => f.uploaderId === memberId);
+    for (const f of filesToDelete) {
+      if (f.storagePath && fs.existsSync(f.storagePath)) {
+        try { fs.unlinkSync(f.storagePath); } catch {}
+      }
+    }
+
+    room.files = room.files.filter(f => f.uploaderId !== memberId);
+    if (room.members) {
+      room.members = room.members.filter(m => m.id !== memberId && !m.isHost ? true : m.id !== memberId);
+    }
+    ensureHostInRoom(room);
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "member_deleted", {
+      memberId,
+      members: room.members,
+      files: room.files
+    });
+
+    res.json({
+      success: true,
+      files: room.files,
+      members: room.members
+    });
+  });
+
+  // DELETE /api/rooms/:code/files - Clear all files
+  app.delete("/api/rooms/:code/files", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const room = rooms.get(code);
+
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    room.files = [];
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    broadcastToRoom(code, "files_updated", {
+      files: [],
+      room: {
+        code: room.code,
+        files: [],
+        members: room.members,
+        allowMemberUploads: room.allowMemberUploads === true,
+        isPaused: room.isPaused,
+        updatedAt: room.updatedAt
+      }
+    });
+
+    res.json({
+      success: true,
+      files: [],
+      message: "All files removed from room"
+    });
+  });
+
+  // In-memory WebRTC signals map: roomCode -> signalData
+  const roomSignals = new Map<string, {
+    offer?: any;
+    answer?: any;
+    senderCandidates: any[];
+    receiverCandidates: any[];
+    updatedAt: number;
+  }>();
+
+  // POST /api/rooms/:code/signal - Post WebRTC signal (offer, answer, or candidate)
+  app.post("/api/rooms/:code/signal", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const { offer, answer, senderCandidate, receiverCandidate, reset } = req.body;
+
+    if (reset) {
+      roomSignals.delete(code);
+      return res.json({ success: true, reset: true });
+    }
+
+    let signal = roomSignals.get(code);
+    if (!signal) {
+      signal = {
+        senderCandidates: [],
+        receiverCandidates: [],
+        updatedAt: Date.now()
+      };
+      roomSignals.set(code, signal);
+    }
+
+    if (offer) signal.offer = offer;
+    if (answer) signal.answer = answer;
+    if (senderCandidate) signal.senderCandidates.push(senderCandidate);
+    if (receiverCandidate) signal.receiverCandidates.push(receiverCandidate);
+    signal.updatedAt = Date.now();
+
+    // Broadcast instant WebRTC signal to all peers in the room over SSE
+    broadcastToRoom(code, "webrtc_signal", { signal });
+
+    res.json({
+      success: true,
+      signal
+    });
+  });
+
+  // GET /api/rooms/:code/signal - Get current WebRTC signal state
+  app.get("/api/rooms/:code/signal", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const signal = roomSignals.get(code) || {
+      senderCandidates: [],
+      receiverCandidates: [],
+      updatedAt: Date.now()
+    };
+    res.json(signal);
+  });
+
+  // POST /api/rooms/:code/regenerate - Regenerate room code
+  app.post("/api/rooms/:code/regenerate", (req, res) => {
+    const oldCode = req.params.code.trim().toUpperCase();
+    const oldRoom = rooms.get(oldCode);
+
+    const newCode = generateRoomCode();
+    let files: ServerFileInfo[] = [];
+    let isPaused = false;
+
+    if (oldRoom) {
+      // Mark old room as ended (disconnects receivers automatically)
+      oldRoom.isEnded = true;
+      oldRoom.updatedAt = Date.now();
+      files = [...oldRoom.files];
+      isPaused = oldRoom.isPaused;
+    }
+
+    const newRoom: ServerRoom = {
+      code: newCode,
+      isPaused,
+      isEnded: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      files
+    };
+
+    rooms.set(newCode, newRoom);
+    saveRoomsToDisk();
+
+    // Notify all receivers on the old room code that room was regenerated
+    broadcastToRoom(oldCode, "room_regenerated", {
+      oldCode,
+      newCode
+    });
+
+    res.json({
+      success: true,
+      oldCode,
+      room: {
+        code: newRoom.code,
+        isPaused: newRoom.isPaused,
+        isEnded: newRoom.isEnded,
+        createdAt: newRoom.createdAt,
+        updatedAt: newRoom.updatedAt,
+        files: newRoom.files
+      }
+    });
+  });
+
+  // DELETE /api/rooms/:code - End session
+  app.delete("/api/rooms/:code", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const room = rooms.get(code);
+
+    if (room) {
+      // Physically remove all stored files for this room
+      if (Array.isArray(room.files)) {
+        for (const file of room.files) {
+          if (file.storagePath && fs.existsSync(file.storagePath)) {
+            try {
+              fs.unlinkSync(file.storagePath);
+            } catch (unlinkErr) {
+              console.warn("Could not delete file on session end:", unlinkErr);
+            }
+          }
+        }
+      }
+
+      room.isEnded = true;
+      room.files = [];
+      room.members = [];
+      room.updatedAt = Date.now();
+      saveRoomsToDisk();
+    }
+
+    // Immediately alert all connected devices & tabs that host ended the room session
+    broadcastToRoom(code, "room_ended", {
+      code,
+      isEnded: true,
+      message: "Room session ended by host"
+    });
+    broadcastToRoom(code, "sync", {
+      code,
+      isEnded: true,
+      isPaused: false,
+      files: [],
+      members: []
+    });
+
+    res.json({
+      success: true,
+      message: "Room session ended and all files deleted",
+      code
+    });
+  });
+
+  // POST /api/rooms/end-all - End all active rooms
+  app.post("/api/rooms/end-all", (_req, res) => {
+    for (const [code, room] of rooms.entries()) {
+      room.isEnded = true;
+      room.files = [];
+      room.members = [];
+      room.updatedAt = Date.now();
+
+      broadcastToRoom(code, "room_ended", {
+        code,
+        isEnded: true,
+        message: "All rooms ended by system"
+      });
+      broadcastToRoom(code, "sync", {
+        code,
+        isEnded: true,
+        isPaused: false,
+        files: [],
+        members: []
+      });
+    }
+    rooms.clear();
+    saveRoomsToDisk();
+
+    res.json({
+      success: true,
+      message: "All active rooms have been ended."
+    });
+  });
+
+  // Save persistent deployment logo
+  app.post("/api/save-logo", express.json({ limit: "50mb" }), (req, res) => {
+    try {
+      const { logoDataUrl } = req.body;
+      if (!logoDataUrl || typeof logoDataUrl !== "string") {
+        return res.status(400).json({ error: "Invalid logo data URL" });
+      }
+
+      const matches = logoDataUrl.match(/^data:image\/([a-zA-Z0-9+\/.-]+);base64,(.+)$/) || logoDataUrl.match(/^data:(.+);base64,(.+)$/);
+      const base64Data = matches ? matches[2] : logoDataUrl.replace(/^data:.*;base64,/, "");
+      const buffer = Buffer.from(base64Data, 'base64');
+
+      const publicDir = path.join(process.cwd(), "public");
+      if (!fs.existsSync(publicDir)) {
+        fs.mkdirSync(publicDir, { recursive: true });
+      }
+
+      const logoPath = path.join(publicDir, "logo.png");
+      fs.writeFileSync(logoPath, buffer);
+
+      res.json({ success: true, message: "Logo saved successfully for deployment" });
+    } catch (err: any) {
+      console.error("Error saving logo:", err);
+      res.status(500).json({ error: err.message || "Failed to save logo" });
+    }
+  });
+
+  app.get("/api/logo", (_req, res) => {
+    try {
+      const publicDir = path.join(process.cwd(), "public");
+      const logoPath = path.join(publicDir, "logo.png");
+      if (fs.existsSync(logoPath)) {
+        const bitmap = fs.readFileSync(logoPath);
+        const base64 = Buffer.from(bitmap).toString('base64');
+        return res.json({ logoDataUrl: `data:image/png;base64,${base64}` });
+      }
+      res.json({ logoDataUrl: null });
+    } catch (err) {
+      res.json({ logoDataUrl: null });
+    }
+  });
+
+  app.delete("/api/logo", (_req, res) => {
+    try {
+      const publicDir = path.join(process.cwd(), "public");
+      const logoPath = path.join(publicDir, "logo.png");
+      if (fs.existsSync(logoPath)) {
+        fs.unlinkSync(logoPath);
+      }
+      res.json({ success: true, message: "Logo reset to default" });
+    } catch (err: any) {
+      console.error("Error resetting logo:", err);
+      res.status(500).json({ error: err.message || "Failed to reset logo" });
+    }
+  });
+
+  app.get("/logo.png", (_req, res) => {
+    const publicDir = path.join(process.cwd(), "public");
+    const logoPath = path.join(publicDir, "logo.png");
+    if (fs.existsSync(logoPath)) {
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.sendFile(logoPath);
+    }
+    res.status(404).send("Logo not found");
+  });
+
+  // Health check endpoint
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok", timestamp: Date.now() });
+  });
+
+  // API 404 catch-all (prevents unmatched API routes from returning HTML)
+  app.all("/api/*", (_req, res) => {
+    res.status(404).json({ error: "API endpoint not found" });
+  });
+
+  // Explicitly serve static public assets (including uploaded logo.png) with correct MIME types
+  const publicDir = path.join(process.cwd(), "public");
+  app.use(express.static(publicDir));
+
+  // Vite middleware for development vs Static file serving in production
+  const hasDist = fs.existsSync(path.join(process.cwd(), "dist", "index.html"));
+  const isProduction = process.env.NODE_ENV === "production" || (process.env.NODE_ENV !== "development" && hasDist);
+
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = fs.existsSync(path.join(process.cwd(), "dist"))
+      ? path.join(process.cwd(), "dist")
+      : path.resolve(__dirname);
+
+    app.use(express.static(distPath));
+    app.get("*", (_req, res) => {
+      const indexPath = path.join(distPath, "index.html");
+      if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath);
+      } else {
+        res.status(404).send("App bundle not found. Please run build.");
+      }
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`AirShare Server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

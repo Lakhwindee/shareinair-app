@@ -1,0 +1,1691 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+  signInAnonymously,
+  User,
+} from 'firebase/auth';
+import {
+  getStorage,
+  ref as storageRef,
+  uploadBytesResumable,
+  getDownloadURL,
+  deleteObject,
+} from 'firebase/storage';
+import {
+  getFirestore,
+  initializeFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  onSnapshot,
+  getDocs,
+  serverTimestamp,
+  getDocFromServer,
+  Unsubscribe,
+  disableNetwork,
+  enableNetwork,
+} from 'firebase/firestore';
+import { FileCategory, FileItem, Room } from '../types';
+import { getFileCategory } from '../utils/fileUtils';
+import { isStaticDeployment, setStaticDeploymentDetected, checkBackendAvailability } from '../utils/apiUtils';
+import firebaseConfigJson from '../../firebase-applet-config.json';
+
+export const firebaseConfig = {
+  projectId: firebaseConfigJson.projectId || 'gen-lang-client-0314158911',
+  appId: firebaseConfigJson.appId || '1:862101975871:web:4f9e1537b45b0efc52d98a',
+  apiKey: firebaseConfigJson.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA',
+  authDomain: firebaseConfigJson.authDomain || 'gen-lang-client-0314158911.firebaseapp.com',
+  firestoreDatabaseId: firebaseConfigJson.firestoreDatabaseId || 'ai-studio-clouddriveonline-8eb4f121-db84-40f1-8607-776b2e7bd473',
+  storageBucket: firebaseConfigJson.storageBucket || 'gen-lang-client-0314158911.firebasestorage.app',
+  messagingSenderId: firebaseConfigJson.messagingSenderId || '862101975871',
+  oAuthClientId: firebaseConfigJson.oAuthClientId || '862101975871-j9rucpduqc41ao68l10f9skl3i7uqphl.apps.googleusercontent.com',
+};
+
+export function getStoredAnonymousUserId(): string {
+  if (typeof window === 'undefined') return 'anon_default';
+  let id = localStorage.getItem('airshare_anon_id');
+  if (!id || !id.startsWith('anon_')) {
+    id = 'anon_' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+    localStorage.setItem('airshare_anon_id', id);
+  }
+  return id;
+}
+
+// Initialize App singleton
+export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+
+// Initialize Services
+export const auth = getAuth(app);
+export const storage = getStorage(app);
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: 'select_account',
+});
+
+// Automatically ensure client has an active Firebase Auth session (anonymous or Google)
+// This guarantees Firebase Storage and Firestore rules authorize direct browser uploads on any domain!
+if (typeof window !== 'undefined') {
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      signInAnonymously(auth).catch((err) => {
+        console.warn('Anonymous auth init notice:', err?.message || err);
+      });
+    }
+  });
+}
+
+// CRITICAL: Bind to the exact Firestore database instance requested with undefined safety
+export const db = (() => {
+  try {
+    return initializeFirestore(app, { ignoreUndefinedProperties: true }, firebaseConfig.firestoreDatabaseId);
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
+
+export function isFirestoreQuotaExhausted(): boolean {
+  return false;
+}
+
+export function setFirestoreQuotaExhausted(_val: boolean): void {}
+
+// Error logging handler compliant with Firestore security standards
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+  };
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): void {
+  const errMsg = error instanceof Error ? error.message : String(error);
+  const errInfo: FirestoreErrorInfo = {
+    error: errMsg,
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+    },
+    operationType,
+    path,
+  };
+  console.warn('Firestore Notice:', JSON.stringify(errInfo));
+}
+
+/**
+ * Test server connection to Firestore
+ */
+export async function testFirestoreConnection(): Promise<boolean> {
+  try {
+    await getDocFromServer(doc(db, 'rooms', 'health_check'));
+    return true;
+  } catch (error: any) {
+    if (error?.message?.includes('the client is offline')) {
+      console.warn('Firebase client is offline or network restricted.');
+    }
+    return false;
+  }
+}
+
+/**
+ * Sign in with Google Popup
+ */
+export async function signInWithGoogle(): Promise<User | null> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (error: any) {
+    console.error('Google Sign In Error:', error);
+    if (error?.code === 'auth/unauthorized-domain') {
+      const hostname = typeof window !== 'undefined' ? window.location.hostname : 'current domain';
+      const customErr = new Error(
+        `Firebase domain unauthorized: "${hostname}" needs to be added to Authorized Domains in Firebase Console (Authentication > Settings > Authorized domains).`
+      );
+      (customErr as any).code = 'auth/unauthorized-domain';
+      (customErr as any).hostname = hostname;
+      throw customErr;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Sign out user
+ */
+export async function logoutUser(): Promise<void> {
+  try {
+    await signOut(auth);
+  } catch (error) {
+    console.error('Sign Out Error:', error);
+    throw error;
+  }
+}
+
+// -------------------------------------------------------------
+// REAL-TIME FIRESTORE & CLOUD STORAGE ROOM FUNCTIONS
+// -------------------------------------------------------------
+
+/**
+ * Subscribes to real-time changes of a shared room in Firestore.
+ * This guarantees live sync across Web and Android apps.
+ */
+export function subscribeToRoom(
+  code: string,
+  onUpdate: (room: Room) => void,
+  onRoomEnded: (reason?: string) => void,
+  onError?: (err: any) => void
+): Unsubscribe {
+  const cleanCode = code.trim().toUpperCase();
+  const roomDocRef = doc(db, 'rooms', cleanCode);
+
+  try {
+    return onSnapshot(
+      roomDocRef,
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          // Do NOT call onRoomEnded here if doc not in Firestore, because room may be on server
+          return;
+        }
+
+        const data = snapshot.data();
+        if (data.isEnded) {
+          onRoomEnded('The room session has been ended.');
+          return;
+        }
+
+        const roomData: Room = {
+          code: data.code || cleanCode,
+          roomName: data.roomName || `Room #${cleanCode}`,
+          isPaused: Boolean(data.isPaused),
+          isEnded: Boolean(data.isEnded),
+          allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
+          hostId: data.hostId || '',
+          hostName: data.hostName || '',
+          members: Array.isArray(data.members) ? data.members.map((m: any) => ({
+            id: m.id,
+            name: m.name,
+            color: m.color || 'blue',
+            isHost: Boolean(m.isHost),
+            joinedAt: m.joinedAt || Date.now(),
+            canUpload: m.canUpload !== undefined ? Boolean(m.canUpload) : true,
+          })) : undefined,
+          createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
+          updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
+          files: (data.files || []).map((f: any) => ({
+            id: f.id,
+            name: f.name,
+            folderName: f.folderName || undefined,
+            size: f.size,
+            type: f.type || 'application/octet-stream',
+            category: (f.category as FileCategory) || getFileCategory(f.name || '', f.type || ''),
+            uploadedAt: f.uploadedAt || Date.now(),
+            downloadUrl: f.downloadUrl || f.url || '',
+            storagePath: f.storagePath || '',
+            dataUrl: f.dataUrl || '',
+            thumbnailUrl: f.thumbnailUrl || (f.category === 'image' && f.dataUrl ? f.dataUrl : ''),
+            isChunkedInFirestore: Boolean(f.isChunkedInFirestore),
+            chunkCount: f.chunkCount || 0,
+            uploaderId: f.uploaderId || '',
+            uploaderName: f.uploaderName || '',
+            uploaderColor: f.uploaderColor || '',
+            isUploading: false,
+          })),
+        };
+
+        onUpdate(roomData);
+      },
+      (err: any) => {
+        onError?.(err);
+      }
+    );
+  } catch (err: any) {
+    return () => {};
+  }
+}
+
+/**
+ * Get Room directly from Firestore with network-resilient retry
+ */
+export async function getRoomFromFirestore(code: string): Promise<Room | null> {
+  const cleanCode = code.trim().toUpperCase();
+  const path = `rooms/${cleanCode}`;
+  try {
+    let roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
+    if (!roomSnap.exists()) {
+      // Retry once after 350ms to handle ephemeral network or write propagation delay
+      await new Promise((r) => setTimeout(r, 350));
+      roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
+      if (!roomSnap.exists()) {
+        return null;
+      }
+    }
+    const data = roomSnap.data();
+    if (!data || data.isEnded) {
+      return null;
+    }
+
+    return {
+      code: data.code || cleanCode,
+      roomName: data.roomName || `Room #${cleanCode}`,
+      isPaused: Boolean(data.isPaused),
+      isEnded: Boolean(data.isEnded),
+      allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
+      hostId: data.hostId || '',
+      hostName: data.hostName || '',
+      members: Array.isArray(data.members) ? data.members.map((m: any) => ({
+        id: m?.id || 'host',
+        name: m?.name || 'Anonymous',
+        color: m?.color || 'blue',
+        isHost: Boolean(m?.isHost),
+        joinedAt: m?.joinedAt || Date.now(),
+        canUpload: m?.canUpload !== false,
+      })) : undefined,
+      createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
+      updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
+      files: (data.files || []).map((f: any) => ({
+        id: f?.id || '',
+        name: f?.name || 'File',
+        folderName: f?.folderName || undefined,
+        size: Number(f?.size) || 0,
+        type: f?.type || 'application/octet-stream',
+        category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
+        uploadedAt: f?.uploadedAt || Date.now(),
+        downloadUrl: f?.downloadUrl || f?.url || '',
+        storagePath: f?.storagePath || '',
+        dataUrl: f?.dataUrl || '',
+        thumbnailUrl: f?.thumbnailUrl || (f?.category === 'image' && f?.dataUrl ? f?.dataUrl : ''),
+        isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
+        chunkCount: Number(f?.chunkCount) || 0,
+        uploaderId: f?.uploaderId || '',
+        uploaderName: f?.uploaderName || '',
+        uploaderColor: f?.uploaderColor || '',
+      })),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+    return null;
+  }
+}
+
+/**
+ * Creates or updates a room in Firestore with strict undefined protection
+ */
+export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
+  const cleanCode = room.code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+
+    // Authoritative members list from room state (pruning departed members)
+    const finalMembers = (room.members || []).map((m: any) => ({
+      id: m?.id || 'host',
+      name: m?.name || 'Host',
+      color: m?.color || 'blue',
+      isHost: Boolean(m?.isHost),
+      joinedAt: m?.joinedAt || Date.now(),
+      canUpload: m?.canUpload !== false,
+    }));
+
+    const updatePayload: Record<string, any> = {
+      code: cleanCode,
+      roomName: room.roomName || `Room #${cleanCode}`,
+      isPaused: Boolean(room.isPaused),
+      isEnded: Boolean(room.isEnded),
+      hostId: room.hostId || '',
+      hostName: room.hostName || '',
+      members: finalMembers,
+      createdAt: room.createdAt || Date.now(),
+      updatedAt: Date.now(),
+      files: (room.files || []).map((f) => ({
+        id: f.id,
+        name: f.name || 'File',
+        folderName: f.folderName || '',
+        size: Number(f.size) || 0,
+        type: f.type || 'application/octet-stream',
+        category: f.category || getFileCategory(f.name || '', f.type || ''),
+        uploadedAt: f.uploadedAt || Date.now(),
+        downloadUrl: f.downloadUrl || '',
+        storagePath: f.storagePath || '',
+        thumbnailUrl: f.thumbnailUrl || '',
+        isChunkedInFirestore: Boolean(f.isChunkedInFirestore),
+        chunkCount: Number(f.chunkCount) || 0,
+        uploaderId: f.uploaderId || '',
+        uploaderName: f.uploaderName || '',
+        uploaderColor: f.uploaderColor || '',
+        dataUrl: f.dataUrl ? (f.dataUrl.length > 500000 ? '' : f.dataUrl) : '',
+      })),
+    };
+
+    if (room.allowMemberUploads !== undefined) {
+      updatePayload.allowMemberUploads = Boolean(room.allowMemberUploads);
+    }
+
+    await setDoc(roomDocRef, updatePayload, { merge: true });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.WRITE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * Updates a specific member's upload permission in Firestore
+ */
+export async function updateMemberUploadPermissionInFirestore(
+  roomCode: string,
+  memberId: string,
+  canUpload: boolean
+): Promise<void> {
+  const cleanCode = roomCode.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const snap = await getDoc(roomDocRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const members = (data.members || []).map((m: any) => {
+      if (m.id === memberId) {
+        return { ...m, canUpload };
+      }
+      return m;
+    });
+    await updateDoc(roomDocRef, {
+      members,
+      updatedAt: Date.now(),
+    });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * Renames a room in Firestore and notifies connected clients
+ */
+export async function renameRoomInFirestore(roomCode: string, newName: string): Promise<void> {
+  const cleanCode = roomCode.trim().toUpperCase();
+  const trimmedName = newName.trim().slice(0, 60) || `Room #${cleanCode}`;
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    await updateDoc(roomDocRef, {
+      roomName: trimmedName,
+      updatedAt: Date.now(),
+    });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * Renames a room on the Express server backend
+ */
+export async function renameRoomOnServer(roomCode: string, newName: string): Promise<string> {
+  const cleanCode = roomCode.trim().toUpperCase();
+  const trimmedName = newName.trim().slice(0, 60) || `Room #${cleanCode}`;
+  try {
+    const res = await fetch(`/api/rooms/${cleanCode}/name`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomName: trimmedName }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.roomName || trimmedName;
+    }
+  } catch (err) {
+    console.warn('Server room rename failed:', err);
+  }
+  return trimmedName;
+}
+
+/**
+ * Deletes all files uploaded by a specific member from Firestore
+ */
+export async function deleteMemberFilesFromFirestore(
+  roomCode: string,
+  memberId: string
+): Promise<void> {
+  const cleanCode = roomCode.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const snap = await getDoc(roomDocRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const files = (data.files || []).filter((f: any) => f.uploaderId !== memberId);
+    const members = (data.members || []).filter((m: any) => m.id !== memberId);
+    await updateDoc(roomDocRef, {
+      files,
+      members,
+      updatedAt: Date.now(),
+    });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * Creates a fast thumbnail for images to eliminate broken previews
+ */
+export function createFastImageThumbnail(file: File, maxDim = 200): Promise<string> {
+  return new Promise((resolve) => {
+    if (!file.type.startsWith('image/')) {
+      return resolve('');
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height) {
+          if (width > maxDim) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          }
+        } else {
+          if (height > maxDim) {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.65));
+        } else {
+          resolve('');
+        }
+      };
+      img.onerror = () => resolve('');
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const CHUNK_SZ = 0x8000; // 32KB slices for ultra-fast V8 apply
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_SZ) {
+    chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK_SZ) as any));
+  }
+  return btoa(chunks.join(''));
+}
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const binaryString = atob(base64);
+  const len = binaryString.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes;
+}
+
+let _isStorageDisabled = false;
+
+const FIRESTORE_CHUNK_SIZE = 650 * 1024; // 650KB binary (~866KB base64), safe under 1MB Firestore doc limit
+const PARALLEL_FIRESTORE_WORKERS = 4; // 4 parallel streams for high throughput
+
+/**
+ * Uploads file chunks to Firestore subcollection in parallel with real-time progressive streaming
+ */
+export async function uploadChunksToFirestore(
+  code: string,
+  file: File,
+  fileId: string,
+  onProgress?: (percent: number, bytesTransferred: number, speed?: string) => void
+): Promise<number> {
+  const cleanCode = code.trim().toUpperCase();
+  const buffer = await file.arrayBuffer();
+  const totalChunks = Math.ceil(buffer.byteLength / FIRESTORE_CHUNK_SIZE);
+  const startTime = Date.now();
+
+  let completedBytes = 0;
+  let nextChunkIndex = 0;
+  let isDone = false;
+  const chunkInFlightProgress = new Map<number, number>();
+
+  // Real-time smooth progress ticker running every 150ms
+  const ticker = setInterval(() => {
+    if (isDone || cancelledUploads.has(fileId)) return;
+    const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
+    
+    // Sum completed bytes + in-flight estimated progress
+    let inFlightBytes = 0;
+    chunkInFlightProgress.forEach((b) => { inFlightBytes += b; });
+    const totalEstimatedLoaded = Math.min(buffer.byteLength * 0.98, completedBytes + inFlightBytes);
+    
+    const pct = Math.min(99, Math.max(1, Math.round((totalEstimatedLoaded / (buffer.byteLength || 1)) * 100)));
+    const speedBytes = totalEstimatedLoaded / elapsed;
+    const speedStr =
+      speedBytes >= 1024 * 1024
+        ? `${(speedBytes / (1024 * 1024)).toFixed(1)} MB/s`
+        : `${Math.round(speedBytes / 1024)} KB/s`;
+
+    onProgress?.(pct, Math.round(totalEstimatedLoaded), speedStr);
+  }, 150);
+
+  const uploadWithTimeout = async (chunkIndex: number): Promise<void> => {
+    const start = chunkIndex * FIRESTORE_CHUNK_SIZE;
+    const end = Math.min(buffer.byteLength, start + FIRESTORE_CHUNK_SIZE);
+    const chunkSize = end - start;
+
+    chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.2));
+
+    const chunkBuf = buffer.slice(start, end);
+    const base64Data = arrayBufferToBase64(chunkBuf);
+    chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.5));
+
+    const chunkDocRef = doc(db, 'rooms', cleanCode, 'file_chunks', `${fileId}_part_${chunkIndex}`);
+
+    let lastError: any = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (cancelledUploads.has(fileId)) {
+        throw new Error('Upload cancelled');
+      }
+      try {
+        chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.8));
+        await Promise.race([
+          setDoc(chunkDocRef, {
+            fileId,
+            chunkIndex,
+            totalChunks,
+            data: base64Data,
+            createdAt: Date.now(),
+          }),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`Chunk ${chunkIndex} write timeout`)), 10000)
+          ),
+        ]);
+
+        chunkInFlightProgress.delete(chunkIndex);
+        completedBytes += chunkSize;
+        const pct = Math.min(99, Math.round((completedBytes / buffer.byteLength) * 100));
+        const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
+        const speedBytes = completedBytes / elapsed;
+        const speedStr =
+          speedBytes >= 1024 * 1024
+            ? `${(speedBytes / (1024 * 1024)).toFixed(1)} MB/s`
+            : `${Math.round(speedBytes / 1024)} KB/s`;
+
+        onProgress?.(pct, completedBytes, speedStr);
+        return;
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`[Firestore Upload] Chunk ${chunkIndex} attempt ${attempt} warning:`, err?.message || err);
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 250 * attempt));
+        }
+      }
+    }
+    chunkInFlightProgress.delete(chunkIndex);
+    throw lastError || new Error(`Failed to upload chunk ${chunkIndex}`);
+  };
+
+  const worker = async () => {
+    while (nextChunkIndex < totalChunks) {
+      if (cancelledUploads.has(fileId)) {
+        throw new Error('Upload cancelled');
+      }
+      const idx = nextChunkIndex++;
+      await uploadWithTimeout(idx);
+    }
+  };
+
+  try {
+    const workers = Array.from(
+      { length: Math.min(PARALLEL_FIRESTORE_WORKERS, totalChunks) },
+      () => worker()
+    );
+    await Promise.all(workers);
+  } finally {
+    isDone = true;
+    clearInterval(ticker);
+  }
+
+  const totalElapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
+  const finalSpeedBytes = buffer.byteLength / totalElapsed;
+  const finalSpeedStr =
+    finalSpeedBytes >= 1024 * 1024
+      ? `${(finalSpeedBytes / (1024 * 1024)).toFixed(1)} MB/s`
+      : `${Math.round(finalSpeedBytes / 1024)} KB/s`;
+
+  onProgress?.(100, buffer.byteLength, finalSpeedStr);
+  return totalChunks;
+}
+
+/**
+ * Reconstructs a full binary Blob from Firestore chunks in parallel
+ */
+export async function fetchFileFromFirestoreChunks(
+  code: string,
+  fileId: string,
+  totalChunks: number,
+  mimeType: string,
+  onProgress?: (percent: number) => void
+): Promise<Blob> {
+  const cleanCode = code.trim().toUpperCase();
+  const chunkDocs: { index: number; bytes: Uint8Array }[] = [];
+  let fetchedCount = 0;
+
+  const fetchChunk = async (i: number) => {
+    const chunkDocRef = doc(db, 'rooms', cleanCode, 'file_chunks', `${fileId}_part_${i}`);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const snap = await Promise.race([
+          getDoc(chunkDocRef),
+          new Promise<any>((_, reject) =>
+            setTimeout(() => reject(new Error('Fetch chunk timeout')), 10000)
+          ),
+        ]);
+        if (!snap || !snap.exists()) {
+          throw new Error(`Missing chunk ${i + 1} of ${totalChunks}`);
+        }
+        const data = snap.data();
+        chunkDocs[i] = { index: i, bytes: base64ToUint8Array(data.data) };
+        fetchedCount++;
+        onProgress?.(Math.round((fetchedCount / totalChunks) * 100));
+        return;
+      } catch (err) {
+        if (attempt === 3) throw err;
+        await new Promise((r) => setTimeout(r, 300 * attempt));
+      }
+    }
+  };
+
+  let nextIdx = 0;
+  const worker = async () => {
+    while (nextIdx < totalChunks) {
+      const idx = nextIdx++;
+      await fetchChunk(idx);
+    }
+  };
+  const workers = Array.from(
+    { length: Math.min(6, totalChunks) },
+    () => worker()
+  );
+  await Promise.all(workers);
+
+  const parts = chunkDocs.map((c) => c.bytes);
+  return new Blob(parts, { type: mimeType });
+}
+
+/**
+ * Direct upload to Firebase Cloud Storage (Fast 2.5s fallback detection)
+ */
+export async function uploadToFirebaseStorageDirect(
+  code: string,
+  file: File,
+  fileId: string,
+  onProgress?: (percent: number, bytesTransferred: number, speed?: string) => void
+): Promise<string> {
+  if (_isStorageDisabled) {
+    throw new Error('Firebase Storage disabled for session');
+  }
+
+  const cleanCode = code.trim().toUpperCase();
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `rooms/${cleanCode}/${fileId}_${safeName}`;
+  const fileRef = storageRef(storage, path);
+  const uploadTask = uploadBytesResumable(fileRef, file);
+
+  const startTime = Date.now();
+  let lastReport = Date.now();
+  let lastBytes = 0;
+  let speedStr = '';
+
+  return new Promise((resolve, reject) => {
+    let hasProgressed = false;
+    const timeout = setTimeout(() => {
+      if (!hasProgressed) {
+        _isStorageDisabled = true;
+        try { uploadTask.cancel(); } catch {}
+        reject(new Error('Firebase Storage handshake timeout'));
+      }
+    }, 2500);
+
+    uploadTask.on(
+      'state_changed',
+      (snapshot) => {
+        if (snapshot.bytesTransferred > 0) {
+          hasProgressed = true;
+        }
+        const now = Date.now();
+        const dt = (now - lastReport) / 1000;
+        if (dt >= 0.2 || snapshot.bytesTransferred === snapshot.totalBytes) {
+          const db = snapshot.bytesTransferred - lastBytes;
+          if (db >= 0 && dt > 0) {
+            const instSpeed = db / dt;
+            const speedFormatted =
+              instSpeed >= 1024 * 1024
+                ? `${(instSpeed / (1024 * 1024)).toFixed(1)} MB/s`
+                : `${Math.round(instSpeed / 1024)} KB/s`;
+            speedStr = speedFormatted;
+          }
+          lastReport = now;
+          lastBytes = snapshot.bytesTransferred;
+        }
+
+        const pct = Math.min(100, Math.round((snapshot.bytesTransferred / (snapshot.totalBytes || 1)) * 100));
+        onProgress?.(pct, snapshot.bytesTransferred, speedStr);
+      },
+      (error) => {
+        clearTimeout(timeout);
+        _isStorageDisabled = true;
+        reject(error);
+      },
+      async () => {
+        clearTimeout(timeout);
+        try {
+          const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+          resolve(downloadUrl);
+        } catch (err) {
+          reject(err);
+        }
+      }
+    );
+  });
+}
+
+const activeUploadXhrs = new Map<string, Set<XMLHttpRequest>>();
+const cancelledUploads = new Set<string>();
+
+export function cancelUploadFile(fileId: string) {
+  cancelledUploads.add(fileId);
+  const xhrs = activeUploadXhrs.get(fileId);
+  if (xhrs) {
+    xhrs.forEach((xhr) => {
+      try {
+        xhr.abort();
+      } catch {}
+    });
+    activeUploadXhrs.delete(fileId);
+  }
+}
+
+export function isUploadCancelled(fileId: string): boolean {
+  return cancelledUploads.has(fileId);
+}
+
+/**
+ * Uploads large files (e.g. 100MB - 2GB+ videos) using parallel 16MB chunks and direct offset writes
+ * with real-time XHR speed and progress tracking to prevent browser stalls and UI freezing
+ */
+export async function uploadLargeFileInHttpChunks(
+  code: string,
+  file: File,
+  fileId: string,
+  onProgress?: (percent: number, loaded: number, speed?: string) => void,
+  uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
+): Promise<FileItem> {
+  const cleanCode = code.trim().toUpperCase();
+  // High-performance tuned chunking: 2-3 parallel streams prevent TCP congestion collapse and maximize ISP upload speed
+  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
+  let CONCURRENCY = 2;
+  if (file.size <= 8 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 2 * 1024 * 1024;
+    CONCURRENCY = 2;
+  } else if (file.size <= 150 * 1024 * 1024) {
+    // 8MB - 150MB: 4MB chunks with 2 concurrent streams - optimal throughput without socket contention
+    HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
+    CONCURRENCY = 2;
+  } else {
+    // Large files 150MB+: 8MB chunks with 3 concurrent streams
+    HTTP_CHUNK_SIZE = 8 * 1024 * 1024;
+    CONCURRENCY = 3;
+  }
+  const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
+
+  cancelledUploads.delete(fileId);
+  if (!activeUploadXhrs.has(fileId)) {
+    activeUploadXhrs.set(fileId, new Set());
+  }
+  const fileXhrs = activeUploadXhrs.get(fileId)!;
+
+  // 1. Check if we are resuming an upload
+  let receivedChunks = new Set<number>();
+  try {
+    const statusRes = await fetch(`/api/rooms/${cleanCode}/chunk-upload-status/${fileId}`);
+    if (statusRes.ok) {
+      const data = await statusRes.json();
+      if (data.receivedChunks && Array.isArray(data.receivedChunks)) {
+        receivedChunks = new Set(data.receivedChunks);
+      }
+    }
+  } catch (err) {
+    // Ignore error, assume fresh upload
+  }
+
+  // Track progress per individual chunk to guarantee strictly monotonic progress with zero resets
+  const chunkBytesLoaded: number[] = new Array(totalChunks).fill(0);
+  receivedChunks.forEach((chunkIdx) => {
+    if (chunkIdx >= 0 && chunkIdx < totalChunks) {
+      const start = chunkIdx * HTTP_CHUNK_SIZE;
+      const end = Math.min(file.size, start + HTTP_CHUNK_SIZE);
+      chunkBytesLoaded[chunkIdx] = end - start;
+    }
+  });
+
+  const uploadStartTime = Date.now();
+  let smoothedSpeed = 0;
+  let lastProgressReportTime = Date.now();
+  let lastReportedBytes = chunkBytesLoaded.reduce((a, b) => a + b, 0);
+  let currentSpeedStr = '';
+  let highestPercentReported = 0;
+
+  const reportProgress = () => {
+    const now = Date.now();
+    const totalLoaded = Math.min(file.size, chunkBytesLoaded.reduce((a, b) => a + b, 0));
+    const calculatedPercent = Math.min(100, Math.max(0, Math.round((totalLoaded / (file.size || 1)) * 100)));
+    
+    // Never allow progress percentage to decrease
+    if (calculatedPercent > highestPercentReported) {
+      highestPercentReported = calculatedPercent;
+    }
+    const percent = highestPercentReported;
+
+    // Calculate realistic transfer speed and remaining ETA
+    const timeDelta = (now - lastProgressReportTime) / 1000;
+    const totalElapsed = (now - uploadStartTime) / 1000;
+
+    if (timeDelta >= 0.3 || percent === 100) {
+      const bytesDelta = totalLoaded - lastReportedBytes;
+      if (bytesDelta >= 0 && timeDelta > 0) {
+        const instantSpeed = bytesDelta / timeDelta;
+        const cumulativeSpeed = totalLoaded / Math.max(0.5, totalElapsed);
+        
+        // Blend instant burst speed with cumulative session speed for rock-stable ETA
+        smoothedSpeed = smoothedSpeed === 0 
+          ? instantSpeed 
+          : (smoothedSpeed * 0.7 + instantSpeed * 0.3);
+        
+        const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
+
+        const speedFormatted =
+          effectiveSpeed >= 1024 * 1024
+            ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
+            : `${Math.round(effectiveSpeed / 1024)} KB/s`;
+
+        const remainingBytes = Math.max(0, file.size - totalLoaded);
+        if (effectiveSpeed > 1024 && remainingBytes > 0) {
+          const secondsLeft = Math.ceil(remainingBytes / effectiveSpeed);
+          const etaStr =
+            secondsLeft > 3600
+              ? `${Math.floor(secondsLeft / 3600)}h ${Math.floor((secondsLeft % 3600) / 60)}m left`
+              : secondsLeft > 60
+              ? `${Math.floor(secondsLeft / 60)}m ${secondsLeft % 60}s left`
+              : `${secondsLeft}s left`;
+          currentSpeedStr = `${speedFormatted} • ~${etaStr}`;
+        } else {
+          currentSpeedStr = speedFormatted;
+        }
+      }
+      lastProgressReportTime = now;
+      lastReportedBytes = totalLoaded;
+    }
+
+    onProgress?.(percent, totalLoaded, currentSpeedStr);
+  };
+
+  // Upload single chunk via XMLHttpRequest with retry support
+  const uploadChunkWithRetry = async (chunkIndex: number, workerIndex: number): Promise<any> => {
+    // Skip if already received
+    if (receivedChunks.has(chunkIndex)) {
+      return { success: true, skipped: true };
+    }
+
+    if (cancelledUploads.has(fileId)) {
+      throw new Error('Upload cancelled');
+    }
+
+    const start = chunkIndex * HTTP_CHUNK_SIZE;
+    const end = Math.min(file.size, start + HTTP_CHUNK_SIZE);
+    const chunkBlob = file.slice(start, end);
+    const chunkSize = end - start;
+
+    let attempts = 0;
+    const MAX_ATTEMPTS = 5;
+
+    while (attempts < MAX_ATTEMPTS) {
+      try {
+        const result = await new Promise<any>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          fileXhrs.add(xhr);
+          const cleanup = () => fileXhrs.delete(xhr);
+
+          xhr.open('POST', `/api/rooms/${cleanCode}/chunk-upload`);
+
+          xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+          xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
+          xhr.setRequestHeader('x-file-id', fileId);
+          xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
+          xhr.setRequestHeader('x-chunk-index', String(chunkIndex));
+          xhr.setRequestHeader('x-total-chunks', String(totalChunks));
+          xhr.setRequestHeader('x-chunk-offset', String(start));
+          xhr.setRequestHeader('x-file-size', String(file.size));
+          xhr.setRequestHeader('x-mime-type', file.type || 'application/octet-stream');
+          if (uploaderInfo?.id) xhr.setRequestHeader('x-uploader-id', encodeURIComponent(uploaderInfo.id));
+          if (uploaderInfo?.name) xhr.setRequestHeader('x-uploader-name', encodeURIComponent(uploaderInfo.name));
+          if (uploaderInfo?.color) xhr.setRequestHeader('x-uploader-color', encodeURIComponent(uploaderInfo.color));
+          if (uploaderInfo?.folderName) xhr.setRequestHeader('x-folder-name', encodeURIComponent(uploaderInfo.folderName));
+
+          xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable) {
+              chunkBytesLoaded[chunkIndex] = e.loaded;
+              reportProgress();
+            }
+          };
+
+          xhr.onload = () => {
+            cleanup();
+            if (xhr.status >= 200 && xhr.status < 300) {
+              const contentType = xhr.getResponseHeader('Content-Type') || '';
+              if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
+                reject(new Error('Static deploy: backend chunk upload endpoint not available'));
+                return;
+              }
+              try {
+                const resJson = JSON.parse(xhr.responseText);
+                resolve(resJson);
+              } catch {
+                resolve({ success: true });
+              }
+            } else {
+              reject(new Error(`Server responded with ${xhr.status}`));
+            }
+          };
+
+          xhr.onerror = () => { cleanup(); reject(new Error('Network error uploading chunk')); };
+          xhr.ontimeout = () => { cleanup(); reject(new Error('Chunk upload timed out')); };
+          xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
+          xhr.timeout = 120000;
+
+          xhr.send(chunkBlob);
+        });
+
+        // Chunk finished successfully
+        chunkBytesLoaded[chunkIndex] = chunkSize;
+        reportProgress();
+        return result;
+      } catch (err: any) {
+        if (cancelledUploads.has(fileId)) {
+          throw new Error('Upload cancelled');
+        }
+        if (String(err?.message || '').includes('Static deploy') || String(err?.message || '').includes('404')) {
+          setStaticDeploymentDetected(true);
+          throw err;
+        }
+        attempts++;
+        if (attempts >= MAX_ATTEMPTS) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 600 * attempts));
+      }
+    }
+  };
+
+  // Queue runner with CONCURRENCY workers
+  let nextChunkIndex = 0;
+  let finalServerFile: any = null;
+
+  const runWorker = async (workerIndex: number) => {
+    while (nextChunkIndex < totalChunks) {
+      const chunkToUpload = nextChunkIndex++;
+      const res = await uploadChunkWithRetry(chunkToUpload, workerIndex);
+      if (res && res.file) {
+        finalServerFile = res.file;
+      }
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, (_, i) => runWorker(i));
+  await Promise.all(workers);
+
+  onProgress?.(100, file.size, '');
+
+  if (finalServerFile) {
+    return {
+      id: fileId,
+      name: file.name,
+      folderName: uploaderInfo?.folderName || finalServerFile.folderName || undefined,
+      size: file.size,
+      type: file.type || 'application/octet-stream',
+      category: getFileCategory(file.name, file.type),
+      uploadedAt: Date.now(),
+      downloadUrl: finalServerFile.downloadUrl || `/api/rooms/${cleanCode}/files/${fileId}/download`,
+      storagePath: finalServerFile.storagePath,
+      uploaderId: uploaderInfo?.id || finalServerFile.uploaderId || '',
+      uploaderName: uploaderInfo?.name || finalServerFile.uploaderName || '',
+      uploaderColor: uploaderInfo?.color || finalServerFile.uploaderColor || '',
+    };
+  }
+
+  return {
+    id: fileId,
+    name: file.name,
+    folderName: uploaderInfo?.folderName || undefined,
+    size: file.size,
+    type: file.type || 'application/octet-stream',
+    category: getFileCategory(file.name, file.type),
+    uploadedAt: Date.now(),
+    downloadUrl: `/uploads/${fileId}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
+    uploaderId: uploaderInfo?.id || '',
+    uploaderName: uploaderInfo?.name || '',
+    uploaderColor: uploaderInfo?.color || '',
+  };
+}
+
+/**
+ * Universal File Upload - handles photos, small docs, and massive 100MB - 2GB+ videos
+ * ALWAYS guarantees metadata syncs to Firestore so receiver sees every uploaded file!
+ */
+export async function uploadFileUniversally(
+  code: string,
+  file: File,
+  fileId: string,
+  onProgress?: (progress: number, bytesTransferred: number, speed?: string) => void,
+  uploaderInfo?: { id?: string; name?: string; color?: string; uploadedAt?: number }
+): Promise<FileItem> {
+  const cleanCode = code.trim().toUpperCase();
+  const relPath = (file as any).webkitRelativePath;
+  let folderName = '';
+  let displayName = file.name;
+  if (relPath && relPath.length > 0) {
+    const parts = relPath.split('/');
+    if (parts.length > 1) {
+      folderName = parts[0];
+    }
+    displayName = relPath;
+  }
+  const category = getFileCategory(displayName, file.type);
+
+  // 1. Generate thumbnail if image
+  let thumbnailUrl = '';
+  if (category === 'image') {
+    thumbnailUrl = await createFastImageThumbnail(file);
+  }
+
+  let finalDownloadUrl = '';
+  let finalStoragePath = '';
+  let isChunkedInFirestore = false;
+  let chunkCount = 0;
+
+  cancelledUploads.delete(fileId);
+  if (cancelledUploads.has(fileId)) {
+    throw new Error('Upload cancelled');
+  }
+
+  if (!activeUploadXhrs.has(fileId)) {
+    activeUploadXhrs.set(fileId, new Set());
+  }
+  const fileXhrs = activeUploadXhrs.get(fileId)!;
+
+  // 2. Determine backend capability proactively
+  const hasServer = await checkBackendAvailability();
+  const isStatic = !hasServer || isStaticDeployment();
+  const DIRECT_UPLOAD_LIMIT = 200 * 1024 * 1024; // 200MB threshold for server direct stream
+
+  if (!isStatic && file.size <= DIRECT_UPLOAD_LIMIT) {
+    try {
+      if (cancelledUploads.has(fileId)) {
+        throw new Error('Upload cancelled');
+      }
+
+      // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
+      const formData = new FormData();
+      formData.append('fileId', fileId);
+      if (uploaderInfo?.uploadedAt) formData.append('uploadedAt', String(uploaderInfo.uploadedAt));
+      if (uploaderInfo?.id) formData.append('uploaderId', uploaderInfo.id);
+      if (uploaderInfo?.name) formData.append('uploaderName', uploaderInfo.name);
+      if (uploaderInfo?.color) formData.append('uploaderColor', uploaderInfo.color);
+      if (folderName) formData.append('folderName', folderName);
+      if (thumbnailUrl) formData.append('thumbnailUrl', thumbnailUrl);
+      formData.append('files', file);
+
+      const directStartTime = Date.now();
+      let lastReport = Date.now();
+      let lastBytes = 0;
+      let speedStr = '';
+      let smoothedSpeed = 0;
+
+      const data = await new Promise<any>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        fileXhrs.add(xhr);
+        const cleanup = () => fileXhrs.delete(xhr);
+
+        if (cancelledUploads.has(fileId)) {
+          cleanup();
+          reject(new Error('Upload cancelled'));
+          return;
+        }
+
+        xhr.open('POST', `/api/rooms/${cleanCode}/upload`);
+        xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
+
+        xhr.upload.onprogress = (e) => {
+          if (cancelledUploads.has(fileId)) {
+            try { xhr.abort(); } catch {}
+            cleanup();
+            reject(new Error('Upload cancelled'));
+            return;
+          }
+          if (e.lengthComputable) {
+            const now = Date.now();
+            const dt = (now - lastReport) / 1000;
+            const totalElapsed = (now - directStartTime) / 1000;
+            if (dt >= 0.2 || e.loaded === e.total) {
+              const db = e.loaded - lastBytes;
+              if (db >= 0 && dt > 0) {
+                const instantSpeed = db / dt;
+                const cumulativeSpeed = e.loaded / Math.max(0.3, totalElapsed);
+                smoothedSpeed = smoothedSpeed === 0 ? instantSpeed : smoothedSpeed * 0.7 + instantSpeed * 0.3;
+                const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
+
+                const speedFormatted =
+                  effectiveSpeed >= 1024 * 1024
+                    ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
+                    : `${Math.round(effectiveSpeed / 1024)} KB/s`;
+                const remBytes = Math.max(0, file.size - e.loaded);
+                if (effectiveSpeed > 1024 && remBytes > 0) {
+                  const secLeft = Math.ceil(remBytes / effectiveSpeed);
+                  const etaStr =
+                    secLeft > 3600
+                      ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
+                      : secLeft > 60
+                      ? `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`
+                      : `${secLeft}s left`;
+                  speedStr = `${speedFormatted} • ~${etaStr}`;
+                } else {
+                  speedStr = speedFormatted;
+                }
+              }
+              lastReport = now;
+              lastBytes = e.loaded;
+            }
+            const pct = Math.min(100, Math.round((e.loaded / file.size) * 100));
+            onProgress?.(pct, e.loaded, speedStr);
+          }
+        };
+
+        xhr.onload = () => {
+          cleanup();
+          if (cancelledUploads.has(fileId)) {
+            reject(new Error('Upload cancelled'));
+            return;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            const contentType = xhr.getResponseHeader('Content-Type') || '';
+            if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
+              setStaticDeploymentDetected(true);
+              reject(new Error('Static deploy: backend upload endpoint not available'));
+              return;
+            }
+            try {
+              resolve(JSON.parse(xhr.responseText));
+            } catch {
+              reject(new Error('Invalid response from server'));
+            }
+          } else {
+            if (xhr.status === 404 || xhr.status === 405) {
+              setStaticDeploymentDetected(true);
+            }
+            reject(new Error(`Upload failed with status ${xhr.status}`));
+          }
+        };
+
+        xhr.onerror = () => { cleanup(); setStaticDeploymentDetected(true); reject(new Error('Network error during upload')); };
+        xhr.timeout = 45000;
+        xhr.ontimeout = () => { cleanup(); reject(new Error('Upload timed out')); };
+        xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
+        xhr.send(formData);
+      });
+
+      onProgress?.(100, file.size, '');
+
+      if (data.files && data.files.length > 0) {
+        const uploaded = data.files[0];
+        finalDownloadUrl = uploaded.downloadUrl || '';
+        finalStoragePath = uploaded.storagePath || '';
+      }
+    } catch (err: any) {
+      if (cancelledUploads.has(fileId) || String(err?.message).toLowerCase().includes('cancel') || String(err?.message).toLowerCase().includes('abort')) {
+        throw new Error('Upload cancelled');
+      }
+      console.warn('Backend HTTP upload unavailable, uploading directly via Firestore:', err?.message || err);
+      if (file.size <= 600 * 1024) {
+        onProgress?.(100, file.size, 'Done');
+      } else {
+        chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
+          onProgress?.(pct, bytes, speed);
+        });
+        isChunkedInFirestore = true;
+      }
+    }
+  } else if (!isStatic) {
+    // Large file on server: use multi-worker chunked HTTP upload
+    try {
+      const httpFile = await uploadLargeFileInHttpChunks(
+        cleanCode,
+        file,
+        fileId,
+        (pct, loaded, speed) => {
+          onProgress?.(pct, loaded, speed);
+        },
+        { ...uploaderInfo, folderName }
+      );
+      finalDownloadUrl = httpFile.downloadUrl || '';
+      finalStoragePath = httpFile.storagePath || '';
+    } catch (httpErr) {
+      if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
+        throw new Error('Upload cancelled');
+      }
+      console.warn('Backend HTTP chunk upload unavailable, falling back to Firestore chunks:', httpErr);
+      chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
+        onProgress?.(pct, bytes, speed);
+      });
+      isChunkedInFirestore = true;
+    }
+  } else {
+    // Static Deployment (e.g. Cloudflare Pages / Vercel / Netlify / Custom Domain): Direct client upload
+    // Guarantees immediate zero-server upload and persistence across devices
+    if (file.size <= 600 * 1024) {
+      onProgress?.(100, file.size, 'Done');
+    } else {
+      try {
+        finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
+          onProgress?.(pct, bytes, speed);
+        });
+      } catch (storageErr) {
+        console.warn('Firebase Storage upload notice, using Firestore chunks fallback:', storageErr);
+        chunkCount = await uploadChunksToFirestore(
+          cleanCode,
+          file,
+          fileId,
+          (pct, bytes, speed) => {
+            onProgress?.(pct, bytes, speed);
+          }
+        );
+        isChunkedInFirestore = true;
+      }
+    }
+  }
+
+  if (cancelledUploads.has(fileId)) {
+    throw new Error('Upload cancelled');
+  }
+
+  // Generate base64 dataUrl for files under 600KB for instant zero-server persistence
+  let inlineDataUrl = '';
+  if (file.size <= 600 * 1024) {
+    try {
+      inlineDataUrl = await new Promise<string>((res) => {
+        const fr = new FileReader();
+        fr.onload = () => res(fr.result as string);
+        fr.onerror = () => res('');
+        fr.readAsDataURL(file);
+      });
+    } catch {}
+  }
+
+  // For files over 600KB on any environment, ensure Firestore chunks exist if no server download URL was generated
+  if (!isChunkedInFirestore && !finalDownloadUrl && file.size > 600 * 1024) {
+    try {
+      chunkCount = await uploadChunksToFirestore(
+        cleanCode,
+        file,
+        fileId,
+        (pct, bytes, speed) => {
+          onProgress?.(pct, bytes, speed);
+        }
+      );
+      isChunkedInFirestore = true;
+    } catch (chunkErr) {
+      console.warn('Firestore chunk upload notice:', chunkErr);
+    }
+  }
+
+  const fileItem: FileItem = {
+    id: fileId,
+    name: displayName,
+    folderName: folderName || undefined,
+    size: file.size,
+    type: file.type || 'application/octet-stream',
+    category,
+    uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+    thumbnailUrl,
+    downloadUrl: finalDownloadUrl,
+    storagePath: finalStoragePath,
+    dataUrl: inlineDataUrl || undefined,
+    isChunkedInFirestore,
+    chunkCount,
+    uploaderId: uploaderInfo?.id || '',
+    uploaderName: uploaderInfo?.name || '',
+    uploaderColor: uploaderInfo?.color || '',
+    blobUrl: URL.createObjectURL(file),
+    isUploading: false,
+    uploadProgress: 100,
+    uploadedBytes: file.size,
+  };
+
+  // 3. CRITICAL: AWAIT metadata sync to Firestore so it is 100% committed before uploadFileUniversally completes!
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const roomSnap = await getDoc(roomDocRef);
+    let currentFiles: any[] = [];
+    if (roomSnap.exists()) {
+      currentFiles = roomSnap.data().files || [];
+    }
+
+    const cleanItem = {
+      id: fileItem.id,
+      name: fileItem.name || 'File',
+      folderName: fileItem.folderName || '',
+      size: Number(fileItem.size) || 0,
+      type: fileItem.type || 'application/octet-stream',
+      category: fileItem.category || getFileCategory(fileItem.name || '', fileItem.type || ''),
+      uploadedAt: fileItem.uploadedAt || Date.now(),
+      thumbnailUrl: fileItem.thumbnailUrl || '',
+      downloadUrl: fileItem.downloadUrl || '',
+      storagePath: fileItem.storagePath || '',
+      dataUrl: inlineDataUrl || '',
+      isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
+      chunkCount: Number(fileItem.chunkCount) || 0,
+      uploaderId: fileItem.uploaderId || '',
+      uploaderName: fileItem.uploaderName || '',
+      uploaderColor: fileItem.uploaderColor || '',
+    };
+
+    const existingIdx = currentFiles.findIndex(
+      (f: any) =>
+        f.id === fileItem.id ||
+        (f.downloadUrl && fileItem.downloadUrl && f.downloadUrl === fileItem.downloadUrl) ||
+        (f.storagePath && fileItem.storagePath && f.storagePath === fileItem.storagePath) ||
+        (f.name === fileItem.name && Number(f.size) === Number(fileItem.size))
+    );
+
+    let updatedFiles: any[];
+    if (existingIdx >= 0) {
+      updatedFiles = [...currentFiles];
+      updatedFiles[existingIdx] = {
+        ...currentFiles[existingIdx],
+        ...cleanItem,
+        uploadedAt: currentFiles[existingIdx].uploadedAt || cleanItem.uploadedAt,
+      };
+    } else {
+      updatedFiles = [...currentFiles, cleanItem];
+    }
+
+    await setDoc(
+      roomDocRef,
+      {
+        code: cleanCode,
+        isPaused: false,
+        isEnded: false,
+        updatedAt: Date.now(),
+        files: updatedFiles,
+      },
+      { merge: true }
+    );
+  } catch (fsSyncErr) {
+    console.warn('Failed to sync file metadata to Firestore room doc:', fsSyncErr);
+  }
+
+  return fileItem;
+}
+
+/**
+ * Add or update member in Firestore Room
+ */
+export async function joinMemberInFirestore(
+  code: string,
+  member: { id: string; name: string; color: string; isHost?: boolean }
+): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const snap = await getDoc(roomDocRef);
+    
+    let existingMembers: any[] = [];
+    if (snap.exists()) {
+      const data = snap.data();
+      existingMembers = data.members || [];
+    }
+
+    const existingIndex = existingMembers.findIndex((m) => m.id === member.id);
+    if (existingIndex < 0 && existingMembers.length >= 10) {
+      console.warn('Room is full (maximum 10 members allowed)');
+      return;
+    }
+
+    const existingMember = existingIndex >= 0 ? existingMembers[existingIndex] : null;
+    const finalName = member.name && (member.name !== 'Guest' || !existingMember?.name || existingMember?.name === 'Guest')
+      ? member.name
+      : (existingMember?.name || member.name || 'Guest');
+    const finalColor = member.color || existingMember?.color || 'purple';
+
+    const updatedMembers = [
+      ...existingMembers.filter((m) => m.id !== member.id),
+      {
+        id: member.id,
+        name: finalName,
+        color: finalColor,
+        isHost: Boolean(member.isHost),
+        joinedAt: existingMember?.joinedAt || Date.now(),
+      },
+    ];
+
+    await setDoc(
+      roomDocRef,
+      {
+        code: cleanCode,
+        members: updatedMembers,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    console.warn('Could not sync member to Firestore:', error);
+  }
+}
+
+/**
+ * Remove member from Firestore Room when leaving
+ */
+export async function leaveMemberInFirestore(
+  code: string,
+  memberId: string
+): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const snap = await getDoc(roomDocRef);
+    if (!snap.exists()) return;
+
+    const data = snap.data();
+    const existingMembers: any[] = data.members || [];
+    const updatedMembers = existingMembers.filter((m) => m.id !== memberId || m.isHost);
+
+    await setDoc(
+      roomDocRef,
+      {
+        members: updatedMembers,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    console.warn('Could not remove member from Firestore:', error);
+  }
+}
+
+/**
+ * Toggle member uploads allowance for Room (optionally updating/pruning files)
+ */
+export async function toggleMemberUploadsInFirestore(
+  code: string,
+  allowMemberUploads: boolean,
+  updatedFiles?: any[],
+  updatedMembers?: any[]
+): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const updatePayload: Record<string, any> = {
+      allowMemberUploads,
+      updatedAt: Date.now(),
+    };
+    if (Array.isArray(updatedFiles)) {
+      updatePayload.files = updatedFiles;
+    }
+    if (Array.isArray(updatedMembers)) {
+      updatePayload.members = updatedMembers;
+    }
+    await setDoc(roomDocRef, updatePayload, { merge: true });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
+  }
+}
+
+// Backward-compatible alias
+export const uploadFileToFirebaseStorageAndFirestore = uploadFileUniversally;
+
+/**
+ * Deletes a file from Firestore room and Cloud Storage
+ */
+export async function deleteFileFromFirebaseRoom(code: string, fileId: string, storagePath?: string): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    // 1. Delete from Storage if storagePath is provided
+    if (storagePath) {
+      try {
+        const fileStorageRef = storageRef(storage, storagePath);
+        await deleteObject(fileStorageRef);
+      } catch (stErr) {
+        console.warn('Could not delete storage file, may not exist:', stErr);
+      }
+    }
+
+    // 2. Remove from Firestore
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const roomSnap = await getDoc(roomDocRef);
+    if (roomSnap.exists()) {
+      const currentFiles = roomSnap.data().files || [];
+      const updatedFiles = currentFiles.filter((f: any) => f.id !== fileId);
+      await updateDoc(roomDocRef, {
+        files: updatedFiles,
+        updatedAt: Date.now(),
+      });
+    }
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.DELETE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * Deletes all files (or specified subset of files) from Firestore room and Cloud Storage
+ */
+export async function deleteAllFilesFromFirebaseRoom(code: string, filesToDelete: any[] = []): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    // 1. Delete each file from Storage in background
+    for (const file of filesToDelete) {
+      if (file?.storagePath) {
+        try {
+          const fileStorageRef = storageRef(storage, file.storagePath);
+          await deleteObject(fileStorageRef);
+        } catch (stErr) {
+          // File may not exist in Storage
+        }
+      }
+    }
+
+    // 2. Clear or update files in Firestore
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const roomSnap = await getDoc(roomDocRef);
+    if (roomSnap.exists()) {
+      const idsToDelete = new Set(filesToDelete.map((f: any) => f.id));
+      const currentFiles = roomSnap.data().files || [];
+      const updatedFiles = idsToDelete.size > 0 ? currentFiles.filter((f: any) => !idsToDelete.has(f.id)) : [];
+      await updateDoc(roomDocRef, {
+        files: updatedFiles,
+        updatedAt: Date.now(),
+      });
+    }
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.DELETE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * End Room Session in Firestore (triggers immediate real-time disconnect for all Android & Web receivers)
+ */
+export async function endRoomInFirestore(code: string): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    await setDoc(
+      roomDocRef,
+      {
+        isEnded: true,
+        files: [],
+        members: [],
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * Toggle Room Pause in Firestore
+ */
+export async function toggleRoomPauseInFirestore(code: string, isPaused: boolean): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    await updateDoc(roomDocRef, {
+      isPaused,
+      updatedAt: Date.now(),
+    });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
+  }
+}
+
+/**
+ * Clear all files in a room in Firestore
+ */
+export async function clearRoomFilesInFirestore(code: string): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    await updateDoc(roomDocRef, {
+      files: [],
+      updatedAt: Date.now(),
+    });
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
+  }
+}
