@@ -550,8 +550,8 @@ let _isStorageDisabled = (() => {
   }
 })();
 
-const FIRESTORE_CHUNK_SIZE = 384 * 1024; // 384KB binary (~512KB base64), rock-solid reliable and fast for Firestore doc writes
-const PARALLEL_FIRESTORE_WORKERS = 3; // 3 balanced parallel streams for optimal bandwidth utilization
+const FIRESTORE_CHUNK_SIZE = 512 * 1024; // 512KB binary, optimal balance of write speed and low doc count
+const PARALLEL_FIRESTORE_WORKERS = 2; // 2 concurrent streams to prevent Firestore WebChannel contention
 
 /**
  * Uploads file chunks to Firestore subcollection in parallel with real-time progressive streaming
@@ -570,9 +570,13 @@ export async function uploadChunksToFirestore(
   let completedBytes = 0;
   let nextChunkIndex = 0;
   let isDone = false;
+  let highestReportedBytes = 0;
   const chunkInFlightProgress = new Map<number, number>();
 
-  // Real-time smooth progress ticker running every 120ms
+  // Report initial progress immediately
+  onProgress?.(1, Math.min(buffer.byteLength, 1024), 'Starting...');
+
+  // Real-time smooth progress ticker running every 100ms
   const ticker = setInterval(() => {
     if (isDone || cancelledUploads.has(fileId)) return;
     const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
@@ -580,7 +584,11 @@ export async function uploadChunksToFirestore(
     // Sum completed bytes + in-flight estimated progress
     let inFlightBytes = 0;
     chunkInFlightProgress.forEach((b) => { inFlightBytes += b; });
-    const totalEstimatedLoaded = Math.min(buffer.byteLength * 0.98, completedBytes + inFlightBytes);
+    const totalEstimatedLoaded = Math.max(
+      highestReportedBytes,
+      Math.min(buffer.byteLength * 0.98, completedBytes + inFlightBytes)
+    );
+    highestReportedBytes = totalEstimatedLoaded;
     
     const pct = Math.min(99, Math.max(1, Math.round((totalEstimatedLoaded / (buffer.byteLength || 1)) * 100)));
     const speedBytes = totalEstimatedLoaded / elapsed;
@@ -590,14 +598,14 @@ export async function uploadChunksToFirestore(
         : `${Math.round(speedBytes / 1024)} KB/s`;
 
     onProgress?.(pct, Math.round(totalEstimatedLoaded), speedStr);
-  }, 120);
+  }, 100);
 
   const uploadWithTimeout = async (chunkIndex: number): Promise<void> => {
     const start = chunkIndex * FIRESTORE_CHUNK_SIZE;
     const end = Math.min(buffer.byteLength, start + FIRESTORE_CHUNK_SIZE);
     const chunkSize = end - start;
 
-    chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.2));
+    chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.25));
 
     const chunkBuf = buffer.slice(start, end);
     const base64Data = arrayBufferToBase64(chunkBuf);
@@ -611,7 +619,7 @@ export async function uploadChunksToFirestore(
         throw new Error('Upload cancelled');
       }
       try {
-        chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.8));
+        chunkInFlightProgress.set(chunkIndex, Math.round(chunkSize * 0.75));
         await Promise.race([
           setDoc(chunkDocRef, {
             fileId,
@@ -621,12 +629,13 @@ export async function uploadChunksToFirestore(
             createdAt: Date.now(),
           }),
           new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Chunk ${chunkIndex} write timeout`)), 35000)
+            setTimeout(() => reject(new Error(`Chunk ${chunkIndex + 1}/${totalChunks} write timeout`)), 30000)
           ),
         ]);
 
         chunkInFlightProgress.delete(chunkIndex);
         completedBytes += chunkSize;
+        highestReportedBytes = Math.max(highestReportedBytes, completedBytes);
         const pct = Math.min(99, Math.round((completedBytes / buffer.byteLength) * 100));
         const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
         const speedBytes = completedBytes / elapsed;
@@ -639,14 +648,14 @@ export async function uploadChunksToFirestore(
         return;
       } catch (err: any) {
         lastError = err;
-        console.warn(`[Firestore Upload] Chunk ${chunkIndex} attempt ${attempt} warning:`, err?.message || err);
+        console.warn(`[Firestore Upload] Chunk ${chunkIndex + 1}/${totalChunks} attempt ${attempt} notice:`, err?.message || err);
         if (attempt < 3) {
-          await new Promise((r) => setTimeout(r, 250 * attempt));
+          await new Promise((r) => setTimeout(r, 400 * attempt));
         }
       }
     }
     chunkInFlightProgress.delete(chunkIndex);
-    throw lastError || new Error(`Failed to upload chunk ${chunkIndex}`);
+    throw lastError || new Error(`Failed to upload chunk ${chunkIndex + 1} of ${totalChunks}`);
   };
 
   const worker = async () => {
@@ -738,7 +747,7 @@ export async function fetchFileFromFirestoreChunks(
 }
 
 /**
- * Direct upload to Firebase Cloud Storage (Fast 1.5s fallback detection)
+ * Direct upload to Firebase Cloud Storage with resilient handshake
  */
 export async function uploadToFirebaseStorageDirect(
   code: string,
@@ -746,17 +755,12 @@ export async function uploadToFirebaseStorageDirect(
   fileId: string,
   onProgress?: (percent: number, bytesTransferred: number, speed?: string) => void
 ): Promise<string> {
-  if (_isStorageDisabled) {
-    throw new Error('Firebase Storage disabled for session');
-  }
-
   const cleanCode = code.trim().toUpperCase();
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const path = `rooms/${cleanCode}/${fileId}_${safeName}`;
   const fileRef = storageRef(storage, path);
   const uploadTask = uploadBytesResumable(fileRef, file);
 
-  const startTime = Date.now();
   let lastReport = Date.now();
   let lastBytes = 0;
   let speedStr = '';
@@ -765,18 +769,17 @@ export async function uploadToFirebaseStorageDirect(
     let hasProgressed = false;
     const timeout = setTimeout(() => {
       if (!hasProgressed) {
-        _isStorageDisabled = true;
-        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
         try { uploadTask.cancel(); } catch {}
-        reject(new Error('Firebase Storage handshake timeout'));
+        reject(new Error('Firebase Storage initial handshake timeout'));
       }
-    }, 1500);
+    }, 15000);
 
     uploadTask.on(
       'state_changed',
       (snapshot) => {
         if (snapshot.bytesTransferred > 0) {
           hasProgressed = true;
+          clearTimeout(timeout);
         }
         const now = Date.now();
         const dt = (now - lastReport) / 1000;
@@ -799,8 +802,6 @@ export async function uploadToFirebaseStorageDirect(
       },
       (error) => {
         clearTimeout(timeout);
-        _isStorageDisabled = true;
-        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
         reject(error);
       },
       async () => {
