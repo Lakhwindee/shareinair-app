@@ -1,3 +1,4 @@
+// ShareInAir Production Build v2.4.0 - Direct Upload & Legal Compliance Updated
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
