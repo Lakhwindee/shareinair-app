@@ -542,10 +542,16 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-let _isStorageDisabled = false;
+let _isStorageDisabled = (() => {
+  try {
+    return typeof window !== 'undefined' && sessionStorage.getItem('airshare_fb_storage_disabled') === 'true';
+  } catch {
+    return false;
+  }
+})();
 
-const FIRESTORE_CHUNK_SIZE = 650 * 1024; // 650KB binary (~866KB base64), safe under 1MB Firestore doc limit
-const PARALLEL_FIRESTORE_WORKERS = 4; // 4 parallel streams for high throughput
+const FIRESTORE_CHUNK_SIZE = 384 * 1024; // 384KB binary (~512KB base64), rock-solid reliable and fast for Firestore doc writes
+const PARALLEL_FIRESTORE_WORKERS = 3; // 3 balanced parallel streams for optimal bandwidth utilization
 
 /**
  * Uploads file chunks to Firestore subcollection in parallel with real-time progressive streaming
@@ -558,7 +564,7 @@ export async function uploadChunksToFirestore(
 ): Promise<number> {
   const cleanCode = code.trim().toUpperCase();
   const buffer = await file.arrayBuffer();
-  const totalChunks = Math.ceil(buffer.byteLength / FIRESTORE_CHUNK_SIZE);
+  const totalChunks = Math.max(1, Math.ceil(buffer.byteLength / FIRESTORE_CHUNK_SIZE));
   const startTime = Date.now();
 
   let completedBytes = 0;
@@ -566,7 +572,7 @@ export async function uploadChunksToFirestore(
   let isDone = false;
   const chunkInFlightProgress = new Map<number, number>();
 
-  // Real-time smooth progress ticker running every 150ms
+  // Real-time smooth progress ticker running every 120ms
   const ticker = setInterval(() => {
     if (isDone || cancelledUploads.has(fileId)) return;
     const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
@@ -584,7 +590,7 @@ export async function uploadChunksToFirestore(
         : `${Math.round(speedBytes / 1024)} KB/s`;
 
     onProgress?.(pct, Math.round(totalEstimatedLoaded), speedStr);
-  }, 150);
+  }, 120);
 
   const uploadWithTimeout = async (chunkIndex: number): Promise<void> => {
     const start = chunkIndex * FIRESTORE_CHUNK_SIZE;
@@ -615,7 +621,7 @@ export async function uploadChunksToFirestore(
             createdAt: Date.now(),
           }),
           new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Chunk ${chunkIndex} write timeout`)), 10000)
+            setTimeout(() => reject(new Error(`Chunk ${chunkIndex} write timeout`)), 35000)
           ),
         ]);
 
@@ -696,7 +702,7 @@ export async function fetchFileFromFirestoreChunks(
         const snap = await Promise.race([
           getDoc(chunkDocRef),
           new Promise<any>((_, reject) =>
-            setTimeout(() => reject(new Error('Fetch chunk timeout')), 10000)
+            setTimeout(() => reject(new Error('Fetch chunk timeout')), 30000)
           ),
         ]);
         if (!snap || !snap.exists()) {
@@ -722,7 +728,7 @@ export async function fetchFileFromFirestoreChunks(
     }
   };
   const workers = Array.from(
-    { length: Math.min(6, totalChunks) },
+    { length: Math.min(4, totalChunks) },
     () => worker()
   );
   await Promise.all(workers);
@@ -732,7 +738,7 @@ export async function fetchFileFromFirestoreChunks(
 }
 
 /**
- * Direct upload to Firebase Cloud Storage (Fast 2.5s fallback detection)
+ * Direct upload to Firebase Cloud Storage (Fast 1.5s fallback detection)
  */
 export async function uploadToFirebaseStorageDirect(
   code: string,
@@ -760,10 +766,11 @@ export async function uploadToFirebaseStorageDirect(
     const timeout = setTimeout(() => {
       if (!hasProgressed) {
         _isStorageDisabled = true;
+        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
         try { uploadTask.cancel(); } catch {}
         reject(new Error('Firebase Storage handshake timeout'));
       }
-    }, 2500);
+    }, 1500);
 
     uploadTask.on(
       'state_changed',
@@ -793,6 +800,7 @@ export async function uploadToFirebaseStorageDirect(
       (error) => {
         clearTimeout(timeout);
         _isStorageDisabled = true;
+        try { sessionStorage.setItem('airshare_fb_storage_disabled', 'true'); } catch {}
         reject(error);
       },
       async () => {
