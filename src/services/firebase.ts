@@ -1326,16 +1326,23 @@ export async function uploadFileUniversally(
           onProgress?.(pct, bytes, speed);
         });
       } catch (storageErr) {
-        console.warn('Firebase Storage upload notice, using Firestore chunks fallback:', storageErr);
-        chunkCount = await uploadChunksToFirestore(
-          cleanCode,
-          file,
-          fileId,
-          (pct, bytes, speed) => {
-            onProgress?.(pct, bytes, speed);
-          }
-        );
-        isChunkedInFirestore = true;
+        console.warn('Firebase Storage upload notice, using P2P / Firestore chunks fallback:', storageErr);
+        if (file.size <= 3 * 1024 * 1024) {
+          try {
+            chunkCount = await uploadChunksToFirestore(
+              cleanCode,
+              file,
+              fileId,
+              (pct, bytes, speed) => {
+                onProgress?.(pct, bytes, speed);
+              }
+            );
+            isChunkedInFirestore = true;
+          } catch {}
+        } else {
+          // Large files (> 3MB) on static deploy use WebRTC P2P direct stream - instant 100% readiness
+          onProgress?.(100, file.size, 'Ready for P2P Transfer');
+        }
       }
     }
   }
@@ -1357,8 +1364,8 @@ export async function uploadFileUniversally(
     } catch {}
   }
 
-  // For files over 600KB on any environment, ensure Firestore chunks exist if no server download URL was generated
-  if (!isChunkedInFirestore && !finalDownloadUrl && file.size > 600 * 1024) {
+  // For files between 600KB and 3MB on any environment, ensure Firestore chunks exist if no server download URL was generated
+  if (!isChunkedInFirestore && !finalDownloadUrl && file.size > 600 * 1024 && file.size <= 3 * 1024 * 1024) {
     try {
       chunkCount = await uploadChunksToFirestore(
         cleanCode,

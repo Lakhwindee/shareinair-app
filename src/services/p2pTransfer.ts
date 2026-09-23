@@ -7,6 +7,7 @@ export interface P2PFileTransferCallbacks {
   onStatusChange?: (status: P2PStatus) => void;
   onFileTransferProgress?: (fileId: string, percent: number, bytesTransferred: number) => void;
   onFileReceived?: (fileId: string, blob: Blob) => void;
+  onFileRequested?: (fileId: string) => Promise<File | Blob | null | undefined> | File | Blob | null | undefined;
   onError?: (err: any) => void;
 }
 
@@ -240,11 +241,18 @@ export class P2PTransferManager {
       this.callbacks.onError?.(err);
     };
 
-    channel.onmessage = (event) => {
+    channel.onmessage = async (event) => {
       if (typeof event.data === 'string') {
         try {
           const meta = JSON.parse(event.data);
-          if (meta.type === 'START_FILE') {
+          if (meta.type === 'REQUEST_FILE' && meta.fileId) {
+            if (this.callbacks.onFileRequested) {
+              const requestedFile = await this.callbacks.onFileRequested(meta.fileId);
+              if (requestedFile) {
+                this.sendFile(meta.fileId, requestedFile);
+              }
+            }
+          } else if (meta.type === 'START_FILE') {
             this.activeIncomingFileId = meta.fileId;
             this.incomingMimeType = meta.mimeType || 'application/octet-stream';
             this.incomingFileSize = meta.size;
@@ -271,6 +279,18 @@ export class P2PTransferManager {
         }
       }
     };
+  }
+
+  public requestFile(fileId: string): boolean {
+    if (!this.dataChannel || this.dataChannel.readyState !== 'open') {
+      return false;
+    }
+    try {
+      this.dataChannel.send(JSON.stringify({ type: 'REQUEST_FILE', fileId }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   public async sendFile(

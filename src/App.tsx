@@ -1933,7 +1933,18 @@ export default function App() {
 
     const currentCode = activeRoom.code;
     const p2p = new P2PTransferManager({
-      onStatusChange: (status) => setP2pStatus(status),
+      onStatusChange: (status) => {
+        setP2pStatus(status);
+        if (status === 'connected' && userRole === 'sender') {
+          // Proactively send cached files to connected receiver
+          localFilesMapRef.current.forEach((file, fileId) => {
+            p2p.sendFile(fileId, file);
+          });
+        }
+      },
+      onFileRequested: (fileId) => {
+        return localFilesMapRef.current.get(fileId);
+      },
       onFileReceived: (fileId, blob) => {
         const blobUrl = URL.createObjectURL(blob);
         blobUrlCacheRef.current.set(fileId, blobUrl);
