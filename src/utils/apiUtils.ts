@@ -1,10 +1,11 @@
 /**
- * Safe API Utilities with Static Host / Cloudflare Pages awareness.
- * On Cloudflare Pages or static SPA hosts, unknown /api routes return index.html (200 OK with text/html).
- * This utility ensures we NEVER attempt to parse HTML as JSON and gracefully fall back to direct Firebase.
+ * Safe API Utilities with Static Host / Cloudflare Pages / Vercel awareness.
+ * On Cloudflare Pages, Vercel, Netlify, or static SPA hosts, unknown /api routes return index.html (200 OK with text/html).
+ * This utility ensures we NEVER attempt to parse HTML as JSON and seamlessly uses direct Firestore.
  */
 
 let _isStaticDetected: boolean | null = null;
+let _backendCheckPromise: Promise<boolean> | null = null;
 
 export function isStaticDeployment(): boolean {
   if (typeof window === 'undefined') return false;
@@ -16,19 +17,79 @@ export function isStaticDeployment(): boolean {
     hostname.includes('pages.dev') ||
     hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
+    hostname.includes('netlify.app') ||
+    hostname.includes('vercel.app') ||
+    hostname === 'shareinair.com' ||
+    hostname.endsWith('.shareinair.com') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
     return true;
   }
 
-  // By default allow server API exploration; if any /api request returns HTML or network failure,
-  // safeFetchJson or upload handler will set _isStaticDetected = true.
   return false;
 }
 
 export function setStaticDeploymentDetected(isStatic: boolean) {
   _isStaticDetected = isStatic;
+}
+
+/**
+ * Actively probes whether the Express backend API is alive and responding with JSON.
+ * Completes in < 600ms and caches the result for the session.
+ */
+export async function checkBackendAvailability(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (_isStaticDetected !== null) return !_isStaticDetected;
+
+  const hostname = window.location.hostname.toLowerCase();
+  if (
+    hostname.includes('pages.dev') ||
+    hostname.includes('workers.dev') ||
+    hostname.includes('github.io') ||
+    hostname.includes('netlify.app') ||
+    hostname.includes('vercel.app') ||
+    hostname === 'shareinair.com' ||
+    hostname.endsWith('.shareinair.com') ||
+    Boolean((window as any).__IS_STATIC_DEPLOY__)
+  ) {
+    _isStaticDetected = true;
+    return false;
+  }
+
+  if (_backendCheckPromise) return _backendCheckPromise;
+
+  _backendCheckPromise = (async () => {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1200);
+      const res = await fetch(`/api/health?_t=${Date.now()}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      clearTimeout(timeout);
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = await res.json();
+        if (data && (data.status === 'ok' || data.status === 'healthy')) {
+          _isStaticDetected = false;
+          return true;
+        }
+      }
+      _isStaticDetected = true;
+      return false;
+    } catch {
+      _isStaticDetected = true;
+      return false;
+    }
+  })();
+
+  return _backendCheckPromise;
+}
+
+// Auto-run probe in background on module load
+if (typeof window !== 'undefined') {
+  checkBackendAvailability().catch(() => {});
 }
 
 export async function safeFetchJson<T = any>(

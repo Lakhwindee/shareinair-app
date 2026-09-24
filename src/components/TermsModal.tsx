@@ -101,7 +101,8 @@ export const TermsModal: React.FC<TermsModalProps> = ({ isOpen, onClose }) => {
               <p className="font-bold text-white uppercase tracking-wider text-[11px] mb-1">
                 Legal Entity & Contact
               </p>
-              <p><strong className="text-white">Entity Name:</strong> CloudDrive Online Technologies</p>
+              <p><strong className="text-white">Legal Name / Proprietor:</strong> LAKHWINDER SINGH</p>
+              <p><strong className="text-white">Trade Name:</strong> ShareInAir / CloudDrive Online</p>
               <p><strong className="text-white">Support & Compliance:</strong> support@shareinair.com</p>
               <p className="text-white/60 text-[11px] pt-1">
                 Last updated: 2026. Applicable to all users across web and mobile platforms.
