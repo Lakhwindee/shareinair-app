@@ -232,7 +232,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
   const allFolders = useMemo(() => {
     // When member uploads is OFF: No folders should show for anyone
-    if (!room.allowMemberUploads) {
+    const isExplicitlyOff = typeof window !== 'undefined' && room.code && localStorage.getItem('airshare_explicit_disabled_' + room.code) === 'true';
+    if (!room.allowMemberUploads || isExplicitlyOff) {
       return [];
     }
 
