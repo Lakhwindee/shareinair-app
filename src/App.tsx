@@ -1615,25 +1615,47 @@ export default function App() {
   };
 
   const executeSetMemberUploads = async (newAllowance: boolean, removeMemberFiles: boolean = false) => {
-    if (!activeRoom || userRole === 'receiver') return;
+    const currentRoom = activeRoomRef.current || activeRoom;
+    if (!currentRoom || userRole === 'receiver') return;
     try {
+      let persistedDeletedIds = new Set<string>();
+      try {
+        const rawDel = localStorage.getItem('airshare_deleted_files_' + currentRoom.code);
+        if (rawDel) {
+          const parsed = JSON.parse(rawDel);
+          if (Array.isArray(parsed)) parsed.forEach((id: string) => persistedDeletedIds.add(id));
+        }
+      } catch {}
+
+      // Guarantee no deleted file is ever included in keptFiles
+      const cleanFiles = (currentRoom.files || []).filter(
+        (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
+      );
+
       const keptFiles = (!newAllowance && removeMemberFiles)
-        ? activeRoom.files.filter((f) => isHostFile(f, activeRoom))
-        : activeRoom.files;
+        ? cleanFiles.filter((f) => isHostFile(f, currentRoom))
+        : cleanFiles;
       const keptMembers = (!newAllowance)
-        ? (activeRoom.members || []).filter((m) => m.isHost || m.id === 'host' || (activeRoom.hostId && m.id === activeRoom.hostId))
-        : (activeRoom.members || []);
-      const removedCount = activeRoom.files.length - keptFiles.length;
+        ? (currentRoom.members || []).filter((m) => m.isHost || m.id === 'host' || (currentRoom.hostId && m.id === currentRoom.hostId))
+        : (currentRoom.members || []);
+      const removedCount = (currentRoom.files?.length || 0) - keptFiles.length;
 
       setActiveRoom((prev) => (prev ? { ...prev, allowMemberUploads: newAllowance, files: keptFiles, members: keptMembers } : null));
+      activeRoomRef.current = {
+        ...currentRoom,
+        allowMemberUploads: newAllowance,
+        files: keptFiles,
+        members: keptMembers,
+        updatedAt: Date.now(),
+      };
 
       try {
         if (newAllowance) {
-          localStorage.setItem(`airshare_locked_allow_member_uploads_${activeRoom.code}`, 'true');
-          localStorage.removeItem(`airshare_explicit_disabled_${activeRoom.code}`);
+          localStorage.setItem(`airshare_locked_allow_member_uploads_${currentRoom.code}`, 'true');
+          localStorage.removeItem(`airshare_explicit_disabled_${currentRoom.code}`);
         } else {
-          localStorage.removeItem(`airshare_locked_allow_member_uploads_${activeRoom.code}`);
-          localStorage.setItem(`airshare_explicit_disabled_${activeRoom.code}`, 'true');
+          localStorage.removeItem(`airshare_locked_allow_member_uploads_${currentRoom.code}`);
+          localStorage.setItem(`airshare_explicit_disabled_${currentRoom.code}`, 'true');
         }
       } catch {}
 
@@ -1643,7 +1665,7 @@ export default function App() {
           const bc = new BroadcastChannel('airshare_session_sync');
           bc.postMessage({
             type: 'ROOM_UPDATED',
-            code: activeRoom.code,
+            code: currentRoom.code,
             allowMemberUploads: newAllowance,
             files: keptFiles,
             members: keptMembers,
@@ -1652,15 +1674,25 @@ export default function App() {
         }
       } catch {}
 
+      const allDeletedIds = Array.from(new Set([
+        ...Array.from(deletedFileIdsRef.current),
+        ...Array.from(persistedDeletedIds),
+      ]));
+
       // 2. Immediately notify server so SSE pushes update to all devices instantly
-      await fetch(`/api/rooms/${activeRoom.code}/allow-uploads`, {
+      await fetch(`/api/rooms/${currentRoom.code}/allow-uploads`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ allowMemberUploads: newAllowance, removeMemberFiles }),
+        body: JSON.stringify({
+          allowMemberUploads: newAllowance,
+          removeMemberFiles,
+          files: keptFiles,
+          deletedFileIds: allDeletedIds,
+        }),
       }).catch((e) => console.warn('Server toggle notice:', e));
 
       // 3. Sync to Firestore
-      await toggleMemberUploadsInFirestore(activeRoom.code, newAllowance, keptFiles, keptMembers).catch((e) =>
+      await toggleMemberUploadsInFirestore(currentRoom.code, newAllowance, keptFiles, keptMembers).catch((e) =>
         console.warn('Firestore toggle notice:', e)
       );
 
@@ -1826,6 +1858,30 @@ export default function App() {
           }
 
           if (
+            type === 'FILE_DELETED' &&
+            activeRoomRef.current?.code === code &&
+            event.data?.fileId
+          ) {
+            const delFileId = event.data.fileId;
+            deletedFileIdsRef.current.add(delFileId);
+            try {
+              const deletedList = JSON.parse(localStorage.getItem('airshare_deleted_files_' + code) || '[]');
+              if (!deletedList.includes(delFileId)) {
+                deletedList.push(delFileId);
+                localStorage.setItem('airshare_deleted_files_' + code, JSON.stringify(deletedList));
+              }
+            } catch {}
+            setActiveRoom((prev) => {
+              if (!prev || prev.code !== code) return prev;
+              return {
+                ...prev,
+                files: prev.files.filter((f) => f.id !== delFileId),
+                updatedAt: Date.now(),
+              };
+            });
+          }
+
+          if (
             type === 'ROOM_UPDATED' &&
             activeRoomRef.current?.code === code &&
             event.data?.allowMemberUploads !== undefined
@@ -1852,9 +1908,18 @@ export default function App() {
             setActiveRoom((prev) => {
               if (!prev) return null;
 
+              let persistedDeletedIds = new Set<string>();
+              try {
+                const rawDel = localStorage.getItem('airshare_deleted_files_' + code);
+                if (rawDel) {
+                  const parsed = JSON.parse(rawDel);
+                  if (Array.isArray(parsed)) parsed.forEach((id: string) => persistedDeletedIds.add(id));
+                }
+              } catch {}
+
               let updatedFiles = prev.files;
               if (Array.isArray(event.data.files)) {
-                updatedFiles = event.data.files;
+                updatedFiles = event.data.files.filter((f: any) => f && f.id && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
               } else if (!newAllowance) {
                 updatedFiles = prev.files.filter((f) => {
                   const isHost =
@@ -1864,8 +1929,10 @@ export default function App() {
                     f.uploaderName === 'Host' ||
                     f.uploaderName === 'Admin' ||
                     (prev.hostId && f.uploaderId === prev.hostId);
-                  return isHost;
+                  return isHost && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id);
                 });
+              } else {
+                updatedFiles = prev.files.filter((f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
               }
 
               let updatedMembers = prev.members;
@@ -1889,11 +1956,19 @@ export default function App() {
             activeRoomRef.current?.code === code &&
             Array.isArray(event.data?.files)
           ) {
+            let persistedDeletedIds = new Set<string>();
+            try {
+              const rawDel = localStorage.getItem('airshare_deleted_files_' + code);
+              if (rawDel) {
+                const parsed = JSON.parse(rawDel);
+                if (Array.isArray(parsed)) parsed.forEach((id: string) => persistedDeletedIds.add(id));
+              }
+            } catch {}
             setActiveRoom((prev) => {
               if (!prev || prev.code !== code) return prev;
               return {
                 ...prev,
-                files: event.data.files,
+                files: event.data.files.filter((f: any) => f && f.id && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)),
               };
             });
           }
@@ -2296,7 +2371,25 @@ export default function App() {
           }
         }
 
-        const serverFiles: any[] = serverRoom.files || [];
+        let persistedDeletedIds = new Set<string>();
+        try {
+          const rawDel = localStorage.getItem('airshare_deleted_files_' + currentCode);
+          if (rawDel) {
+            const parsed = JSON.parse(rawDel);
+            if (Array.isArray(parsed)) parsed.forEach((id: string) => persistedDeletedIds.add(id));
+          }
+        } catch {}
+
+        const serverFiles: any[] = (serverRoom.files || []).filter(
+          (f: any) =>
+            f &&
+            f.id &&
+            !deletedFileIdsRef.current.has(f.id) &&
+            !persistedDeletedIds.has(f.id) &&
+            (!f.downloadUrl || (!deletedFileIdsRef.current.has(f.downloadUrl) && !persistedDeletedIds.has(f.downloadUrl))) &&
+            (!f.storagePath || (!deletedFileIdsRef.current.has(f.storagePath) && !persistedDeletedIds.has(f.storagePath))) &&
+            (!f.name || !f.size || (!deletedFileIdsRef.current.has(`${f.name}_${f.size}`) && !persistedDeletedIds.has(`${f.name}_${f.size}`)))
+        );
         const serverFilesMap = new Map<string, any>();
         for (const sFile of serverFiles) {
           if (sFile.id) serverFilesMap.set(sFile.id, sFile);
@@ -2312,7 +2405,14 @@ export default function App() {
 
         // 1. Maintain existing files in their EXACT existing position in prev.files - NEVER MOVE OR DROP!
         for (const prevLocalFile of prev.files) {
-          if (deletedFileIdsRef.current.has(prevLocalFile.id) || isUploadCancelled(prevLocalFile.id)) {
+          if (
+            deletedFileIdsRef.current.has(prevLocalFile.id) ||
+            persistedDeletedIds.has(prevLocalFile.id) ||
+            (prevLocalFile.downloadUrl && (deletedFileIdsRef.current.has(prevLocalFile.downloadUrl) || persistedDeletedIds.has(prevLocalFile.downloadUrl))) ||
+            (prevLocalFile.storagePath && (deletedFileIdsRef.current.has(prevLocalFile.storagePath) || persistedDeletedIds.has(prevLocalFile.storagePath))) ||
+            (prevLocalFile.name && prevLocalFile.size && (deletedFileIdsRef.current.has(`${prevLocalFile.name}_${prevLocalFile.size}`) || persistedDeletedIds.has(`${prevLocalFile.name}_${prevLocalFile.size}`))) ||
+            isUploadCancelled(prevLocalFile.id)
+          ) {
             continue;
           }
           const sFile =
@@ -2385,6 +2485,7 @@ export default function App() {
             (sFile.downloadUrl && processedIds.has(sFile.downloadUrl)) ||
             (sFile.storagePath && processedIds.has(sFile.storagePath)) ||
             deletedFileIdsRef.current.has(sFile.id) ||
+            persistedDeletedIds.has(sFile.id) ||
             isUploadCancelled(sFile.id) ||
             mergedFiles.some(
               (mf) =>
@@ -3102,49 +3203,86 @@ export default function App() {
 
   // Delete file handler
   const handleDeleteFile = async (fileId: string) => {
-    if (!activeRoom) return;
+    const currentRoom = activeRoomRef.current || activeRoom;
+    if (!currentRoom) return;
+
     deletedFileIdsRef.current.add(fileId);
+    const fileToDelete = (currentRoom.files || []).find((f) => f.id === fileId);
+    if (fileToDelete?.downloadUrl) deletedFileIdsRef.current.add(fileToDelete.downloadUrl);
+    if (fileToDelete?.storagePath) deletedFileIdsRef.current.add(fileToDelete.storagePath);
+    if (fileToDelete?.name && fileToDelete?.size) deletedFileIdsRef.current.add(`${fileToDelete.name}_${fileToDelete.size}`);
+
     try {
-      const deletedList = JSON.parse(localStorage.getItem('airshare_deleted_files_' + activeRoom.code) || '[]');
-      if (!deletedList.includes(fileId)) {
-        deletedList.push(fileId);
-        localStorage.setItem('airshare_deleted_files_' + activeRoom.code, JSON.stringify(deletedList));
-      }
+      const deletedList = JSON.parse(localStorage.getItem('airshare_deleted_files_' + currentRoom.code) || '[]');
+      const toAdd = [
+        fileId,
+        fileToDelete?.downloadUrl,
+        fileToDelete?.storagePath,
+        fileToDelete?.name && fileToDelete?.size ? `${fileToDelete.name}_${fileToDelete.size}` : null,
+      ].filter(Boolean) as string[];
+
+      toAdd.forEach((item) => {
+        if (!deletedList.includes(item)) deletedList.push(item);
+      });
+      localStorage.setItem('airshare_deleted_files_' + currentRoom.code, JSON.stringify(deletedList));
     } catch {}
-    const fileToDelete = activeRoom.files.find((f) => f.id === fileId);
 
-    const updatedFiles = activeRoom.files.filter((f) => f.id !== fileId);
+    const updatedFiles = (currentRoom.files || []).filter(
+      (f) =>
+        f.id !== fileId &&
+        (!fileToDelete?.downloadUrl || f.downloadUrl !== fileToDelete.downloadUrl) &&
+        (!fileToDelete?.storagePath || f.storagePath !== fileToDelete.storagePath) &&
+        (!fileToDelete || f.name !== fileToDelete.name || Number(f.size) !== Number(fileToDelete.size))
+    );
 
-    // 1. Instantly remove from local activeRoom state without delay/flicker
+    // 1. Instantly remove from local activeRoom state and activeRoomRef without delay/flicker
     setActiveRoom((prev) =>
       prev ? { ...prev, files: updatedFiles, updatedAt: Date.now() } : null
     );
+    activeRoomRef.current = {
+      ...currentRoom,
+      files: updatedFiles,
+      updatedAt: Date.now(),
+    };
 
     try {
-      const rawCache = localStorage.getItem('airshare_cached_room_' + activeRoom.code);
+      const rawCache = localStorage.getItem('airshare_cached_room_' + currentRoom.code);
       if (rawCache) {
         const cachedObj = JSON.parse(rawCache);
         cachedObj.files = updatedFiles;
         cachedObj.updatedAt = Date.now();
-        localStorage.setItem('airshare_cached_room_' + activeRoom.code, JSON.stringify(cachedObj));
+        localStorage.setItem('airshare_cached_room_' + currentRoom.code, JSON.stringify(cachedObj));
+      }
+    } catch {}
+
+    // Post to BroadcastChannel so cross tabs remove it immediately
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('airshare_session_sync');
+        bc.postMessage({
+          type: 'FILE_DELETED',
+          code: currentRoom.code,
+          fileId,
+        });
+        bc.close();
       }
     } catch {}
 
     try {
       // 1. Delete from local server first so server marks room.deletedFileIds
-      await fetch(`/api/rooms/${activeRoom.code}/files/${fileId}`, {
+      await fetch(`/api/rooms/${currentRoom.code}/files/${fileId}`, {
         method: 'DELETE',
       }).catch((e) => console.warn('Local server delete notice:', e));
 
       // 2. Sync updated files list to Firestore immediately so refresh doesn't resurrect deleted files
       await createOrUpdateRoomInFirestore({
-        ...activeRoom,
+        ...currentRoom,
         files: updatedFiles,
         updatedAt: Date.now(),
       }).catch((e) => console.warn('Firestore delete sync warning:', e));
 
       // 3. Delete from Firebase Firestore & Storage in background
-      deleteFileFromFirebaseRoom(activeRoom.code, fileId, fileToDelete?.storagePath).catch((e) =>
+      deleteFileFromFirebaseRoom(currentRoom.code, fileId, fileToDelete?.storagePath).catch((e) =>
         console.warn('Firebase delete notice:', e)
       );
     } catch (err) {

@@ -1282,7 +1282,7 @@ async function startServer() {
   // PATCH /api/rooms/:code/allow-uploads - Toggle or set member uploads permission
   app.patch("/api/rooms/:code/allow-uploads", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    let room = rooms.get(code);
+    let room = getOrLoadRoom(code);
 
     if (!room) {
       room = {
@@ -1302,6 +1302,24 @@ async function startServer() {
       } else {
         room.allowMemberUploads = !Boolean(room.allowMemberUploads);
       }
+    }
+
+    if (!room.deletedFileIds) room.deletedFileIds = [];
+    if (Array.isArray(req.body.deletedFileIds)) {
+      for (const dId of req.body.deletedFileIds) {
+        if (typeof dId === "string" && !room.deletedFileIds.includes(dId)) {
+          room.deletedFileIds.push(dId);
+        }
+      }
+    }
+
+    // If client supplied authoritative list of kept files, use them
+    if (Array.isArray(req.body.files)) {
+      const deletedSet = new Set(room.deletedFileIds || []);
+      room.files = req.body.files.filter((f: any) => f && f.id && !deletedSet.has(f.id));
+    } else if (room.deletedFileIds && room.deletedFileIds.length > 0) {
+      const deletedSet = new Set(room.deletedFileIds);
+      room.files = (room.files || []).filter((f) => f && f.id && !deletedSet.has(f.id));
     }
 
     // When disabling member uploads with removeMemberFiles flag, prune all member uploaded files
@@ -1340,6 +1358,12 @@ async function startServer() {
 
       // Filter members to host only when member collaboration is disabled
       room.members = (room.members || []).filter((m: any) => m.isHost || m.id === "host" || (room.hostId && m.id === room.hostId));
+    }
+
+    // Final purge of any deleted files
+    if (room.deletedFileIds && room.deletedFileIds.length > 0) {
+      const deletedSet = new Set(room.deletedFileIds);
+      room.files = (room.files || []).filter((f) => f && f.id && !deletedSet.has(f.id));
     }
 
     room.updatedAt = Date.now();
@@ -1477,7 +1501,7 @@ async function startServer() {
   app.delete("/api/rooms/:code/files/:fileId", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const fileId = req.params.fileId;
-    const room = rooms.get(code);
+    let room = getOrLoadRoom(code);
 
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
@@ -1501,7 +1525,15 @@ async function startServer() {
     if (!room.deletedFileIds.includes(fileId)) {
       room.deletedFileIds.push(fileId);
     }
-    room.files = room.files.filter(f => f.id !== fileId);
+    const targetDownloadUrl = targetFile?.downloadUrl;
+    const targetStoragePath = targetFile?.storagePath;
+
+    room.files = room.files.filter(f => {
+      if (f.id === fileId) return false;
+      if (targetDownloadUrl && f.downloadUrl === targetDownloadUrl) return false;
+      if (targetStoragePath && f.storagePath === targetStoragePath) return false;
+      return true;
+    });
     room.updatedAt = Date.now();
     saveRoomsToDisk();
 
@@ -1529,7 +1561,7 @@ async function startServer() {
   // DELETE /api/rooms/:code/files - Delete all files or bulk list of files
   app.delete("/api/rooms/:code/files", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    const room = rooms.get(code);
+    let room = getOrLoadRoom(code);
 
     if (!room) {
       return res.status(404).json({ error: "Room not found" });

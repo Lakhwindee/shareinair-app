@@ -1636,13 +1636,28 @@ export async function toggleMemberUploadsInFirestore(
 ): Promise<void> {
   const cleanCode = code.trim().toUpperCase();
   try {
+    let deletedIds = new Set<string>();
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('airshare_deleted_files_' + cleanCode) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) parsed.forEach((id: string) => deletedIds.add(id));
+      }
+    } catch {}
+
     const roomDocRef = doc(db, 'rooms', cleanCode);
     const updatePayload: Record<string, any> = {
       allowMemberUploads,
       updatedAt: Date.now(),
     };
     if (Array.isArray(updatedFiles)) {
-      updatePayload.files = updatedFiles;
+      updatePayload.files = updatedFiles.filter((f: any) => f && f.id && !deletedIds.has(f.id));
+    } else {
+      const roomSnap = await getDoc(roomDocRef);
+      if (roomSnap.exists()) {
+        const existingFiles = roomSnap.data().files || [];
+        updatePayload.files = existingFiles.filter((f: any) => f && f.id && !deletedIds.has(f.id));
+      }
     }
     if (Array.isArray(updatedMembers)) {
       updatePayload.members = updatedMembers;
@@ -1677,7 +1692,7 @@ export async function deleteFileFromFirebaseRoom(code: string, fileId: string, s
     const roomSnap = await getDoc(roomDocRef);
     if (roomSnap.exists()) {
       const currentFiles = roomSnap.data().files || [];
-      const updatedFiles = currentFiles.filter((f: any) => f.id !== fileId);
+      const updatedFiles = currentFiles.filter((f: any) => f.id !== fileId && (!storagePath || f.storagePath !== storagePath));
       await setDoc(roomDocRef, {
         files: updatedFiles,
         updatedAt: Date.now(),
