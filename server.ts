@@ -377,6 +377,22 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  // Trust reverse proxy (Render, Cloudflare, Cloud Run) so client IP and protocol are accurate
+  app.set("trust proxy", true);
+
+  // Enable CORS and robust keep-alive headers for all networks (Wi-Fi and mobile data)
+  app.use((req, res, next) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD");
+    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-anonymous-user-id, x-folder-name, x-client-version, Range");
+    res.header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Content-Disposition");
+    res.header("Connection", "keep-alive");
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(200);
+    }
+    next();
+  });
+
   // Liveness / readiness probe endpoints for Cloud Run health checks
   app.get("/health", (_req, res) => {
     res.status(200).send("OK");
@@ -2139,6 +2155,9 @@ async function startServer() {
     app.get("*", (_req, res) => {
       const indexPath = path.join(distPath, "index.html");
       if (fs.existsSync(indexPath)) {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
         res.sendFile(indexPath);
       } else {
         res.status(404).send("App bundle not found. Please run build.");
