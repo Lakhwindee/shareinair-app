@@ -810,7 +810,7 @@ export async function fetchFileFromFirestoreChunks(
 }
 
 /**
- * Direct upload to Firebase Cloud Storage (Client-side, works on Cloudflare Pages with zero backend server)
+ * Direct upload to Firebase Cloud Storage (Client-side, works on static hosting with zero backend server)
  */
 export async function uploadToFirebaseStorageDirect(
   code: string,
@@ -1354,7 +1354,7 @@ export async function uploadFileUniversally(
         if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
           throw new Error('Upload cancelled');
         }
-        console.warn('Backend HTTP upload unavailable (Cloudflare/static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
+        console.warn('Backend HTTP upload unavailable (static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
         try {
           finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
             onProgress?.(pct, bytes, speed);
@@ -1386,7 +1386,7 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.warn('Backend HTTP chunk upload unavailable (Cloudflare/static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
+      console.warn('Backend HTTP chunk upload unavailable (static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
       try {
         finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
           onProgress?.(pct, bytes, speed);
@@ -1400,7 +1400,7 @@ export async function uploadFileUniversally(
       }
     }
   } else {
-    // Static Deployment (e.g. Cloudflare Pages / Custom Domain): Direct client upload to Firestore chunks
+    // Static Deployment: Direct client upload to Firestore chunks
     // Guarantees immediate zero-server upload and persistence across devices
     if (file.size <= 600 * 1024) {
       onProgress?.(100, file.size, 'Done');

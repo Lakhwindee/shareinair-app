@@ -1307,7 +1307,7 @@ export default function App() {
       }
 
       if (!serverData) {
-        // If local server returned 404 or on static deploy (Cloudflare Pages), use Firestore state directly
+        // If local server returned 404 or on static deploy, use Firestore state directly
         if (firestoreRoom) {
           const hasCompletedSetup =
             localStorage.getItem(`airshare_folder_setup_${firestoreRoom.code}`) === 'true';
@@ -2676,7 +2676,7 @@ export default function App() {
 
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) {
-          // Cloudflare Pages / Static SPA returning index.html: disable HTTP polling, Firestore onSnapshot handles sync!
+          // Static SPA returning index.html: disable HTTP polling, Firestore onSnapshot handles sync!
           isServerApiAvailable = false;
           return;
         }

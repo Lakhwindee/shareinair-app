@@ -192,7 +192,7 @@ export const PricingModal: React.FC<
                     <Feature text="15-Day room session retention" dark />
                     <Feature text="Up to 50 connected members per room" dark />
                     <Feature text="Password-protected rooms & transfers" dark />
-                    <Feature text="Direct Cloudflare Edge CDN download" dark />
+                    <Feature text="Direct High-Speed Edge CDN download" dark />
                   </div>
                 </div>
                 <div className="mt-6 pt-4 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">

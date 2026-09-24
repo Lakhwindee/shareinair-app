@@ -377,7 +377,7 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  // Trust reverse proxy (Render, Cloudflare, Cloud Run) so client IP and protocol are accurate
+  // Trust reverse proxy so client IP and protocol are accurate
   app.set("trust proxy", true);
 
   // Enable CORS and robust keep-alive headers for all networks (Wi-Fi and mobile data)

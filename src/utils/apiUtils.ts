@@ -1,6 +1,6 @@
 /**
- * Safe API Utilities with Static Host / Cloudflare Pages / Vercel awareness.
- * On Cloudflare Pages, Vercel, Netlify, or static SPA hosts, unknown /api routes return index.html (200 OK with text/html).
+ * Safe API Utilities with Static Host / SPA awareness.
+ * On static SPA hosts, unknown /api routes return index.html (200 OK with text/html).
  * This utility ensures we NEVER attempt to parse HTML as JSON and seamlessly uses direct Firestore.
  */
 
@@ -14,8 +14,6 @@ export function isStaticDeployment(): boolean {
 
   // Explicit static-only SPA hosts with zero backend
   if (
-    hostname.includes('pages.dev') ||
-    hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
     hostname.includes('netlify.app') ||
     hostname.includes('vercel.app') ||
@@ -111,7 +109,7 @@ export async function safeFetchJson<T = any>(
     }
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
-      // Returned HTML or plain text (e.g. Cloudflare SPA fallback), not a JSON API
+      // Returned HTML or plain text (e.g. static SPA fallback), not a JSON API
       setStaticDeploymentDetected(true);
       return null;
     }

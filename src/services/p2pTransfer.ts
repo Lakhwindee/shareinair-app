@@ -67,7 +67,7 @@ export class P2PTransferManager {
   private async postSignal(data: any) {
     if (!this.roomCode || this.isDestroyed) return;
     try {
-      // 1. Post to Firestore signal doc so it works instantly on static/Cloudflare deployments
+      // 1. Post to Firestore signal doc so it works instantly on static deployments
       const signalRef = doc(db, 'rooms', this.roomCode, 'signals', 'webrtc');
       await setDoc(signalRef, data, { merge: true });
     } catch {}
