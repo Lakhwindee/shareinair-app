@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   LayoutDashboard,
   BarChart3,
@@ -138,36 +138,8 @@ const AdminDashboardContent: React.FC = () => {
     }
   }, [currentAdmin, loadData]);
 
-  if (isAuthChecking) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-400 gap-3">
-        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs font-mono uppercase tracking-widest">Verifying Admin Access...</p>
-      </div>
-    );
-  }
-
-  if (!currentAdmin) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-900/20 via-slate-950 to-slate-950" />
-        <AdminLoginModal
-          isOpen={true}
-          onSuccess={() => {
-            checkAuth();
-          }}
-          onClose={() => {
-            window.location.href = '/';
-          }}
-        />
-      </div>
-    );
-  }
-
-  const isSuperAdmin = currentAdmin.role === 'super_admin' || currentAdmin.isPrimary;
-
-  // Calculate live combined storage across all rooms and users
-  const totalCombinedStorageBytes = React.useMemo(() => {
+  // Calculate live combined storage across all rooms and users (ALWAYS call hooks at top level)
+  const totalCombinedStorageBytes = useMemo(() => {
     let sum = 0;
     if (Array.isArray(rooms) && rooms.length > 0) {
       rooms.forEach((r) => {
@@ -206,7 +178,7 @@ const AdminDashboardContent: React.FC = () => {
     { id: 'members', label: 'Members', icon: Users, count: members.length },
     { id: 'anon', label: 'Anonymous Trackers', icon: Activity, count: anonUsers.length },
     { id: 'logs', label: 'Audit Security Trail', icon: FileCheck },
-    { id: 'reports', label: 'Abuse Moderation', icon: ShieldAlert, count: reports.filter(r => r.status === 'pending').length },
+    { id: 'reports', label: 'Abuse Moderation', icon: ShieldAlert, count: reports.filter((r) => r.status === 'pending').length },
     { id: 'announcements', label: 'Broadcasts', icon: Megaphone, count: announcements.length },
     { id: 'ads', label: 'Ad Campaigns', icon: Megaphone },
     { id: 'plans', label: 'Tier Quotas & Prices', icon: CreditCard },
@@ -214,6 +186,34 @@ const AdminDashboardContent: React.FC = () => {
     { id: 'admins', label: 'Administrators', icon: Shield, count: admins.length },
     { id: 'system', label: 'System & Health', icon: Server, badge: systemHealth?.status || 'OK' },
   ];
+
+  if (isAuthChecking) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center text-slate-500 gap-3">
+        <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-mono font-bold uppercase tracking-widest text-slate-600">Verifying Admin Access...</p>
+      </div>
+    );
+  }
+
+  if (!currentAdmin) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center relative overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-indigo-50/60 via-slate-100 to-purple-50/60" />
+        <AdminLoginModal
+          isOpen={true}
+          onSuccess={() => {
+            checkAuth();
+          }}
+          onClose={() => {
+            window.location.href = '/';
+          }}
+        />
+      </div>
+    );
+  }
+
+  const isSuperAdmin = currentAdmin.role === 'super_admin' || currentAdmin.isPrimary;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row selection:bg-indigo-500 selection:text-white relative">
