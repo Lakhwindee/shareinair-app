@@ -28,6 +28,7 @@ import {
   endRoomInFirestore,
   toggleRoomPauseInFirestore,
   clearRoomFilesInFirestore,
+  deleteRoomFromFirestore,
   getRoomFromFirestore,
   joinMemberInFirestore,
   leaveMemberInFirestore,
@@ -464,11 +465,28 @@ export default function App() {
           getRoomFromFirestore(code),
         ]);
 
-        if (serverResult.status === 'fulfilled' && serverResult.value) {
-          const data = serverResult.value;
-          if (data && (data.code || data.room?.code) && !data.isEnded) {
-            restoredRoom = data.room || data;
-          }
+        const serverVal = serverResult.status === 'fulfilled' ? serverResult.value : null;
+
+        // If server indicates room was auto-removed (e.g. 5-minute timeout on empty room or ended)
+        if (serverVal && (serverVal.isEnded || serverVal.status === 410 || (serverVal.error && serverVal.error.includes('5 minutes')))) {
+          try {
+            localStorage.removeItem('airshare_cached_room_' + code);
+            localStorage.removeItem('airshare_active_room_code');
+            localStorage.removeItem(`airshare_ended_${code}`);
+          } catch {}
+          deleteRoomFromFirestore(code).catch(() => {});
+          setActiveRoom(null);
+          setStep('folder');
+          addToast(
+            'Empty Room Auto-Removed',
+            `Room #${code} was automatically removed because it had no uploaded files and was inactive for 5 minutes.`,
+            'info'
+          );
+          return;
+        }
+
+        if (serverVal && (serverVal.code || serverVal.room?.code) && !serverVal.isEnded) {
+          restoredRoom = serverVal.room || serverVal;
         }
 
         if (fsResult.status === 'fulfilled' && fsResult.value) {
@@ -482,6 +500,28 @@ export default function App() {
         }
 
         const localCached = getInitialCachedRoom(code);
+
+        // Check if cached room was an abandoned empty room (> 5 minutes old without files)
+        if (localCached && (!localCached.files || localCached.files.length === 0) && (!restoredRoom || restoredRoom.isEnded)) {
+          const now = Date.now();
+          const lastActive = localCached.updatedAt || localCached.createdAt || 0;
+          if (now - lastActive >= 5 * 60 * 1000) {
+            try {
+              localStorage.removeItem('airshare_cached_room_' + code);
+              localStorage.removeItem('airshare_active_room_code');
+            } catch {}
+            deleteRoomFromFirestore(code).catch(() => {});
+            setActiveRoom(null);
+            setStep('folder');
+            addToast(
+              'Empty Room Auto-Removed',
+              `Room #${code} was automatically removed because no files were uploaded and it was inactive for 5 minutes.`,
+              'info'
+            );
+            return;
+          }
+        }
+
         const sourceRoom = fsRoomData || restoredRoom || localCached;
 
         if (sourceRoom && !sourceRoom.isEnded) {
@@ -2811,9 +2851,27 @@ export default function App() {
           } catch {}
         });
 
-        eventSource.addEventListener('room_ended', () => {
+        eventSource.addEventListener('room_ended', (e: any) => {
+          let reason = '';
+          try {
+            const parsed = JSON.parse(e.data);
+            if (parsed.reason === 'empty_room_timeout') {
+              reason = 'This room was automatically removed because it had no uploaded files and was inactive for 5 minutes.';
+            }
+          } catch {}
+
           if (userRoleRef.current === 'receiver') {
-            handleRoomEndedByOther('The room session was ended by the host.');
+            handleRoomEndedByOther(reason || 'The room session was ended by the host.');
+          } else {
+            // Host side
+            try {
+              localStorage.removeItem('airshare_cached_room_' + currentCode);
+              localStorage.removeItem('airshare_active_room_code');
+            } catch {}
+            deleteRoomFromFirestore(currentCode).catch(() => {});
+            setActiveRoom(null);
+            setStep('folder');
+            addToast('Empty Room Auto-Removed', reason || 'The room was automatically removed.', 'info');
           }
         });
 
@@ -2919,9 +2977,26 @@ export default function App() {
             );
           }
         } catch {}
+      } else if (userRole !== 'receiver') {
+        // Host closing browser/tab
+        try {
+          const isRoomEmpty = !activeRoomRef.current?.files || activeRoomRef.current.files.length === 0;
+          const payload = JSON.stringify({
+            isHost: true,
+            id: currentMemberRef.current?.id || 'host',
+            emptyRoomExit: isRoomEmpty,
+          });
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon(
+              `/api/rooms/${currentCode}/leave`,
+              new Blob([payload], { type: 'application/json' })
+            );
+          }
+        } catch {}
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
 
     return () => {
       isCleanedUp = true;
@@ -2929,6 +3004,7 @@ export default function App() {
       if (eventSource) eventSource.close();
       clearInterval(interval);
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
     };
   }, [activeRoom?.code, userRole]);
 

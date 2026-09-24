@@ -1791,3 +1791,17 @@ export async function clearRoomFilesInFirestore(code: string): Promise<void> {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);
   }
 }
+
+/**
+ * Permanently delete room document from Firestore
+ */
+export async function deleteRoomFromFirestore(code: string): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    await deleteDoc(roomDocRef);
+  } catch (error: any) {
+    handleFirestoreError(error, OperationType.DELETE, `rooms/${cleanCode}`);
+  }
+}
+
