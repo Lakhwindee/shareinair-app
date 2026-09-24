@@ -498,6 +498,13 @@ async function startServer() {
     const checkAndSend = (filePath: string) => {
       if (fs.existsSync(filePath)) {
         res.setHeader("Accept-Ranges", "bytes");
+        const ext = path.extname(filePath).toLowerCase();
+        if (ext === '.mp3') res.setHeader('Content-Type', 'audio/mpeg');
+        else if (ext === '.wav') res.setHeader('Content-Type', 'audio/wav');
+        else if (ext === '.ogg') res.setHeader('Content-Type', 'audio/ogg');
+        else if (ext === '.m4a' || ext === '.aac') res.setHeader('Content-Type', 'audio/mp4');
+        else if (ext === '.flac') res.setHeader('Content-Type', 'audio/flac');
+        else if (file?.type) res.setHeader('Content-Type', file.type);
         return res.sendFile(filePath);
       }
       return false;
