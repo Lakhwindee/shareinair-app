@@ -58,7 +58,7 @@ export async function checkBackendAvailability(): Promise<boolean> {
   _backendCheckPromise = (async () => {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 1200);
+      const timeout = setTimeout(() => controller.abort(), 8000);
       const res = await fetch(`/api/health?_t=${Date.now()}`, {
         signal: controller.signal,
         cache: 'no-store',
@@ -72,11 +72,16 @@ export async function checkBackendAvailability(): Promise<boolean> {
           return true;
         }
       }
-      _isStaticDetected = true;
-      return false;
+      if (ct.includes('text/html')) {
+        _isStaticDetected = true;
+        return false;
+      }
+      _isStaticDetected = false;
+      return true;
     } catch {
-      _isStaticDetected = true;
-      return false;
+      // On network timeout or transient mobile lag on a server domain, assume backend is present
+      _isStaticDetected = false;
+      return true;
     }
   })();
 

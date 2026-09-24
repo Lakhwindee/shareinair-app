@@ -104,6 +104,7 @@ interface ServerRoom {
   storageLimitGb?: number;
   lastHostActivityTimestamp?: number;
   files: ServerFileInfo[];
+  deletedFileIds?: string[];
 }
 
 function checkRoomExpiration(room: ServerRoom) {
@@ -987,7 +988,11 @@ async function startServer() {
 
     pruneStaleMembers(room);
     ensureHostInRoom(room);
-    // Always clean duplicates
+    // Always clean duplicates and purge any deleted files
+    if (room.deletedFileIds && room.deletedFileIds.length > 0) {
+      const deletedSet = new Set(room.deletedFileIds);
+      room.files = room.files.filter((f) => !deletedSet.has(f.id));
+    }
     room.files = cleanFileDuplicates(room.files);
 
     res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -1074,9 +1079,26 @@ async function startServer() {
         room.sessionDurationDays = sessionDurationDays;
       }
 
-      // Append any incoming files (NEVER wipe existing room.files when reconnecting or refreshing)
-      if (incomingFiles.length > 0) {
-        room.files = deduplicateServerFiles(room.files, incomingFiles);
+      if (req.body.deletedFileIds && Array.isArray(req.body.deletedFileIds)) {
+        if (!room.deletedFileIds) room.deletedFileIds = [];
+        req.body.deletedFileIds.forEach((id: string) => {
+          if (!room.deletedFileIds!.includes(id)) room.deletedFileIds!.push(id);
+        });
+      }
+
+      if (room.deletedFileIds && room.deletedFileIds.length > 0) {
+        const deletedSet = new Set(room.deletedFileIds);
+        room.files = room.files.filter((f) => !deletedSet.has(f.id));
+      }
+
+      // Handle file synchronization or appending
+      if (req.body.replaceFiles === true) {
+        const deletedSet = new Set(room.deletedFileIds || []);
+        room.files = incomingFiles.filter((f) => !deletedSet.has(f.id));
+      } else if (incomingFiles.length > 0) {
+        const deletedSet = new Set(room.deletedFileIds || []);
+        const filteredIncoming = incomingFiles.filter((f) => !deletedSet.has(f.id));
+        room.files = deduplicateServerFiles(room.files, filteredIncoming);
       }
 
       ensureHostInRoom(room, req.body.hostId, req.body.hostName, req.body.hostColor);
@@ -1459,6 +1481,10 @@ async function startServer() {
       try { fs.unlinkSync(targetFile.storagePath); } catch {}
     }
 
+    if (!room.deletedFileIds) room.deletedFileIds = [];
+    if (!room.deletedFileIds.includes(fileId)) {
+      room.deletedFileIds.push(fileId);
+    }
     room.files = room.files.filter(f => f.id !== fileId);
     room.updatedAt = Date.now();
     saveRoomsToDisk();
@@ -1505,6 +1531,13 @@ async function startServer() {
         try { fs.unlinkSync(targetFile.storagePath); } catch {}
       }
     }
+
+    if (!room.deletedFileIds) room.deletedFileIds = [];
+    filesToRemove.forEach((f) => {
+      if (!room.deletedFileIds!.includes(f.id)) {
+        room.deletedFileIds!.push(f.id);
+      }
+    });
 
     if (idsToDelete) {
       room.files = room.files.filter((f) => !idsToDelete.has(f.id));

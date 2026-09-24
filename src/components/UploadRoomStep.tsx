@@ -469,10 +469,12 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   }, [filteredFiles, activeSubFolder]);
 
   const uploadedSubFolders = useMemo(() => {
-    if (activeSubFolder) return [];
+    const isExplicitlyOff = typeof window !== 'undefined' && room.code && localStorage.getItem('airshare_explicit_disabled_' + room.code) === 'true';
+    if (!room.allowMemberUploads || isExplicitlyOff || activeSubFolder) return [];
     const map = new Map<string, { name: string; count: number; size: number; color: string }>();
     filteredFiles.forEach((f) => {
-      if (f.folderName) {
+      // Ignore pseudo folder names like 'Host' or 'Member' if they were ever set previously
+      if (f.folderName && f.folderName !== 'Host' && f.folderName !== 'Member') {
         const existing = map.get(f.folderName) || {
           name: f.folderName,
           count: 0,
@@ -485,7 +487,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       }
     });
     return Array.from(map.values());
-  }, [filteredFiles, activeSubFolder]);
+  }, [filteredFiles, activeSubFolder, room.allowMemberUploads, room.code]);
 
   const categories: { id: string; label: string; count: number }[] = useMemo(() => {
     const baseFiles =

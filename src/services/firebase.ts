@@ -399,6 +399,12 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
 
   // Always sync to Express server API for instant multi-client sync
   try {
+    let deletedIds: string[] = [];
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('airshare_deleted_files_' + cleanCode) : null;
+      if (raw) deletedIds = JSON.parse(raw);
+    } catch {}
+
     await fetch(`/api/rooms`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -406,6 +412,8 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
         code: cleanCode,
         roomName: room.roomName,
         isJoin: false,
+        replaceFiles: true,
+        deletedFileIds: deletedIds,
         allowMemberUploads: room.allowMemberUploads,
         hostId: room.hostId,
         hostName: room.hostName,
@@ -828,7 +836,7 @@ export async function uploadToFirebaseStorageDirect(
         try { uploadTask.cancel(); } catch {}
         reject(new Error('Firebase Storage timeout'));
       }
-    }, 4000);
+    }, 30000);
 
     uploadTask.on(
       'state_changed',
@@ -1167,7 +1175,7 @@ export async function uploadFileUniversally(
   file: File,
   fileId: string,
   onProgress?: (progress: number, bytesTransferred: number, speed?: string) => void,
-  uploaderInfo?: { id?: string; name?: string; color?: string; uploadedAt?: number }
+  uploaderInfo?: { id?: string; name?: string; color?: string; uploadedAt?: number; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
   const relPath = (file as any).webkitRelativePath;

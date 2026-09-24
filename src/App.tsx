@@ -2774,8 +2774,6 @@ export default function App() {
           folderName = parts[0];
         }
         displayName = relPath;
-      } else if (activeRoom) {
-        folderName = isHostUser ? 'Host' : (currentMember?.name || 'Member');
       }
 
       optimisticFiles.push({
@@ -3133,6 +3131,11 @@ export default function App() {
     } catch {}
 
     try {
+      // 1. Delete from local server first so server marks room.deletedFileIds
+      await fetch(`/api/rooms/${activeRoom.code}/files/${fileId}`, {
+        method: 'DELETE',
+      }).catch((e) => console.warn('Local server delete notice:', e));
+
       // 2. Sync updated files list to Firestore immediately so refresh doesn't resurrect deleted files
       await createOrUpdateRoomInFirestore({
         ...activeRoom,
@@ -3144,11 +3147,6 @@ export default function App() {
       deleteFileFromFirebaseRoom(activeRoom.code, fileId, fileToDelete?.storagePath).catch((e) =>
         console.warn('Firebase delete notice:', e)
       );
-
-      // 4. Delete from local server
-      fetch(`/api/rooms/${activeRoom.code}/files/${fileId}`, {
-        method: 'DELETE',
-      }).catch((e) => console.warn('Local server delete notice:', e));
     } catch (err) {
       console.error('Failed to delete file', err);
     }
@@ -3253,7 +3251,7 @@ export default function App() {
             };
           });
         },
-        { id: uploaderId, name: uploaderName, color: uploaderColor, folderName: userRole === 'receiver' ? currentMember.name : undefined }
+        { id: uploaderId, name: uploaderName, color: uploaderColor }
       );
       
       activeUploadingFilesRef.current.delete(fileId);
