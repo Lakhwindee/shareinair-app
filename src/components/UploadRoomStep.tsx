@@ -260,18 +260,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       memberMap.set(m.id, m);
     });
 
-    // Ensure currentMember is also present in memberMap
-    if (currentMember?.id && currentMember.id !== 'host') {
-      if (!memberMap.has(currentMember.id)) {
-        memberMap.set(currentMember.id, {
-          id: currentMember.id,
-          name: currentMember.name,
-          color: currentMember.color,
-          isHost: false,
-          canUpload: true,
-        });
-      }
-    } else if (isReceiver && currentMember?.id) {
+    // Ensure currentMember is also present in memberMap (only for receivers)
+    if (isReceiver && currentMember?.id && currentMember.id !== 'host') {
       if (!memberMap.has(currentMember.id)) {
         memberMap.set(currentMember.id, {
           id: currentMember.id,

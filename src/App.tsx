@@ -3064,18 +3064,27 @@ export default function App() {
     deletedFileIdsRef.current.add(fileId);
     const fileToDelete = activeRoom.files.find((f) => f.id === fileId);
 
+    const updatedFiles = activeRoom.files.filter((f) => f.id !== fileId);
+
     // 1. Instantly remove from local activeRoom state without delay/flicker
     setActiveRoom((prev) =>
-      prev ? { ...prev, files: prev.files.filter((f) => f.id !== fileId) } : null
+      prev ? { ...prev, files: updatedFiles, updatedAt: Date.now() } : null
     );
 
     try {
-      // 2. Delete from Firebase Firestore & Storage in background
+      // 2. Sync updated files list to Firestore immediately so refresh doesn't resurrect deleted files
+      await createOrUpdateRoomInFirestore({
+        ...activeRoom,
+        files: updatedFiles,
+        updatedAt: Date.now(),
+      }).catch((e) => console.warn('Firestore delete sync warning:', e));
+
+      // 3. Delete from Firebase Firestore & Storage in background
       deleteFileFromFirebaseRoom(activeRoom.code, fileId, fileToDelete?.storagePath).catch((e) =>
         console.warn('Firebase delete notice:', e)
       );
 
-      // 3. Delete from local server
+      // 4. Delete from local server
       fetch(`/api/rooms/${activeRoom.code}/files/${fileId}`, {
         method: 'DELETE',
       }).catch((e) => console.warn('Local server delete notice:', e));
