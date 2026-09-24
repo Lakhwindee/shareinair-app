@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, UploadCloud, Ban, Trash2, Check, AlertTriangle, User, HardDrive } from 'lucide-react';
+import { X, UploadCloud, Ban, HardDrive } from 'lucide-react';
 import { getColorById } from '../utils/memberUtils';
 import { formatFileSize } from '../utils/fileUtils';
 
@@ -16,7 +16,7 @@ interface MemberManageModalProps {
   } | null;
   onClose: () => void;
   onToggleUpload: (memberId: string, currentCanUpload: boolean) => void;
-  onDeleteMember: (memberId: string) => void;
+  onDeleteMember?: (memberId: string) => void;
 }
 
 export const MemberManageModal: React.FC<MemberManageModalProps> = ({
@@ -24,20 +24,11 @@ export const MemberManageModal: React.FC<MemberManageModalProps> = ({
   member,
   onClose,
   onToggleUpload,
-  onDeleteMember,
 }) => {
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-
   if (!isOpen || !member) return null;
 
   const colorMeta = getColorById(member.color || 'purple');
   const isUploadAllowed = member.canUpload !== false;
-
-  const handleDelete = () => {
-    onDeleteMember(member.id);
-    setShowDeleteConfirm(false);
-    onClose();
-  };
 
   return (
     <AnimatePresence>
@@ -121,45 +112,14 @@ export const MemberManageModal: React.FC<MemberManageModalProps> = ({
               </p>
             </div>
 
-            {/* 2. Delete Folder & Files Section */}
-            {!showDeleteConfirm ? (
-              <button
-                id="btn-trigger-delete-member-folder"
-                type="button"
-                onClick={() => setShowDeleteConfirm(true)}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/30 text-rose-300 text-xs font-bold transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4 text-rose-400" />
-                <span>Delete Folder & Files ({member.count})</span>
-              </button>
-            ) : (
-              <div className="bg-rose-950/60 border border-rose-500/50 rounded-2xl p-3.5 space-y-2.5 animate-in fade-in">
-                <div className="flex items-start gap-2 text-rose-200">
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  <p className="text-xs font-semibold leading-snug">
-                    Permanently delete {member.name}'s folder and remove all {member.count} uploaded files?
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    id="btn-cancel-delete-member"
-                    type="button"
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="flex-1 py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    id="btn-confirm-delete-member"
-                    type="button"
-                    onClick={handleDelete}
-                    className="flex-1 py-1.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-colors cursor-pointer shadow-md shadow-rose-900/50"
-                  >
-                    Delete Now
-                  </button>
-                </div>
+            {/* 2. Folder Ownership & Protection */}
+            <div className="bg-slate-950/40 border border-white/10 rounded-2xl p-3.5 flex items-start gap-2.5">
+              <HardDrive className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+              <div className="text-[11px] leading-relaxed text-slate-300">
+                <span className="font-bold text-white block mb-0.5">Protected Personal Folder</span>
+                Files in this folder belong strictly to <span className="font-semibold text-sky-300">{member.name}</span>. Only {member.name} can delete files from their folder. Host cannot delete member files.
               </div>
-            )}
+            </div>
           </div>
 
           {/* Footer Close Button */}

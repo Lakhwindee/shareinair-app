@@ -140,9 +140,11 @@ function generateRoomCode(): string {
 const ROOMS_DATA_PATH = path.join(uploadsDir, "rooms_data.json");
 
 // Deduplicate files by ID, downloadUrl, storagePath, or exact name + size
-function deduplicateServerFiles(existing: ServerFileInfo[], incoming: ServerFileInfo[]): ServerFileInfo[] {
-  const list = [...existing];
+function deduplicateServerFiles(existing: ServerFileInfo[], incoming: ServerFileInfo[], deletedFileIds?: string[]): ServerFileInfo[] {
+  const delSet = new Set(deletedFileIds || []);
+  const list = existing.filter(f => !delSet.has(f.id));
   for (const item of incoming) {
+    if (delSet.has(item.id)) continue;
     const idx = list.findIndex(f => 
       f.id === item.id ||
       (f.downloadUrl && item.downloadUrl && f.downloadUrl === item.downloadUrl) ||
@@ -257,10 +259,14 @@ function loadRoomsFromDisk(): void {
           if (r && r.code) {
             const existingInMemory = rooms.get(r.code);
             if (existingInMemory) {
-              const combinedFiles = deduplicateServerFiles(r.files || [], existingInMemory.files || []);
+              const combinedFiles = deduplicateServerFiles(r.files || [], existingInMemory.files || [], r.deletedFileIds);
               r.files = combinedFiles;
             }
             if (Array.isArray(r.files)) {
+              if (r.deletedFileIds && r.deletedFileIds.length > 0) {
+                const delSet = new Set(r.deletedFileIds);
+                r.files = r.files.filter((f) => !delSet.has(f.id));
+              }
               r.files = cleanFileDuplicates(r.files);
             }
             ensureHostInRoom(r);
@@ -276,25 +282,15 @@ function loadRoomsFromDisk(): void {
 
 function saveRoomsToDisk(): void {
   try {
-    if (fs.existsSync(ROOMS_DATA_PATH)) {
-      try {
-        const diskContent = fs.readFileSync(ROOMS_DATA_PATH, "utf-8");
-        const diskList: ServerRoom[] = JSON.parse(diskContent);
-        if (Array.isArray(diskList)) {
-          for (const diskRoom of diskList) {
-            if (!diskRoom || !diskRoom.code) continue;
-            const memRoom = rooms.get(diskRoom.code);
-            if (!memRoom) {
-              rooms.set(diskRoom.code, diskRoom);
-            } else {
-              const merged = deduplicateServerFiles(diskRoom.files || [], memRoom.files || []);
-              memRoom.files = cleanFileDuplicates(merged);
-              if (!memRoom.roomName && diskRoom.roomName) memRoom.roomName = diskRoom.roomName;
-              if (diskRoom.sessionDurationDays && !memRoom.sessionDurationDays) memRoom.sessionDurationDays = diskRoom.sessionDurationDays;
-            }
-          }
-        }
-      } catch {}
+    // Clean deleted files from all in-memory rooms prior to persisting
+    for (const room of rooms.values()) {
+      if (room.deletedFileIds && room.deletedFileIds.length > 0) {
+        const delSet = new Set(room.deletedFileIds);
+        room.files = (room.files || []).filter((f) => !delSet.has(f.id));
+      }
+      if (Array.isArray(room.files)) {
+        room.files = cleanFileDuplicates(room.files);
+      }
     }
     const list = Array.from(rooms.values());
     fs.writeFileSync(ROOMS_DATA_PATH, JSON.stringify(list, null, 2), "utf-8");
@@ -1497,7 +1493,7 @@ async function startServer() {
     });
   });
 
-  // DELETE /api/rooms/:code/files/:fileId - Delete a single file
+  // DELETE /api/rooms/:code/files/:fileId - Delete a single file (strictly folder owner only)
   app.delete("/api/rooms/:code/files/:fileId", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const fileId = req.params.fileId;
@@ -1505,6 +1501,40 @@ async function startServer() {
 
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
+    }
+
+    const requesterId = (req.headers["x-uploader-id"] as string) || (req.query.uploaderId as string) || req.body?.uploaderId;
+    const isRequesterHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true" || req.body?.isHost === true;
+
+    const targetFile = room.files.find(f => f.id === fileId);
+    if (!targetFile) {
+      // File may already be deleted, return success with current state
+      return res.json({ success: true, fileId, files: room.files });
+    }
+
+    const isTargetHostFile =
+      !targetFile.uploaderId ||
+      targetFile.uploaderId === "host" ||
+      targetFile.uploaderId === "host_default" ||
+      targetFile.uploaderName === "Host" ||
+      targetFile.uploaderName === "Admin" ||
+      (room.hostId && targetFile.uploaderId === room.hostId) ||
+      (room.hostName && targetFile.uploaderName === room.hostName);
+
+    // Strict folder ownership enforcement:
+    // "jiske bhi folder me hai files sirf wahi apne folder se delete kr sakta hai koi or kisi ke folder se kush nai delete kr sakta host bhi nai"
+    if (isRequesterHost && !isTargetHostFile) {
+      return res.status(403).json({
+        error: "Permission denied: Only the folder owner can delete their files. Host cannot delete member files.",
+        protected: true
+      });
+    }
+
+    if (!isRequesterHost && requesterId && targetFile.uploaderId && targetFile.uploaderId !== requesterId) {
+      return res.status(403).json({
+        error: "Permission denied: You can only delete files from your own personal folder.",
+        protected: true
+      });
     }
 
     const sessionKey = `${code}_${fileId}`;
@@ -1516,7 +1546,6 @@ async function startServer() {
       }
     }
 
-    const targetFile = room.files.find(f => f.id === fileId);
     if (targetFile?.storagePath && fs.existsSync(targetFile.storagePath)) {
       try { fs.unlinkSync(targetFile.storagePath); } catch {}
     }
@@ -1527,6 +1556,12 @@ async function startServer() {
     }
     const targetDownloadUrl = targetFile?.downloadUrl;
     const targetStoragePath = targetFile?.storagePath;
+    if (targetDownloadUrl && !room.deletedFileIds.includes(targetDownloadUrl)) {
+      room.deletedFileIds.push(targetDownloadUrl);
+    }
+    if (targetStoragePath && !room.deletedFileIds.includes(targetStoragePath)) {
+      room.deletedFileIds.push(targetStoragePath);
+    }
 
     room.files = room.files.filter(f => {
       if (f.id === fileId) return false;
@@ -1537,6 +1572,14 @@ async function startServer() {
     room.updatedAt = Date.now();
     saveRoomsToDisk();
 
+    // 1. Explicit file_deleted event for instant cross-device removal
+    broadcastToRoom(code, "file_deleted", {
+      fileId,
+      deletedFileId: fileId,
+      files: room.files
+    });
+
+    // 2. Updated full room sync event
     broadcastToRoom(code, "files_updated", {
       files: room.files,
       deletedFileId: fileId,
@@ -1545,6 +1588,8 @@ async function startServer() {
         isPaused: room.isPaused,
         isEnded: room.isEnded,
         allowMemberUploads: room.allowMemberUploads === true,
+        hostId: room.hostId,
+        hostName: room.hostName,
         members: room.members || [],
         files: room.files,
         updatedAt: room.updatedAt
@@ -1558,7 +1603,7 @@ async function startServer() {
     });
   });
 
-  // DELETE /api/rooms/:code/files - Delete all files or bulk list of files
+  // DELETE /api/rooms/:code/files - Delete all files or bulk list of files (strictly filtered to requester's own folder)
   app.delete("/api/rooms/:code/files", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     let room = getOrLoadRoom(code);
@@ -1567,12 +1612,36 @@ async function startServer() {
       return res.status(404).json({ error: "Room not found" });
     }
 
+    const requesterId = (req.headers["x-uploader-id"] as string) || (req.query.uploaderId as string) || req.body?.uploaderId;
+    const isRequesterHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true" || req.body?.isHost === true;
+
     const { fileIds } = req.body || {};
     const idsToDelete = Array.isArray(fileIds) && fileIds.length > 0 ? new Set(fileIds) : null;
 
-    const filesToRemove = idsToDelete
+    // Filter candidate files
+    let candidateFiles = idsToDelete
       ? room.files.filter((f) => idsToDelete.has(f.id))
       : [...room.files];
+
+    // Ownership filter: Host can ONLY delete host files. Member can ONLY delete their own files.
+    // Nobody can delete someone else's files!
+    const filesToRemove = candidateFiles.filter((f) => {
+      const isHostFile =
+        !f.uploaderId ||
+        f.uploaderId === "host" ||
+        f.uploaderId === "host_default" ||
+        f.uploaderName === "Host" ||
+        f.uploaderName === "Admin" ||
+        (room.hostId && f.uploaderId === room.hostId) ||
+        (room.hostName && f.uploaderName === room.hostName);
+
+      if (isRequesterHost) {
+        return isHostFile;
+      } else if (requesterId) {
+        return f.uploaderId === requesterId;
+      }
+      return false;
+    });
 
     for (const targetFile of filesToRemove) {
       if (targetFile?.storagePath && fs.existsSync(targetFile.storagePath)) {
@@ -1585,20 +1654,24 @@ async function startServer() {
       if (!room.deletedFileIds!.includes(f.id)) {
         room.deletedFileIds!.push(f.id);
       }
+      if (f.downloadUrl && !room.deletedFileIds!.includes(f.downloadUrl)) {
+        room.deletedFileIds!.push(f.downloadUrl);
+      }
+      if (f.storagePath && !room.deletedFileIds!.includes(f.storagePath)) {
+        room.deletedFileIds!.push(f.storagePath);
+      }
     });
 
-    if (idsToDelete) {
-      room.files = room.files.filter((f) => !idsToDelete.has(f.id));
-    } else {
-      room.files = [];
-    }
+    const removedIds = new Set(filesToRemove.map((f) => f.id));
+    room.files = room.files.filter((f) => !removedIds.has(f.id));
 
     room.updatedAt = Date.now();
     saveRoomsToDisk();
 
     broadcastToRoom(code, "files_updated", {
       files: room.files,
-      allFilesDeleted: !idsToDelete,
+      deletedFileIds: Array.from(removedIds),
+      allFilesDeleted: false,
       room: {
         code: room.code,
         isPaused: room.isPaused,

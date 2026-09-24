@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { FileItem } from '../types';
 import { formatFileSize, formatRelativeTime, downloadFile } from '../utils/fileUtils';
+import { CrystalMusicPlayer } from './CrystalMusicPlayer';
 
 interface FilePreviewModalProps {
   file: FileItem | null;
@@ -28,6 +29,8 @@ interface FilePreviewModalProps {
   isPaused?: boolean;
   roomCode?: string;
   onShowToast?: (title: string, message?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  allFiles?: FileItem[];
+  onSelectFile?: (file: FileItem) => void;
 }
 
 export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
@@ -37,6 +40,8 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   isPaused = false,
   roomCode,
   onShowToast,
+  allFiles,
+  onSelectFile,
 }) => {
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -111,6 +116,22 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   }, [file, isOpen, roomCode]);
 
   if (!isOpen || !file) return null;
+
+  // Use crystal-clear, bezel-less, compact transparent music player for audio files
+  if (file.category === 'audio' || file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|weba)$/i.test(file.name)) {
+    return (
+      <CrystalMusicPlayer
+        file={file}
+        isOpen={isOpen}
+        onClose={onClose}
+        isPaused={isPaused}
+        roomCode={roomCode}
+        allFiles={allFiles}
+        onSelectFile={onSelectFile}
+        onShowToast={onShowToast}
+      />
+    );
+  }
 
   const url =
     previewUrl ||
@@ -256,22 +277,6 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
       );
     }
 
-    if (file.category === 'audio') {
-      return (
-        <div className="flex flex-col items-center justify-center p-8 bg-slate-950/70 border border-slate-800 rounded-2xl w-full">
-          <div className="p-5 bg-gradient-to-tr from-pink-500/20 to-purple-500/20 border border-pink-500/30 rounded-3xl mb-5 shadow-lg shadow-pink-950/20">
-            <Music className="w-12 h-12 text-pink-400 animate-pulse" />
-          </div>
-          <h4 className="text-base font-semibold text-white text-center max-w-md truncate mb-4">
-            {file.name}
-          </h4>
-          <audio controls onError={() => setMediaError(true)} className="w-full max-w-md rounded-xl" src={url}>
-            Your browser does not support audio playback.
-          </audio>
-        </div>
-      );
-    }
-
     if (file.category === 'code' || textContent !== null) {
       return (
         <div className="w-full flex flex-col max-h-[60vh] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden">
@@ -386,7 +391,6 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               <div className="p-2 bg-slate-800/80 rounded-xl shrink-0">
                 {file.category === 'image' && <ImageIcon className="w-4 h-4 text-purple-400" />}
                 {file.category === 'video' && <Video className="w-4 h-4 text-rose-400" />}
-                {file.category === 'audio' && <Music className="w-4 h-4 text-pink-400" />}
                 {file.category === 'code' && <Code className="w-4 h-4 text-emerald-400" />}
                 {file.category === 'document' && <FileText className="w-4 h-4 text-blue-400" />}
                 {file.category === 'archive' && <Archive className="w-4 h-4 text-amber-400" />}

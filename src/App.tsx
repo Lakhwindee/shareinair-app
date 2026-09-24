@@ -870,29 +870,61 @@ export default function App() {
     }
   };
 
-  // Delete All Files Handler (can delete all files or a specified subset)
+  // Delete All Files Handler (strictly filtered to requester's own folder files)
   const handleDeleteAllFiles = async (fileIds?: string[]) => {
     if (!activeRoom || activeRoom.files.length === 0) return;
 
+    const isHost = userRole !== 'receiver';
     const idsToDelete = Array.isArray(fileIds) && fileIds.length > 0 ? new Set(fileIds) : null;
-    const filesToDelete = idsToDelete
+    const candidateFiles = idsToDelete
       ? activeRoom.files.filter((f) => idsToDelete.has(f.id))
       : [...activeRoom.files];
 
-    if (filesToDelete.length === 0) return;
+    // Ownership constraint: Only folder owner can delete files!
+    // "jiske bhi folder me hai files sirf wahi apne folder se delete kr sakta hai koi or kisi ke folder se kush nai delete kr sakta host bhi nai"
+    const filesToDelete = candidateFiles.filter((f) => {
+      const isFileHost =
+        !f.uploaderId ||
+        f.uploaderId === 'host' ||
+        f.uploaderId === 'host_default' ||
+        f.uploaderName === 'Host' ||
+        f.uploaderName === 'Admin' ||
+        (activeRoom.hostId && f.uploaderId === activeRoom.hostId);
+
+      if (isHost) {
+        return isFileHost; // Host can only delete host files
+      } else {
+        return (
+          f.uploaderId === currentMember?.id ||
+          Boolean(currentMember?.name && f.uploaderName && f.uploaderName.toLowerCase() === currentMember.name.toLowerCase())
+        );
+      }
+    });
+
+    if (filesToDelete.length === 0) {
+      addToast('No Files to Delete', 'You can only delete files from your own folder.', 'info');
+      return;
+    }
 
     // Mark file IDs as deleted to prevent incoming snapshot resurrection
-    filesToDelete.forEach((f) => deletedFileIdsRef.current.add(f.id));
+    filesToDelete.forEach((f) => {
+      deletedFileIdsRef.current.add(f.id);
+      if (f.downloadUrl) deletedFileIdsRef.current.add(f.downloadUrl);
+      if (f.storagePath) deletedFileIdsRef.current.add(f.storagePath);
+    });
 
     try {
       const deletedList = JSON.parse(localStorage.getItem('airshare_deleted_files_' + activeRoom.code) || '[]');
       filesToDelete.forEach((f) => {
         if (!deletedList.includes(f.id)) deletedList.push(f.id);
+        if (f.downloadUrl && !deletedList.includes(f.downloadUrl)) deletedList.push(f.downloadUrl);
+        if (f.storagePath && !deletedList.includes(f.storagePath)) deletedList.push(f.storagePath);
       });
       localStorage.setItem('airshare_deleted_files_' + activeRoom.code, JSON.stringify(deletedList));
     } catch {}
 
-    const remainingFiles = idsToDelete ? activeRoom.files.filter((f) => !idsToDelete.has(f.id)) : [];
+    const delSet = new Set(filesToDelete.map((f) => f.id));
+    const remainingFiles = activeRoom.files.filter((f) => !delSet.has(f.id));
 
     // 1. Instantly update local activeRoom state without delay
     setActiveRoom((prev) => {
@@ -900,8 +932,14 @@ export default function App() {
       return {
         ...prev,
         files: remainingFiles,
+        updatedAt: Date.now(),
       };
     });
+    activeRoomRef.current = {
+      ...activeRoom,
+      files: remainingFiles,
+      updatedAt: Date.now(),
+    };
 
     try {
       const rawCache = localStorage.getItem('airshare_cached_room_' + activeRoom.code);
@@ -913,20 +951,51 @@ export default function App() {
       }
     } catch {}
 
+    // Post to BroadcastChannel for instant cross-tab sync
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('airshare_session_sync');
+        filesToDelete.forEach((del) => {
+          bc.postMessage({
+            type: 'FILE_DELETED',
+            code: activeRoom.code,
+            fileId: del.id,
+          });
+        });
+        bc.postMessage({
+          type: 'FILES_UPDATED',
+          code: activeRoom.code,
+          files: remainingFiles,
+        });
+        bc.close();
+      }
+    } catch {}
+
     try {
       // 2. Delete from Firebase Firestore & Cloud Storage in background
       deleteAllFilesFromFirebaseRoom(activeRoom.code, filesToDelete).catch((e) =>
         console.warn('Firebase bulk delete notice:', e)
       );
 
-      // 3. Delete from local server
+      // 3. Sync to Firestore document so all listeners immediately update
+      createOrUpdateRoomInFirestore({
+        ...activeRoom,
+        files: remainingFiles,
+        updatedAt: Date.now(),
+      }).catch((e) => console.warn('Firestore bulk delete sync notice:', e));
+
+      // 4. Delete from local server with authorization headers
       fetch(`/api/rooms/${activeRoom.code}/files`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileIds: idsToDelete ? Array.from(idsToDelete) : undefined }),
+        headers: {
+          'Content-Type': 'application/json',
+          'x-uploader-id': currentMember?.id || (isHost ? 'host' : ''),
+          'x-is-host': String(isHost),
+        },
+        body: JSON.stringify({ fileIds: filesToDelete.map((f) => f.id) }),
       }).catch((e) => console.warn('Local server bulk delete notice:', e));
 
-      addToast('Files Deleted', `Successfully deleted ${filesToDelete.length} files.`, 'success');
+      addToast('Files Deleted', `Successfully deleted ${filesToDelete.length} file${filesToDelete.length === 1 ? '' : 's'}.`, 'success');
     } catch (err) {
       console.error('Failed to delete files', err);
       addToast('Delete Error', 'Could not delete files.', 'error');
@@ -2177,12 +2246,13 @@ export default function App() {
                 uploaderName: prevLocalFile.uploaderName || fsFile.uploaderName,
                 uploaderColor: prevLocalFile.uploaderColor || fsFile.uploaderColor,
               });
-            } else {
-              // File is locally queued/uploading or locally completed - keep it at its exact position!
+            } else if (isActivelyUploading) {
+              // Only keep file if it is CURRENTLY actively uploading locally in this browser
               processedIds.add(prevLocalFile.id);
               if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
               mergedFiles.push(prevLocalFile);
             }
+            // If NOT actively uploading and missing from Firestore files: the file was DELETED! Drop it immediately.
           }
 
           // 2. Append any incoming files from other peers that are NOT yet in prev.files
@@ -2470,12 +2540,13 @@ export default function App() {
               uploaderName: prevLocalFile.uploaderName || sFile.uploaderName || '',
               uploaderColor: prevLocalFile.uploaderColor || sFile.uploaderColor || '',
             });
-          } else {
-            // Keep existing file in its exact placed position!
+          } else if (isActivelyUploading) {
+            // Only keep file if it is CURRENTLY actively uploading locally in this browser
             processedIds.add(prevLocalFile.id);
             if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
             mergedFiles.push(prevLocalFile);
           }
+          // If NOT actively uploading and missing from server files: the file was DELETED! Drop it immediately.
         }
 
         // 2. Append incoming files from server that are NOT yet in prev.files
@@ -2598,11 +2669,53 @@ export default function App() {
           } catch {}
         });
 
+        eventSource.addEventListener('file_deleted', (e) => {
+          try {
+            const data = JSON.parse(e.data);
+            const delId = data.fileId || data.deletedFileId;
+            if (delId) {
+              deletedFileIdsRef.current.add(delId);
+              try {
+                const rawDel = localStorage.getItem('airshare_deleted_files_' + currentCode);
+                const parsed = rawDel ? JSON.parse(rawDel) : [];
+                if (!parsed.includes(delId)) {
+                  parsed.push(delId);
+                  localStorage.setItem('airshare_deleted_files_' + currentCode, JSON.stringify(parsed));
+                }
+              } catch {}
+              setActiveRoom((prev) => {
+                if (!prev || prev.code !== currentCode) return prev;
+                return {
+                  ...prev,
+                  files: prev.files.filter((f) => f.id !== delId),
+                  updatedAt: Date.now(),
+                };
+              });
+            }
+            if (Array.isArray(data.files)) {
+              applyServerSync({ files: data.files });
+            }
+          } catch {}
+        });
+
         eventSource.addEventListener('files_updated', (e) => {
           try {
             const data = JSON.parse(e.data);
             if (data.deletedFileId) {
               deletedFileIdsRef.current.add(data.deletedFileId);
+              try {
+                const rawDel = localStorage.getItem('airshare_deleted_files_' + currentCode);
+                const parsed = rawDel ? JSON.parse(rawDel) : [];
+                if (!parsed.includes(data.deletedFileId)) {
+                  parsed.push(data.deletedFileId);
+                  localStorage.setItem('airshare_deleted_files_' + currentCode, JSON.stringify(parsed));
+                }
+              } catch {}
+            }
+            if (Array.isArray(data.deletedFileIds)) {
+              data.deletedFileIds.forEach((id: string) => {
+                deletedFileIdsRef.current.add(id);
+              });
             }
             if (data.room) {
               applyServerSync(data.room);
@@ -3269,9 +3382,13 @@ export default function App() {
     } catch {}
 
     try {
-      // 1. Delete from local server first so server marks room.deletedFileIds
+      // 1. Delete from local server with uploader identity headers
       await fetch(`/api/rooms/${currentRoom.code}/files/${fileId}`, {
         method: 'DELETE',
+        headers: {
+          'x-uploader-id': currentMember?.id || (userRole === 'sender' ? 'host' : ''),
+          'x-is-host': String(userRole !== 'receiver'),
+        },
       }).catch((e) => console.warn('Local server delete notice:', e));
 
       // 2. Sync updated files list to Firestore immediately so refresh doesn't resurrect deleted files

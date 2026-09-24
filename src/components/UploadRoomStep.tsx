@@ -96,38 +96,57 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   });
   const [activeSubFolder, setActiveSubFolder] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
-    type: 'file' | 'subfolder' | 'memberFolder' | 'allFiles';
+    type: 'file' | 'subfolder' | 'allFiles';
     id: string;
     name: string;
     count?: number;
     fileIds?: string[];
   } | null>(null);
 
+  const isFileOwnedByHost = (file: FileItem) => {
+    return (
+      !file.uploaderId ||
+      file.uploaderId === 'host' ||
+      file.uploaderId === 'host_default' ||
+      file.uploaderName === 'Host' ||
+      file.uploaderName === 'Admin' ||
+      (room.hostId && file.uploaderId === room.hostId)
+    );
+  };
+
+  // Ownership check:
+  // "jiske bhi folder me hai files sirf wahi apne folder se delete kr sakta hai koi or kisi ke folder se kush nai delete kr sakta host bhi nai"
+  const canDeleteThisFile = (file: FileItem) => {
+    if (isReceiver) {
+      // Member can ONLY delete their own files in their own folder
+      if (!currentMember?.id) return false;
+      return (
+        file.uploaderId === currentMember.id ||
+        Boolean(currentMember.name && file.uploaderName && file.uploaderName.toLowerCase() === currentMember.name.toLowerCase())
+      );
+    } else {
+      // Host can ONLY delete Host's own files in Host's folder. Host CANNOT delete member files!
+      return isFileOwnedByHost(file);
+    }
+  };
+
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
     if (deleteTarget.type === 'file') {
       onDeleteFile(deleteTarget.id);
     } else if (deleteTarget.type === 'subfolder') {
-      const subFiles = room.files.filter((f) => f.folderName === deleteTarget.name);
+      const subFiles = room.files.filter((f) => f.folderName === deleteTarget.name && canDeleteThisFile(f));
       if (onDeleteAllFiles) {
         onDeleteAllFiles(subFiles.map((f) => f.id));
       } else {
         subFiles.forEach((f) => onDeleteFile(f.id));
       }
-    } else if (deleteTarget.type === 'memberFolder') {
-      onDeleteMemberFolder?.(deleteTarget.id);
-      const memFiles = room.files.filter((f) => f.uploaderId === deleteTarget.id);
-      if (onDeleteAllFiles) {
-        onDeleteAllFiles(memFiles.map((f) => f.id));
-      } else {
-        memFiles.forEach((f) => onDeleteFile(f.id));
-      }
     } else if (deleteTarget.type === 'allFiles') {
+      const targetIds = deleteTarget.fileIds || userDeletableFiles.map((f) => f.id);
       if (onDeleteAllFiles) {
-        onDeleteAllFiles(deleteTarget.fileIds);
+        onDeleteAllFiles(targetIds);
       } else {
-        const ids = deleteTarget.fileIds || room.files.map((f) => f.id);
-        ids.forEach((id) => onDeleteFile(id));
+        targetIds.forEach((id) => onDeleteFile(id));
       }
     }
     setDeleteTarget(null);
@@ -464,25 +483,20 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     return room.files.reduce((acc, f) => acc + (f.size || 0), 0);
   }, [room.files]);
 
-  const userFilesCount = useMemo(() => {
-    if (isReceiver && currentMember) {
-      return room.files.filter((f) => f.uploaderId === currentMember.id).length;
-    }
-    return room.files.length;
-  }, [room.files, isReceiver, currentMember]);
-
-  const canDeleteAll = useMemo(() => {
-    if (!isReceiver) {
-      return room.files.length > 0;
-    }
-    return userFilesCount > 0;
-  }, [isReceiver, room.files.length, userFilesCount]);
-
   const displayedFiles = useMemo(() => {
     return activeSubFolder
       ? filteredFiles.filter((f) => f.folderName === activeSubFolder)
       : filteredFiles;
   }, [filteredFiles, activeSubFolder]);
+
+  // Files in the current view that the current user has permission to delete
+  const userDeletableFiles = useMemo(() => {
+    return displayedFiles.filter((f) => canDeleteThisFile(f));
+  }, [displayedFiles, isReceiver, currentMember?.id, currentMember?.name, room.hostId]);
+
+  const canDeleteAll = useMemo(() => {
+    return userDeletableFiles.length > 0;
+  }, [userDeletableFiles.length]);
 
   const uploadedSubFolders = useMemo(() => {
     const isExplicitlyOff = typeof window !== 'undefined' && room.code && localStorage.getItem('airshare_explicit_disabled_' + room.code) === 'true';
@@ -663,29 +677,27 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
               </button>
             </div>
 
-            {/* Delete All Files Button Icon */}
+            {/* Delete All Files Button Icon (Strictly deletes only your own files) */}
             {canDeleteAll && (
               <button
                 id="btn-delete-all-files"
                 type="button"
                 onClick={() => {
-                  const targetFiles = isReceiver
-                    ? room.files.filter((f) => f.uploaderId === currentMember?.id)
-                    : room.files;
-                  if (targetFiles.length === 0) return;
+                  if (userDeletableFiles.length === 0) return;
                   setDeleteTarget({
                     type: 'allFiles',
                     id: 'all',
-                    name: isReceiver ? 'all your uploaded files' : 'all files in this room',
-                    count: targetFiles.length,
-                    fileIds: targetFiles.map((f) => f.id),
+                    name: isReceiver ? 'all your uploaded files' : 'your files in Host folder',
+                    count: userDeletableFiles.length,
+                    fileIds: userDeletableFiles.map((f) => f.id),
                   });
                 }}
                 className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/30 hover:border-rose-400/60 text-rose-300 hover:text-rose-100 text-xs font-semibold transition-all cursor-pointer shadow-xs backdrop-blur-md flex items-center gap-1.5"
-                title={isReceiver ? `Delete all your files (${userFilesCount})` : `Delete all files (${room.files.length})`}
+                title={`Delete your files (${userDeletableFiles.length})`}
               >
                 <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 <span className="hidden sm:inline">Delete All</span>
+                <span>({userDeletableFiles.length})</span>
               </button>
             )}
 
@@ -994,7 +1006,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           onClick={() => setActiveSubFolder(subFolder.name)}
                           onDoubleClick={() => setActiveSubFolder(subFolder.name)}
                         />
-                        {isReceiver && room.allowMemberUploads && selectedMemberFilter === currentMember?.id && (
+                        {displayedFiles.some((f) => f.folderName === subFolder.name && canDeleteThisFile(f)) && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -1142,7 +1154,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                 </button>
 
                                 <div className="flex items-center gap-1">
-                                  {(!isReceiver || (room.allowMemberUploads && file.uploaderId === currentMember?.id)) && (
+                                  {canDeleteThisFile(file) && (
                                     <button
                                       id={`btn-delete-${file.id}`}
                                       type="button"
@@ -1357,7 +1369,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                     <Eye className="w-3.5 h-3.5 hover:text-sky-300" />
                                   </button>
 
-                                  {isReceiver && (
+                                  {canDeleteThisFile(file) && (
                                     <button
                                       id={`btn-delete-list-${file.id}`}
                                       type="button"
@@ -1408,6 +1420,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         onClose={() => setPreviewFile(null)}
         isPaused={room.isPaused}
         roomCode={room.code}
+        allFiles={room.files}
+        onSelectFile={(f) => setPreviewFile(f)}
         onShowToast={onShowToast}
       />
 
@@ -1439,8 +1453,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             ? `Delete All Files (${deleteTarget.count ?? room.files.length})?`
             : deleteTarget?.type === 'subfolder'
             ? `Delete Folder "${deleteTarget.name}"?`
-            : deleteTarget?.type === 'memberFolder'
-            ? `Delete Folder "${deleteTarget.name}"?`
             : 'Delete File?'
         }
         description={
@@ -1448,8 +1460,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             ? `Warning: Are you sure you want to permanently delete all ${deleteTarget.count ?? room.files.length} files? This action cannot be undone and the files will be removed for everyone in this room.`
             : deleteTarget?.type === 'subfolder'
             ? `Are you sure you want to delete this folder? Everything inside "${deleteTarget.name}" will be permanently deleted.`
-            : deleteTarget?.type === 'memberFolder'
-            ? `Are you sure you want to delete this member's folder? All files uploaded by this member will be permanently deleted.`
             : `Are you sure you want to delete "${deleteTarget?.name}"? This action cannot be undone.`
         }
         confirmText={deleteTarget?.type === 'allFiles' ? 'Yes, Delete All' : 'Delete'}

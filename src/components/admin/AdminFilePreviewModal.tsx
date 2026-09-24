@@ -84,10 +84,19 @@ export const AdminFilePreviewModal: React.FC<AdminFilePreviewModalProps> = ({ fi
               className="max-h-[60vh] max-w-full rounded-lg border border-slate-800 shadow-md"
             />
           ) : file.category === 'audio' && file.downloadUrl ? (
-            <div className="w-full max-w-md p-6 bg-slate-900 border border-slate-800 rounded-2xl text-center">
-              <Music className="w-12 h-12 text-emerald-400 mx-auto mb-4" />
-              <p className="text-sm font-medium text-slate-200 mb-4">{file.name}</p>
-              <audio src={file.downloadUrl} controls className="w-full" />
+            <div className="w-full max-w-sm p-6 rounded-3xl bg-slate-950/40 backdrop-blur-2xl border border-white/20 shadow-2xl text-center flex flex-col items-center">
+              <div className="relative w-28 h-28 rounded-full bg-gradient-to-tr from-slate-900 to-slate-950 border border-white/20 p-2 shadow-2xl flex items-center justify-center mb-4">
+                <div className="w-full h-full rounded-full border border-white/10 flex items-center justify-center p-2 animate-[spin_8s_linear_infinite]">
+                  <div className="w-full h-full rounded-full bg-gradient-to-tr from-emerald-500 to-cyan-500 p-0.5 flex items-center justify-center">
+                    <div className="w-full h-full rounded-full bg-slate-950/80 flex items-center justify-center">
+                      <Music className="w-5 h-5 text-emerald-400" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p className="text-sm font-bold text-white mb-1 truncate max-w-xs">{file.name}</p>
+              <span className="text-[10px] text-cyan-300 font-mono mb-4">{formatBytes(file.size)} &bull; Crystal Audio</span>
+              <audio src={file.downloadUrl} controls className="w-full rounded-xl opacity-90 accent-emerald-400" />
             </div>
           ) : (
             <div className="text-center p-8 max-w-md">
