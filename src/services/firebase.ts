@@ -76,11 +76,24 @@ export const db = (() => {
   }
 })();
 
+let _quotaExhausted = false;
+
 export function isFirestoreQuotaExhausted(): boolean {
+  if (_quotaExhausted) return true;
+  if (typeof window !== 'undefined' && localStorage.getItem('airshare_quota_exhausted') === 'true') {
+    _quotaExhausted = true;
+    return true;
+  }
   return false;
 }
 
-export function setFirestoreQuotaExhausted(_val: boolean): void {}
+export function setFirestoreQuotaExhausted(val: boolean): void {
+  _quotaExhausted = val;
+  if (typeof window !== 'undefined') {
+    if (val) localStorage.setItem('airshare_quota_exhausted', 'true');
+    else localStorage.removeItem('airshare_quota_exhausted');
+  }
+}
 
 // Error logging handler compliant with Firestore security standards
 export enum OperationType {
@@ -105,6 +118,9 @@ export interface FirestoreErrorInfo {
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): void {
   const errMsg = error instanceof Error ? error.message : String(error);
+  if (errMsg.includes('resource-exhausted') || errMsg.includes('Quota limit exceeded') || errMsg.includes('quota')) {
+    setFirestoreQuotaExhausted(true);
+  }
   const errInfo: FirestoreErrorInfo = {
     error: errMsg,
     authInfo: {
@@ -249,11 +265,76 @@ export function subscribeToRoom(
   }
 }
 
-/** * Get Room directly from Firestore with network-resilient multi-attempt retry */
+export async function getRoomFromServer(code: string): Promise<Room | null> {
+  const cleanCode = code.trim().toUpperCase();
+  try {
+    const res = await fetch(`/api/rooms/${cleanCode}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && !data.isEnded) {
+        return {
+          code: data.code || cleanCode,
+          roomName: data.roomName || `Room #${cleanCode}`,
+          isPaused: Boolean(data.isPaused),
+          isEnded: Boolean(data.isEnded),
+          allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
+          hostId: data.hostId || '',
+          hostName: data.hostName || '',
+          members: Array.isArray(data.members) ? data.members.map((m: any) => ({
+            id: m?.id || 'host',
+            name: m?.name || 'Anonymous',
+            color: m?.color || 'blue',
+            isHost: Boolean(m?.isHost),
+            joinedAt: m?.joinedAt || Date.now(),
+            canUpload: m?.canUpload !== false,
+          })) : undefined,
+          createdAt: data.createdAt || Date.now(),
+          updatedAt: data.updatedAt || Date.now(),
+          files: (data.files || []).map((f: any) => ({
+            id: f?.id || '',
+            name: f?.name || 'File',
+            folderName: f?.folderName || undefined,
+            size: Number(f?.size) || 0,
+            type: f?.type || 'application/octet-stream',
+            category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
+            uploadedAt: f?.uploadedAt || Date.now(),
+            downloadUrl: f?.downloadUrl || '',
+            storagePath: f?.storagePath || '',
+            dataUrl: f?.dataUrl || '',
+            thumbnailUrl: f?.thumbnailUrl || '',
+            isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
+            chunkCount: Number(f?.chunkCount) || 0,
+            uploaderId: f?.uploaderId || '',
+            uploaderName: f?.uploaderName || '',
+            uploaderColor: f?.uploaderColor || '',
+          })),
+          sessionDurationDays: Number(data.sessionDurationDays) || 1,
+          storageLimitGb: Number(data.storageLimitGb) || 5,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Server room fetch failed:', err);
+  }
+  return null;
+}
+
+/** * Get Room directly from Firestore or Express Server with resilient fallback */
 export async function getRoomFromFirestore(code: string): Promise<Room | null> {
   const cleanCode = code.trim().toUpperCase();
+
+  // Try server first for instant cross-environment sync
+  const serverRoom = await getRoomFromServer(cleanCode);
+  if (serverRoom) {
+    return serverRoom;
+  }
+
+  if (isFirestoreQuotaExhausted()) {
+    return null;
+  }
+
   const path = `rooms/${cleanCode}`;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
       if (roomSnap.exists()) {
@@ -303,18 +384,40 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, path);
     }
-    if (attempt < 2) {
-      await new Promise((r) => setTimeout(r, (attempt + 1) * 400));
+    if (attempt < 1) {
+      await new Promise((r) => setTimeout(r, 300));
     }
   }
   return null;
 }
 
 /**
- * Creates or updates a room in Firestore with strict undefined protection
+ * Creates or updates a room in Firestore and Express Server backend
  */
 export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
   const cleanCode = room.code.trim().toUpperCase();
+
+  // Always sync to Express server API for instant multi-client sync
+  try {
+    await fetch(`/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: cleanCode,
+        roomName: room.roomName,
+        isJoin: false,
+        allowMemberUploads: room.allowMemberUploads,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        members: room.members,
+        files: room.files,
+      }),
+    });
+  } catch (err) {
+    console.warn('Server room sync warning:', err);
+  }
+
+  if (isFirestoreQuotaExhausted()) return;
   try {
     const roomDocRef = doc(db, 'rooms', cleanCode);
 

@@ -2730,6 +2730,8 @@ export default function App() {
           folderName = parts[0];
         }
         displayName = relPath;
+      } else if (!isHostUser && currentMember?.name) {
+        folderName = currentMember.name;
       }
 
       optimisticFiles.push({
@@ -2853,6 +2855,7 @@ export default function App() {
                 name: uploaderName,
                 color: uploaderColor,
                 uploadedAt: optimisticFiles[i].uploadedAt,
+                folderName: optimisticFiles[i].folderName,
               }
             );
 
@@ -3180,7 +3183,7 @@ export default function App() {
             };
           });
         },
-        { id: uploaderId, name: uploaderName, color: uploaderColor }
+        { id: uploaderId, name: uploaderName, color: uploaderColor, folderName: userRole === 'receiver' ? currentMember.name : undefined }
       );
       
       activeUploadingFilesRef.current.delete(fileId);
