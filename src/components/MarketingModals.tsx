@@ -13,7 +13,6 @@ export const PricingModal: React.FC<
     onSelectPlan?: (tier: 'pro' | 'business') => void;
   }
 > = ({ isOpen, onClose, onUpgrade, onSelectPlan }) => {
-  const [currency, setCurrency] = useState<'INR' | 'USD'>('INR');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
 
   const handlePlanSelect = (tier: 'pro' | 'business') => {
@@ -24,20 +23,12 @@ export const PricingModal: React.FC<
     }
   };
 
-  // Dynamic pricing calculations
+  // International USD Pricing calculations
   const prices = {
-    INR: {
-      pro: billingCycle === 'monthly' ? '₹199' : '₹149',
-      proPeriod: billingCycle === 'monthly' ? '/month' : '/mo (₹1,788/yr)',
-      business: billingCycle === 'monthly' ? '₹349' : '₹279',
-      businessPeriod: billingCycle === 'monthly' ? '/month' : '/mo (₹3,348/yr)',
-    },
-    USD: {
-      pro: billingCycle === 'monthly' ? '$2.99' : '$2.29',
-      proPeriod: billingCycle === 'monthly' ? '/month' : '/mo ($27/yr)',
-      business: billingCycle === 'monthly' ? '$4.99' : '$3.99',
-      businessPeriod: billingCycle === 'monthly' ? '/month' : '/mo ($47/yr)',
-    },
+    pro: billingCycle === 'monthly' ? '$2.99' : '$2.29',
+    proPeriod: billingCycle === 'monthly' ? '/month' : '/mo ($27/yr)',
+    business: billingCycle === 'monthly' ? '$4.99' : '$3.99',
+    businessPeriod: billingCycle === 'monthly' ? '/month' : '/mo ($47/yr)',
   };
 
   return (
@@ -63,38 +54,22 @@ export const PricingModal: React.FC<
             {/* Header with Title & Controls */}
             <div className="pt-8 sm:pt-10 px-6 sm:px-12 text-center pb-6">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold uppercase tracking-wider mb-3 border border-sky-100">
-                <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-                Affordable & Sustainable Pricing
+                <Globe className="w-3.5 h-3.5 text-sky-500" />
+                Global International Pricing (USD $)
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
                 Simple plans that pay for themselves
               </h2>
               <p className="text-slate-500 mt-2 max-w-xl mx-auto text-sm sm:text-base">
-                Zero hidden fees. Designed with auto-cleanup and high-speed direct transfers so costs stay minimal and you get the best value.
+                International payment in US Dollars ($). High-speed direct transfers, zero hidden charges, and transparent cloud capacity.
               </p>
 
-              {/* Currency & Billing Toggle */}
+              {/* Currency Badge & Billing Toggle */}
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-                {/* Currency Switcher */}
-                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setCurrency('INR')}
-                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      currency === 'INR' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    🇮🇳 INR (₹)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrency('USD')}
-                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      currency === 'USD' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    🌎 USD ($)
-                  </button>
+                {/* Global Currency Pill */}
+                <div className="inline-flex items-center gap-1.5 bg-slate-100 px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">
+                  <span>🌎 Currency:</span>
+                  <span className="text-indigo-600 font-extrabold">USD ($)</span>
                 </div>
 
                 {/* Billing Cycle Switcher */}
@@ -135,7 +110,7 @@ export const PricingModal: React.FC<
                   </div>
                   <div className="mb-5 flex items-baseline gap-1">
                     <span className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-                      {currency === 'INR' ? '₹0' : '$0'}
+                      $0
                     </span>
                     <span className="text-slate-400 text-xs font-semibold">/ Free forever</span>
                   </div>
@@ -173,10 +148,10 @@ export const PricingModal: React.FC<
                   </div>
                   <div className="mb-5 flex items-baseline gap-1.5">
                     <span className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                      {prices[currency].pro}
+                      {prices.pro}
                     </span>
                     <span className="text-slate-400 text-xs font-medium">
-                      {prices[currency].proPeriod}
+                      {prices.proPeriod}
                     </span>
                   </div>
                   <button 
@@ -184,7 +159,7 @@ export const PricingModal: React.FC<
                     onClick={() => handlePlanSelect('pro')}
                     className="w-full py-3 px-4 rounded-xl font-bold text-xs text-slate-950 bg-gradient-to-r from-sky-400 to-cyan-300 hover:from-sky-300 hover:to-cyan-200 transition-all mb-6 shadow-md shadow-sky-950 cursor-pointer"
                   >
-                    Upgrade to Pro
+                    Upgrade to Pro ($)
                   </button>
                   <div className="space-y-3">
                     <Feature text="Unlimited concurrent active rooms" dark />
@@ -210,10 +185,10 @@ export const PricingModal: React.FC<
                   </div>
                   <div className="mb-5 flex items-baseline gap-1.5">
                     <span className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-                      {prices[currency].business}
+                      {prices.business}
                     </span>
                     <span className="text-slate-500 text-xs font-medium">
-                      {prices[currency].businessPeriod}
+                      {prices.businessPeriod}
                     </span>
                   </div>
                   <button 
@@ -221,7 +196,7 @@ export const PricingModal: React.FC<
                     onClick={() => handlePlanSelect('business')}
                     className="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-slate-900 hover:bg-slate-800 transition-colors mb-6 cursor-pointer shadow-xs"
                   >
-                    Get Business
+                    Get Business ($)
                   </button>
                   <div className="space-y-3">
                     <Feature text="Unlimited concurrent active rooms" />
