@@ -1670,10 +1670,10 @@ export async function deleteFileFromFirebaseRoom(code: string, fileId: string, s
     if (roomSnap.exists()) {
       const currentFiles = roomSnap.data().files || [];
       const updatedFiles = currentFiles.filter((f: any) => f.id !== fileId);
-      await updateDoc(roomDocRef, {
+      await setDoc(roomDocRef, {
         files: updatedFiles,
         updatedAt: Date.now(),
-      });
+      }, { merge: true });
     }
   } catch (error: any) {
     handleFirestoreError(error, OperationType.DELETE, `rooms/${cleanCode}`);
@@ -1705,10 +1705,10 @@ export async function deleteAllFilesFromFirebaseRoom(code: string, filesToDelete
       const idsToDelete = new Set(filesToDelete.map((f: any) => f.id));
       const currentFiles = roomSnap.data().files || [];
       const updatedFiles = idsToDelete.size > 0 ? currentFiles.filter((f: any) => !idsToDelete.has(f.id)) : [];
-      await updateDoc(roomDocRef, {
+      await setDoc(roomDocRef, {
         files: updatedFiles,
         updatedAt: Date.now(),
-      });
+      }, { merge: true });
     }
   } catch (error: any) {
     handleFirestoreError(error, OperationType.DELETE, `rooms/${cleanCode}`);
