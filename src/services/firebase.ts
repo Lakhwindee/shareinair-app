@@ -923,9 +923,9 @@ export async function uploadLargeFileInHttpChunks(
     HTTP_CHUNK_SIZE = 16 * 1024 * 1024;
     CONCURRENCY = 6;
   } else {
-    // Large files 500MB to 20GB+ (like 1.2 GB): 32MB chunks with 8 concurrent streams for max speed
+    // Large files 500MB to 20GB+ (like 1.2 GB): 32MB chunks with 6 concurrent streams (matching max browser HTTP/1.1 connection limit) for max speed without queue stalls
     HTTP_CHUNK_SIZE = 32 * 1024 * 1024;
-    CONCURRENCY = 8;
+    CONCURRENCY = 6;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
