@@ -249,68 +249,65 @@ export function subscribeToRoom(
   }
 }
 
-/**
- * Get Room directly from Firestore with network-resilient retry
- */
+/** * Get Room directly from Firestore with network-resilient multi-attempt retry */
 export async function getRoomFromFirestore(code: string): Promise<Room | null> {
   const cleanCode = code.trim().toUpperCase();
   const path = `rooms/${cleanCode}`;
-  try {
-    let roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
-    if (!roomSnap.exists()) {
-      // Retry once after 350ms to handle ephemeral network or write propagation delay
-      await new Promise((r) => setTimeout(r, 350));
-      roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
-      if (!roomSnap.exists()) {
-        return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
+      if (roomSnap.exists()) {
+        const data = roomSnap.data();
+        if (data && !data.isEnded) {
+          return {
+            code: data.code || cleanCode,
+            roomName: data.roomName || `Room #${cleanCode}`,
+            isPaused: Boolean(data.isPaused),
+            isEnded: Boolean(data.isEnded),
+            allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
+            hostId: data.hostId || '',
+            hostName: data.hostName || '',
+            members: Array.isArray(data.members) ? data.members.map((m: any) => ({
+              id: m?.id || 'host',
+              name: m?.name || 'Anonymous',
+              color: m?.color || 'blue',
+              isHost: Boolean(m?.isHost),
+              joinedAt: m?.joinedAt || Date.now(),
+              canUpload: m?.canUpload !== false,
+            })) : undefined,
+            createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
+            updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
+            files: (data.files || []).map((f: any) => ({
+              id: f?.id || '',
+              name: f?.name || 'File',
+              folderName: f?.folderName || undefined,
+              size: Number(f?.size) || 0,
+              type: f?.type || 'application/octet-stream',
+              category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
+              uploadedAt: f?.uploadedAt || Date.now(),
+              downloadUrl: f?.downloadUrl || f?.url || '',
+              storagePath: f?.storagePath || '',
+              dataUrl: f?.dataUrl || '',
+              thumbnailUrl: f?.thumbnailUrl || (f?.category === 'image' && f?.dataUrl ? f?.dataUrl : ''),
+              isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
+              chunkCount: Number(f?.chunkCount) || 0,
+              uploaderId: f?.uploaderId || '',
+              uploaderName: f?.uploaderName || '',
+              uploaderColor: f?.uploaderColor || '',
+            })),
+            sessionDurationDays: Number(data.sessionDurationDays) || 1,
+            storageLimitGb: Number(data.storageLimitGb) || 5,
+          };
+        }
       }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
     }
-    const data = roomSnap.data();
-    if (!data || data.isEnded) {
-      return null;
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, (attempt + 1) * 400));
     }
-
-    return {
-      code: data.code || cleanCode,
-      roomName: data.roomName || `Room #${cleanCode}`,
-      isPaused: Boolean(data.isPaused),
-      isEnded: Boolean(data.isEnded),
-      allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
-      hostId: data.hostId || '',
-      hostName: data.hostName || '',
-      members: Array.isArray(data.members) ? data.members.map((m: any) => ({
-        id: m?.id || 'host',
-        name: m?.name || 'Anonymous',
-        color: m?.color || 'blue',
-        isHost: Boolean(m?.isHost),
-        joinedAt: m?.joinedAt || Date.now(),
-        canUpload: m?.canUpload !== false,
-      })) : undefined,
-      createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
-      updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
-      files: (data.files || []).map((f: any) => ({
-        id: f?.id || '',
-        name: f?.name || 'File',
-        folderName: f?.folderName || undefined,
-        size: Number(f?.size) || 0,
-        type: f?.type || 'application/octet-stream',
-        category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
-        uploadedAt: f?.uploadedAt || Date.now(),
-        downloadUrl: f?.downloadUrl || f?.url || '',
-        storagePath: f?.storagePath || '',
-        dataUrl: f?.dataUrl || '',
-        thumbnailUrl: f?.thumbnailUrl || (f?.category === 'image' && f?.dataUrl ? f?.dataUrl : ''),
-        isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
-        chunkCount: Number(f?.chunkCount) || 0,
-        uploaderId: f?.uploaderId || '',
-        uploaderName: f?.uploaderName || '',
-        uploaderColor: f?.uploaderColor || '',
-      })),
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
-    return null;
   }
+  return null;
 }
 
 /**

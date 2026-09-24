@@ -1,0 +1,39 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "File sharing room",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "roomName": { "type": "string" },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "isPaused": { "type": "boolean" },
+        "isEnded": { "type": "boolean" },
+        "allowMemberUploads": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["code"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Active file sharing rooms"
+    },
+    "/rooms/{roomCode}/file_chunks/{chunkId}": {
+      "schema": {
+        "title": "Chunk",
+        "description": "File chunk",
+        "type": "object",
+        "properties": {
+          "chunkIndex": { "type": "number" },
+          "data": { "type": "string" }
+        }
+      },
+      "description": "File chunks for large file transfer"
+    }
+  }
+}

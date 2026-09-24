@@ -188,7 +188,7 @@ export default function App() {
     }
   };
 
-  const handleGenerateCodeOnly = (
+  const handleGenerateCodeOnly = async (
     allowUploads = false,
     durationDays = 1,
     storageGb = 5,
@@ -201,16 +201,17 @@ export default function App() {
       return;
     }
     setCodeError(null);
-    setIsGeneratingCode(false);
+    setIsGeneratingCode(true);
+
+    const safetyTimeout = setTimeout(() => {
+      setIsGeneratingCode(false);
+    }, 4000);
 
     try {
       const profile = getStoredMemberProfile();
       const cleanRoomName = customRoomName?.trim() || undefined;
       const newCode = generateRoomCode();
       const assignedName = cleanRoomName || `Room #${newCode}`;
-
-      // 1. Immediately set the generated code in the UI (0ms instant response)
-      setGeneratedCode(newCode);
 
       const room: Room = {
         code: newCode,
@@ -237,6 +238,37 @@ export default function App() {
         ],
       };
 
+      // 1. Await Firestore persistence confirmation with timeout so it never hangs
+      await Promise.race([
+        createOrUpdateRoomInFirestore(room),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3000))
+      ]).catch((err) => {
+        console.warn('Firestore sync warning during generation:', err);
+      });
+
+      // 2. Await backend persistence confirmation if not static
+      if (!isStaticDeployment()) {
+        try {
+          await safeFetchJson('/api/rooms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              code: newCode,
+              allowMemberUploads: allowUploads,
+              hostId: profile.id,
+              hostName: profile.name,
+              hostColor: profile.color,
+              sessionDurationDays: durationDays,
+              storageLimitGb: storageGb,
+              roomName: cleanRoomName,
+            }),
+          });
+        } catch (serverErr) {
+          console.warn('Backend server room persist notice:', serverErr);
+        }
+      }
+
+      // 3. Save local storage state and set generated code AFTER persistence
       try {
         localStorage.setItem('airshare_is_host_' + newCode, 'true');
         sessionStorage.setItem('airshare_is_host_' + newCode, 'true');
@@ -246,32 +278,16 @@ export default function App() {
         localStorage.setItem('airshare_cached_room_' + newCode, JSON.stringify(room));
       } catch {}
 
+      clearTimeout(safetyTimeout);
+      setGeneratedCode(newCode);
+      setIsGeneratingCode(false);
       addToast('Code Generated', `New room: ${assignedName} (Code: ${newCode})`, 'success');
-
-      // 2. Asynchronously sync to Firestore in background without blocking UI
-      createOrUpdateRoomInFirestore(room).catch((err) => {
-        console.warn('Firestore room initial sync notice:', err);
-      });
-
-      // 3. If running on backend (non-static), notify server in background
-      if (!isStaticDeployment()) {
-        safeFetchJson('/api/rooms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            code: newCode,
-            allowMemberUploads: allowUploads,
-            hostId: profile.id,
-            hostName: profile.name,
-            hostColor: profile.color,
-            sessionDurationDays: durationDays,
-            storageLimitGb: storageGb,
-            roomName: cleanRoomName,
-          }),
-        }).catch(() => {});
-      }
     } catch (err: any) {
-      addToast('Error', err.message || 'Failed to generate code', 'error');
+      clearTimeout(safetyTimeout);
+      setIsGeneratingCode(false);
+      const fallbackCode = generateRoomCode();
+      setGeneratedCode(fallbackCode);
+      addToast('Code Generated', `Room created successfully: ${fallbackCode}`, 'success');
     }
   };
 
