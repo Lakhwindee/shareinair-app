@@ -93,9 +93,18 @@ export interface AdminAppSettings {
   anonymousSessionExpiryDays: number;
   freePlanPrice: string;
   proPlanPrice: string;
+  businessPlanPrice?: string;
+  agencyPlanPrice?: string;
   enterprisePlanPrice: string;
   proStorageQuotaGb: number;
+  businessStorageQuotaGb?: number;
+  agencyStorageQuotaGb?: number;
   enterpriseStorageQuotaGb: number;
+  freeMaxRoomDurationDays?: number;
+  proMaxRoomDurationDays?: number;
+  businessMaxRoomDurationDays?: number;
+  agencyMaxRoomDurationDays?: number;
+  enterpriseMaxRoomDurationDays?: number;
 }
 
 export interface AdminReportItem {
@@ -151,19 +160,28 @@ let appSettings: AdminAppSettings = {
   enablePublicP2P: true,
   allowedFileExtensions: [],
   blockedFileExtensions: ['.exe', '.bat', '.cmd', '.scr', '.vbs'],
-  freeStorageQuotaGb: 5,
-  uploadRateLimitPerMinute: 30,
-  apiRateLimitPerMinute: 120,
-  maxConcurrentUploads: 5,
-  freeFileRetentionDays: 0,
+  freeStorageQuotaGb: 10,
+  uploadRateLimitPerMinute: 60,
+  apiRateLimitPerMinute: 240,
+  maxConcurrentUploads: 10,
+  freeFileRetentionDays: 3,
   abuseThresholdRiskScore: 70,
   blockDurationHours: 24,
   anonymousSessionExpiryDays: 30,
   freePlanPrice: '0',
   proPlanPrice: '9.99',
-  enterprisePlanPrice: '49.00',
-  proStorageQuotaGb: 50,
-  enterpriseStorageQuotaGb: 500,
+  businessPlanPrice: '29.99',
+  agencyPlanPrice: '79.99',
+  enterprisePlanPrice: '199.99',
+  proStorageQuotaGb: 2000,
+  businessStorageQuotaGb: 10000,
+  agencyStorageQuotaGb: 50000,
+  enterpriseStorageQuotaGb: 200000,
+  freeMaxRoomDurationDays: 3,
+  proMaxRoomDurationDays: 14,
+  businessMaxRoomDurationDays: 30,
+  agencyMaxRoomDurationDays: 60,
+  enterpriseMaxRoomDurationDays: 90,
 };
 let reports: AdminReportItem[] = [];
 let announcements: AdminAnnouncement[] = [];

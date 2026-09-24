@@ -92,7 +92,7 @@ const stepTransitionVariants: Variants = {
 export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [pendingPlan, setPendingPlan] = useState<'pro' | 'business' | null>(null);
+  const [pendingPlan, setPendingPlan] = useState<'pro' | 'business' | 'agency' | 'enterprise' | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -4145,11 +4145,12 @@ export default function App() {
           onSelectPlan={(tier) => {
             setShowPricingModal(false);
             if (!isAuthenticated) {
+              const planName = tier === 'enterprise' ? 'Enterprise Ultra (200TB)' : tier === 'agency' ? 'Agency (50TB)' : tier === 'business' ? 'Studio / Business (10TB)' : 'Pro Creator (2TB)';
               setPendingPlan(tier);
               setShowAuthModal(true);
               addToast(
                 'Sign In Required',
-                `Please sign in or create an account to complete your ${tier === 'business' ? 'Business' : 'Pro'} upgrade.`,
+                `Please sign in or create an account to complete your ${planName} upgrade.`,
                 'info'
               );
             } else {
@@ -4158,9 +4159,10 @@ export default function App() {
                 localStorage.setItem('airshare_is_pro', 'true');
                 localStorage.setItem('airshare_plan', tier);
               } catch {}
+              const planName = tier === 'enterprise' ? 'Enterprise Ultra (200TB)' : tier === 'agency' ? 'Agency (50TB)' : tier === 'business' ? 'Studio / Business (10TB)' : 'Pro Creator (2TB)';
               addToast(
                 'Plan Activated!',
-                `Welcome to ${tier === 'business' ? 'Studio / Business' : 'Pro'}! Your plan is now active.`,
+                `Welcome to ${planName}! Your storage tier is now active.`,
                 'success'
               );
             }

@@ -7,7 +7,7 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
-  pendingPlan?: 'pro' | 'business' | null;
+  pendingPlan?: 'pro' | 'business' | 'agency' | 'enterprise' | null;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess, pendingPlan }) => {
@@ -54,7 +54,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
               </h2>
               {pendingPlan && (
                 <div className="mb-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold">
-                  <span>Sign in to activate {pendingPlan === 'business' ? 'Studio / Business' : 'Pro'} Plan</span>
+                  <span>
+                    Sign in to activate {pendingPlan === 'enterprise' ? 'Enterprise Ultra (200TB)' : pendingPlan === 'agency' ? 'Agency (50TB)' : pendingPlan === 'business' ? 'Studio / Business (10TB)' : 'Pro Creator (2TB)'} Plan
+                  </span>
                 </div>
               )}
               <p className="text-slate-500 text-sm mb-6">

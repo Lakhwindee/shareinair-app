@@ -238,24 +238,36 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
         </div>
 
         <div className="mt-4 pt-3.5 border-t border-white/15 w-full flex flex-col gap-2.5">
-          <div className="w-full flex flex-col items-start gap-1">
-            <span className="text-xs font-bold text-white flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-              Room Duration / Expiry
-            </span>
-            <div className="grid grid-cols-4 gap-1.5 w-full">
+          <div className="w-full flex flex-col items-start gap-1.5">
+            <div className="flex items-center justify-between w-full">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                Room Duration / Expiry
+              </span>
+              <span className="text-[10px] font-extrabold text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                Up to 90 Days (3 Months)
+              </span>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 w-full">
               {[
                 { days: 1, label: '1 Day' },
                 { days: 3, label: '3 Days' },
                 { days: 7, label: '7 Days' },
-                { days: 30, label: '30 Days' },
+                { days: 14, label: '14 Days' },
+                { days: 30, label: '30 Days (1 Mo)' },
+                { days: 60, label: '60 Days (2 Mos)' },
+                { days: 90, label: '90 Days (3 Mos / 200TB)', highlight: true },
               ].map((opt) => (
                 <button
                   key={opt.days}
                   type="button"
                   onClick={() => setSelectedDuration(opt.days)}
-                  className={`py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer backdrop-blur-md ${
+                  className={`py-1.5 px-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer backdrop-blur-md ${
                     selectedDuration === opt.days
-                      ? 'bg-sky-500 text-white shadow-md border border-sky-300 shadow-sky-500/30'
+                      ? opt.highlight
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md border border-amber-300 shadow-amber-500/30'
+                        : 'bg-sky-500 text-white shadow-md border border-sky-300 shadow-sky-500/30'
+                      : opt.highlight
+                      ? 'bg-amber-950/40 hover:bg-amber-900/60 text-amber-300 border border-amber-500/30 col-span-3 sm:col-span-2'
                       : 'bg-black/25 hover:bg-black/45 text-white/80 border border-white/15'
                   }`}
                 >

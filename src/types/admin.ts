@@ -151,7 +151,6 @@ export interface AdminAppSettings {
   enablePublicP2P: boolean;
   allowedFileExtensions?: string[];
   blockedFileExtensions?: string[];
-  freeStorageQuotaGb: number;
   uploadRateLimitPerMinute: number;
   apiRateLimitPerMinute: number;
   maxConcurrentUploads: number;
@@ -161,7 +160,17 @@ export interface AdminAppSettings {
   anonymousSessionExpiryDays: number;
   freePlanPrice: string;
   proPlanPrice: string;
+  businessPlanPrice?: string;
+  agencyPlanPrice?: string;
   enterprisePlanPrice: string;
+  freeStorageQuotaGb: number;
   proStorageQuotaGb: number;
+  businessStorageQuotaGb?: number;
+  agencyStorageQuotaGb?: number;
   enterpriseStorageQuotaGb: number;
+  freeMaxRoomDurationDays?: number;
+  proMaxRoomDurationDays?: number;
+  businessMaxRoomDurationDays?: number;
+  agencyMaxRoomDurationDays?: number;
+  enterpriseMaxRoomDurationDays?: number;
 }

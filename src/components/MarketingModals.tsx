@@ -10,12 +10,12 @@ interface ModalProps {
 export const PricingModal: React.FC<
   ModalProps & {
     onUpgrade?: () => void;
-    onSelectPlan?: (tier: 'pro' | 'business') => void;
+    onSelectPlan?: (tier: 'pro' | 'business' | 'agency' | 'enterprise') => void;
   }
 > = ({ isOpen, onClose, onUpgrade, onSelectPlan }) => {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
 
-  const handlePlanSelect = (tier: 'pro' | 'business') => {
+  const handlePlanSelect = (tier: 'pro' | 'business' | 'agency' | 'enterprise') => {
     if (onSelectPlan) {
       onSelectPlan(tier);
     } else if (onUpgrade) {
@@ -23,25 +23,126 @@ export const PricingModal: React.FC<
     }
   };
 
-  // International USD Pricing calculations
-  const prices = {
-    pro: billingCycle === 'monthly' ? '$2.99' : '$2.29',
-    proPeriod: billingCycle === 'monthly' ? '/month' : '/mo ($27/yr)',
-    business: billingCycle === 'monthly' ? '$4.99' : '$3.99',
-    businessPeriod: billingCycle === 'monthly' ? '/month' : '/mo ($47/yr)',
-  };
+  // International USD Pricing & Capacity configurations
+  const plans = [
+    {
+      id: 'free',
+      name: 'Free Starter',
+      badge: 'STARTER',
+      badgeColor: 'bg-slate-100 text-slate-700',
+      price: '$0',
+      period: '/ Free forever',
+      storage: '10 GB Cloud Vault',
+      duration: '1 – 3 Days Room Expiry',
+      features: [
+        '10 GB storage per room session',
+        '1 to 3-Day active room retention',
+        'Direct WebRTC P2P mesh transfer',
+        'Zero sign-up / Instant 6-digit drop',
+        'Up to 10 connected members per room',
+      ],
+      cta: 'Current Plan',
+      isCurrent: true,
+      highlight: false,
+    },
+    {
+      id: 'pro',
+      name: 'Pro Creator',
+      badge: 'POPULAR',
+      badgeColor: 'bg-sky-500/20 text-sky-400 border border-sky-400/30',
+      price: billingCycle === 'monthly' ? '$9.99' : '$7.99',
+      period: billingCycle === 'monthly' ? '/month' : '/mo ($95/yr)',
+      storage: '2 TB (2,000 GB) Vault',
+      duration: '14 Days (2 Weeks) Expiry',
+      features: [
+        '2 TB total persistent cloud storage',
+        '14-Day room retention period',
+        '50 GB uncapped single file streams',
+        'Password-protected custom rooms',
+        'Up to 50 active room collaborators',
+        'Global CDN direct edge download',
+      ],
+      cta: 'Upgrade to Pro ($)',
+      isCurrent: false,
+      highlight: true,
+    },
+    {
+      id: 'business',
+      name: 'Studio / Business',
+      badge: 'HIGH CAPACITY',
+      badgeColor: 'bg-indigo-100 text-indigo-700',
+      price: billingCycle === 'monthly' ? '$29.99' : '$24.99',
+      period: billingCycle === 'monthly' ? '/month' : '/mo ($299/yr)',
+      storage: '10 TB (10,000 GB) Vault',
+      duration: '30 Days (1 Month) Expiry',
+      features: [
+        '10 TB massive cloud workspace',
+        '30-Day (1 Month) room lifespan',
+        '100 GB+ single file transfer limit',
+        'Team folder management & branding',
+        'Up to 250 connected members per room',
+        'Priority high-speed multi-lane CDN',
+      ],
+      cta: 'Get Business ($)',
+      isCurrent: false,
+      highlight: false,
+    },
+    {
+      id: 'agency',
+      name: 'Agency Mega',
+      badge: 'PRODUCTION READY',
+      badgeColor: 'bg-purple-100 text-purple-700',
+      price: billingCycle === 'monthly' ? '$79.99' : '$69.99',
+      period: billingCycle === 'monthly' ? '/month' : '/mo ($839/yr)',
+      storage: '50 TB (50,000 GB) Vault',
+      duration: '60 Days (2 Months) Expiry',
+      features: [
+        '50 TB high-volume enterprise archive',
+        '60-Day (2 Months) long-term room retention',
+        '250 GB+ uncompressed master uploads',
+        'Custom subdomains & white-label links',
+        'Unlimited concurrent active rooms',
+        'Dedicated 10 Gbps network bandwidth',
+      ],
+      cta: 'Get Agency 50TB ($)',
+      isCurrent: false,
+      highlight: false,
+    },
+    {
+      id: 'enterprise',
+      name: 'Enterprise Ultra',
+      badge: '🏆 200 TB HIGHEST TIER',
+      badgeColor: 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black',
+      price: billingCycle === 'monthly' ? '$199.99' : '$169.99',
+      period: billingCycle === 'monthly' ? '/month' : '/mo ($2,039/yr)',
+      storage: '200 TB (200,000 GB) Vault',
+      duration: '90 Days (3 Months / Quarter) Expiry',
+      features: [
+        '200 TB mega cloud cluster capacity',
+        '90-Day (3 Full Months) Room Duration',
+        'Unlimited raw file size direct stream',
+        'Quarterly project client rooms & archives',
+        'Enterprise SLA & 24/7 dedicated support',
+        'Custom encryption keys & audit trail',
+      ],
+      cta: 'Get Enterprise 200TB ($)',
+      isCurrent: false,
+      highlight: false,
+      ultra: true,
+    },
+  ];
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto bg-black/75 backdrop-blur-md" onClick={onClose}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto bg-black/80 backdrop-blur-md" onClick={onClose}>
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 12 }}
             transition={{ duration: 0.22 }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl overflow-hidden text-slate-900 border border-slate-100 flex flex-col relative my-auto max-h-[92vh] overflow-y-auto"
+            className="bg-white rounded-3xl w-full max-w-6xl shadow-2xl overflow-hidden text-slate-900 border border-slate-100 flex flex-col relative my-auto max-h-[94vh] overflow-y-auto"
           >
             <button
               id="btn-close-pricing-modal"
@@ -55,13 +156,13 @@ export const PricingModal: React.FC<
             <div className="pt-8 sm:pt-10 px-6 sm:px-12 text-center pb-6">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold uppercase tracking-wider mb-3 border border-sky-100">
                 <Globe className="w-3.5 h-3.5 text-sky-500" />
-                Global International Pricing (USD $)
+                Global International Storage Plans ($ USD)
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                Simple plans that pay for themselves
+                High-Volume Storage & Extended Room Durations
               </h2>
-              <p className="text-slate-500 mt-2 max-w-xl mx-auto text-sm sm:text-base">
-                International payment in US Dollars ($). High-speed direct transfers, zero hidden charges, and transparent cloud capacity.
+              <p className="text-slate-500 mt-2 max-w-2xl mx-auto text-sm sm:text-base">
+                From fast 10 GB daily sharing to massive 200 TB enterprise clusters with up to 3 Months (90 Days) room retention.
               </p>
 
               {/* Currency Badge & Billing Toggle */}
@@ -81,7 +182,7 @@ export const PricingModal: React.FC<
                       billingCycle === 'monthly' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
-                    Monthly
+                    Monthly Billing
                   </button>
                   <button
                     type="button"
@@ -90,7 +191,7 @@ export const PricingModal: React.FC<
                       billingCycle === 'yearly' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
-                    <span>Annual</span>
+                    <span>Annual Billing</span>
                     <span className="bg-emerald-100 text-emerald-700 text-[10px] px-1.5 py-0.5 rounded font-extrabold uppercase">
                       Save 20%
                     </span>
@@ -99,122 +200,101 @@ export const PricingModal: React.FC<
               </div>
             </div>
 
-            {/* Pricing Cards */}
-            <div className="px-5 sm:px-10 pb-8 grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6 items-stretch">
-              {/* Free Plan */}
-              <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between hover:border-slate-300 transition-colors">
-                <div>
-                  <div className="mb-3">
-                    <h3 className="text-lg font-bold text-slate-900">Basic Free</h3>
-                    <p className="text-slate-500 text-xs mt-0.5">For quick everyday file sharing</p>
-                  </div>
-                  <div className="mb-5 flex items-baseline gap-1">
-                    <span className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-                      $0
-                    </span>
-                    <span className="text-slate-400 text-xs font-semibold">/ Free forever</span>
-                  </div>
-                  <button 
-                    disabled 
-                    className="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-slate-600 bg-white border border-slate-200 cursor-default mb-6"
-                  >
-                    Current Plan
-                  </button>
-                  <div className="space-y-3">
-                    <Feature text="1 Active Room at a time" />
-                    <Feature text="Transfer up to 10 GB Free per room" />
-                    <Feature text="1, 4, 5, or 7-Day Free room expiry" />
-                    <Feature text="Up to 10 connected members per room" />
-                    <Feature text="Zero login / 6-digit room code" />
-                    <Feature text="WebRTC P2P direct acceleration" />
-                  </div>
-                </div>
-                <p className="mt-6 text-[11px] text-slate-400 text-center font-medium">
-                  Ideal for casual file sharing & quick transfers
-                </p>
-              </div>
+            {/* Pricing Cards Grid */}
+            <div className="px-5 sm:px-8 pb-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5 items-stretch">
+              {plans.map((plan) => (
+                <div
+                  key={plan.id}
+                  className={`rounded-2xl p-5 flex flex-col justify-between transition-all relative ${
+                    plan.ultra
+                      ? 'bg-slate-900 text-white border-2 border-amber-400 shadow-xl'
+                      : plan.highlight
+                      ? 'bg-slate-950 text-white border-2 border-sky-400 shadow-xl transform md:-translate-y-1'
+                      : 'bg-slate-50 border border-slate-200 text-slate-900 hover:border-slate-300'
+                  }`}
+                >
+                  {plan.badge && (
+                    <div className="mb-2">
+                      <span className={`inline-block text-[10px] font-extrabold tracking-wider px-2.5 py-0.5 rounded-full ${plan.badgeColor}`}>
+                        {plan.badge}
+                      </span>
+                    </div>
+                  )}
 
-              {/* Pro Plan (High Profit & Most Affordable) */}
-              <div className="bg-slate-950 rounded-2xl p-6 border-2 border-sky-400 flex flex-col justify-between relative shadow-xl transform md:-translate-y-2 text-white">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 px-3.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wider uppercase shadow-md">
-                  Most Popular & Best Value
-                </div>
-                <div>
-                  <div className="mb-3">
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      Pro Creator <Sparkles className="w-4 h-4 text-sky-400" />
-                    </h3>
-                    <p className="text-slate-400 text-xs mt-0.5">Freelancers, creators & heavy sharers</p>
-                  </div>
-                  <div className="mb-5 flex items-baseline gap-1.5">
-                    <span className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                      {prices.pro}
-                    </span>
-                    <span className="text-slate-400 text-xs font-medium">
-                      {prices.proPeriod}
-                    </span>
-                  </div>
-                  <button 
-                    id="btn-select-pro-plan"
-                    onClick={() => handlePlanSelect('pro')}
-                    className="w-full py-3 px-4 rounded-xl font-bold text-xs text-slate-950 bg-gradient-to-r from-sky-400 to-cyan-300 hover:from-sky-300 hover:to-cyan-200 transition-all mb-6 shadow-md shadow-sky-950 cursor-pointer"
-                  >
-                    Upgrade to Pro ($)
-                  </button>
-                  <div className="space-y-3">
-                    <Feature text="Unlimited concurrent active rooms" dark />
-                    <Feature text="Transfer up to 50 GB per room" dark />
-                    <Feature text="15-Day room session retention" dark />
-                    <Feature text="Up to 50 connected members per room" dark />
-                    <Feature text="Password-protected rooms & transfers" dark />
-                    <Feature text="Direct High-Speed Edge CDN download" dark />
-                  </div>
-                </div>
-                <div className="mt-6 pt-4 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Cancel anytime</span>
-                  <span className="text-sky-400 font-semibold">Instant activation</span>
-                </div>
-              </div>
+                  <div>
+                    <div className="mb-3">
+                      <h3 className={`text-base font-extrabold flex items-center gap-1.5 ${plan.highlight ? 'text-white' : plan.ultra ? 'text-amber-300' : 'text-slate-900'}`}>
+                        {plan.name}
+                        {plan.highlight && <Sparkles className="w-3.5 h-3.5 text-sky-400" />}
+                      </h3>
+                      <div className="mt-1 flex flex-col gap-0.5">
+                        <span className={`text-xs font-bold ${plan.highlight || plan.ultra ? 'text-sky-300' : 'text-indigo-600'}`}>
+                          {plan.storage}
+                        </span>
+                        <span className={`text-[11px] font-semibold ${plan.highlight || plan.ultra ? 'text-emerald-400' : 'text-emerald-600'}`}>
+                          ⏳ {plan.duration}
+                        </span>
+                      </div>
+                    </div>
 
-              {/* Business Plan (Teams & Studios) */}
-              <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between hover:border-slate-300 transition-colors">
-                <div>
-                  <div className="mb-3">
-                    <h3 className="text-lg font-bold text-slate-900">Studio / Business</h3>
-                    <p className="text-slate-500 text-xs mt-0.5">Production houses & teams</p>
+                    <div className="mb-4 flex items-baseline gap-1">
+                      <span className={`text-2xl sm:text-3xl font-black tracking-tight ${plan.highlight || plan.ultra ? 'text-white' : 'text-slate-900'}`}>
+                        {plan.price}
+                      </span>
+                      <span className={`text-[11px] font-medium ${plan.highlight || plan.ultra ? 'text-slate-400' : 'text-slate-500'}`}>
+                        {plan.period}
+                      </span>
+                    </div>
+
+                    {plan.isCurrent ? (
+                      <button
+                        disabled
+                        className="w-full py-2 px-3 rounded-xl font-bold text-xs text-slate-600 bg-white border border-slate-200 cursor-default mb-4"
+                      >
+                        {plan.cta}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handlePlanSelect(plan.id as any)}
+                        className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs transition-all mb-4 cursor-pointer shadow-xs ${
+                          plan.ultra
+                            ? 'bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 shadow-amber-900/30'
+                            : plan.highlight
+                            ? 'bg-gradient-to-r from-sky-400 to-cyan-300 hover:from-sky-300 hover:to-cyan-200 text-slate-950 shadow-sky-950/40'
+                            : 'bg-slate-900 hover:bg-slate-800 text-white'
+                        }`}
+                      >
+                        {plan.cta}
+                      </button>
+                    )}
+
+                    <div className="space-y-2 text-xs">
+                      {plan.features.map((feat, idx) => (
+                        <div key={idx} className="flex items-start gap-2">
+                          <Check className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${plan.ultra ? 'text-amber-400' : plan.highlight ? 'text-sky-400' : 'text-emerald-600'}`} />
+                          <span className={`text-[11px] leading-snug ${plan.highlight || plan.ultra ? 'text-slate-300' : 'text-slate-600'}`}>
+                            {feat}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="mb-5 flex items-baseline gap-1.5">
-                    <span className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-                      {prices.business}
-                    </span>
-                    <span className="text-slate-500 text-xs font-medium">
-                      {prices.businessPeriod}
-                    </span>
-                  </div>
-                  <button 
-                    id="btn-select-business-plan"
-                    onClick={() => handlePlanSelect('business')}
-                    className="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-slate-900 hover:bg-slate-800 transition-colors mb-6 cursor-pointer shadow-xs"
-                  >
-                    Get Business ($)
-                  </button>
-                  <div className="space-y-3">
-                    <Feature text="Unlimited concurrent active rooms" />
-                    <Feature text="Transfer up to 250 GB per room" />
-                    <Feature text="30-Day room session retention (Max)" />
-                    <Feature text="Up to 250 connected members per room" />
-                    <Feature text="Custom branding & team folders" />
-                    <Feature text="Priority ultra high-speed CDN streaming" />
-                  </div>
+
+                  <p className={`mt-4 pt-3 border-t text-[10px] text-center font-medium ${
+                    plan.ultra 
+                      ? 'border-slate-800 text-amber-200/70' 
+                      : plan.highlight 
+                      ? 'border-slate-800 text-slate-400' 
+                      : 'border-slate-200 text-slate-400'
+                  }`}>
+                    {plan.ultra ? '3 Months quarterly retention' : 'Instant activation & auto-sync'}
+                  </p>
                 </div>
-                <p className="mt-6 text-[11px] text-slate-400 text-center font-medium">
-                  Maximum capacity & team collaboration
-                </p>
-              </div>
+              ))}
             </div>
 
             {/* Customer Trust & Security Guarantee */}
-            <div className="px-5 sm:px-10 pb-8">
+            <div className="px-5 sm:px-8 pb-8">
               <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-wrap items-center justify-around gap-3 text-xs text-slate-600 font-medium">
                 <div className="flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-emerald-600" />
@@ -222,11 +302,11 @@ export const PricingModal: React.FC<
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Zap className="w-4 h-4 text-amber-500" />
-                  <span>Instant High-Speed Delivery</span>
+                  <span>Multi-Gigabit CDN & Direct P2P Acceleration</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-sky-600" />
-                  <span>Cancel or switch plans anytime</span>
+                  <span>Cancel, renew, or switch tiers anytime</span>
                 </div>
               </div>
             </div>
