@@ -910,20 +910,22 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // High-performance tuned chunking: 2-3 parallel streams prevent TCP congestion collapse and maximize ISP upload speed
-  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
-  let CONCURRENCY = 2;
-  if (file.size <= 8 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 2 * 1024 * 1024;
-    CONCURRENCY = 2;
-  } else if (file.size <= 150 * 1024 * 1024) {
-    // 8MB - 150MB: 4MB chunks with 2 concurrent streams - optimal throughput without socket contention
+  // High-performance tuned chunking: aggressive parallel streams & larger chunks to maximize bandwidth and saturate upload pipe
+  let HTTP_CHUNK_SIZE = 16 * 1024 * 1024;
+  let CONCURRENCY = 4;
+  if (file.size <= 10 * 1024 * 1024) {
     HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
-    CONCURRENCY = 2;
-  } else {
-    // Large files 150MB+: 8MB chunks with 3 concurrent streams
-    HTTP_CHUNK_SIZE = 8 * 1024 * 1024;
     CONCURRENCY = 3;
+  } else if (file.size <= 100 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 8 * 1024 * 1024;
+    CONCURRENCY = 4;
+  } else if (file.size <= 500 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 16 * 1024 * 1024;
+    CONCURRENCY = 6;
+  } else {
+    // Large files 500MB to 20GB+ (like 1.2 GB): 32MB chunks with 8 concurrent streams for max speed
+    HTTP_CHUNK_SIZE = 32 * 1024 * 1024;
+    CONCURRENCY = 8;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
@@ -1211,9 +1213,9 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // 2. Decide storage strategy based on size (WeTransfer-grade continuous single-stream upload for files up to 200MB, chunked stream for massive 200MB - 2GB+ files)
+  // 2. Decide storage strategy based on size (WeTransfer-grade continuous single-stream upload for files up to 3GB)
   const isStatic = isStaticDeployment();
-  const DIRECT_UPLOAD_LIMIT = 200 * 1024 * 1024; // 200MB threshold: gives max ISP line throughput (10-15s for 64MB+)
+  const DIRECT_UPLOAD_LIMIT = 3 * 1024 * 1024 * 1024; // 3GB threshold for direct continuous line-speed upload
 
   if (!isStatic && file.size <= DIRECT_UPLOAD_LIMIT) {
     try {
