@@ -13,6 +13,9 @@ import {
   RefreshCw,
   Sparkles,
   Zap,
+  BarChart3,
+  Database,
+  PieChart,
 } from 'lucide-react';
 import { AdminDashboardStats } from '../../../types/admin';
 
@@ -20,7 +23,7 @@ interface DashboardTabProps {
   stats: AdminDashboardStats | null;
   isLoading: boolean;
   onRefresh: () => void;
-  onNavigateTab: (tab: string) => void;
+  onNavigateTab: (tab: string, filter?: string) => void;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -30,11 +33,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onNavigateTab,
 }) => {
   const formatBytes = (bytes: number): string => {
-    if (!bytes || bytes <= 0) return '0 B';
+    if (!bytes || bytes <= 0) return '0.00 MB';
     const k = 1024;
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
+  const toGB = (bytes: number): string => {
+    if (!bytes || bytes <= 0) return '0.00 GB';
+    return (bytes / (1024 * 1024 * 1024)).toFixed(3) + ' GB';
   };
 
   const formatUptime = (seconds: number): string => {
@@ -50,8 +58,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     return (
       <div className="flex items-center justify-center h-64">
         <div className="flex flex-col items-center gap-3 text-slate-400">
-          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-          <span className="text-sm">Loading real-time AirShare telemetry...</span>
+          <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+          <span className="text-sm font-medium text-slate-500">Loading real-time AirShare telemetry...</span>
         </div>
       </div>
     );
@@ -72,108 +80,152 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const sh = stats?.systemHealth;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Top Banner with Real-time Status */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-5 bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950/40 border border-slate-800 rounded-2xl">
-        <div className="space-y-1">
+    <div className="space-y-6 animate-in fade-in duration-200">
+      {/* 1. TOP BANNER: VIBRANT COLORFUL GRADIENT HERO */}
+      <div className="flex flex-wrap items-center justify-between gap-4 p-6 bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white rounded-3xl shadow-lg shadow-indigo-200/50 border border-indigo-500/30 relative overflow-hidden">
+        {/* Soft background light */}
+        <div className="absolute -top-12 -right-12 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+        <div className="absolute -bottom-12 -left-12 w-64 h-64 rounded-full bg-cyan-400/20 blur-2xl pointer-events-none" />
+
+        <div className="space-y-1.5 relative z-10">
           <div className="flex items-center gap-2">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
+            <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse shadow-sm" />
+            <span className="text-xs font-bold text-cyan-200 uppercase tracking-wider">
               Live Real-Time Cluster
             </span>
-            <span className="text-xs text-slate-500">•</span>
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-white/50">•</span>
+            <span className="text-xs text-white/90 font-mono">
               Uptime: {sh ? formatUptime(sh.uptimeSeconds) : 'Active'}
             </span>
           </div>
-          <h2 className="text-lg font-bold text-white tracking-tight">
-            AirShare System & Node Overview
-          </h2>
-          <p className="text-xs text-slate-400">
-            Real telemetry directly from in-memory engine, disk storage, and client event streams.
+          <h1 className="text-xl md:text-2xl font-black text-white tracking-tight">
+            AirShare System & Cluster Overview
+          </h1>
+          <p className="text-xs md:text-sm text-indigo-100/90">
+            Real-time telemetry directly from in-memory engine, disk storage, and active room pipelines.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 relative z-10">
           <button
             type="button"
             onClick={onRefresh}
             disabled={isLoading}
-            className="px-3.5 py-2 text-xs font-medium text-slate-300 bg-slate-800/80 hover:bg-slate-800 border border-slate-700/60 rounded-xl transition-all flex items-center gap-2 shadow-sm"
+            className="px-4 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition-all flex items-center gap-2 shadow-xs active:scale-95"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-indigo-400' : ''}`} />
-            Refresh Metrics
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-indigo-600' : 'text-slate-600'}`} />
+            <span>Refresh</span>
           </button>
           <button
             type="button"
-            onClick={() => onNavigateTab('rooms')}
-            className="px-3.5 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl transition-all shadow-md shadow-indigo-900/30 flex items-center gap-1.5"
+            onClick={() => onNavigateTab('statistics')}
+            className="px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-fuchsia-500 to-pink-500 hover:from-fuchsia-600 hover:to-pink-600 rounded-xl transition-all shadow-md shadow-fuchsia-900/20 flex items-center gap-1.5 active:scale-95"
           >
-            <Zap className="w-3.5 h-3.5" />
-            Manage Active Rooms
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>View Storage Statistics</span>
           </button>
         </div>
       </div>
 
-      {/* KPI Cards Grid */}
+      {/* 2. SPECIAL STORAGE CALLOUT CARD: KITNI GB BHARI HAI SAB USERS KA DATA MILAKR */}
+      <div 
+        onClick={() => onNavigateTab('statistics')}
+        className="p-6 bg-gradient-to-br from-indigo-50/90 via-white to-purple-50/60 border-2 border-indigo-200/80 hover:border-indigo-400 rounded-3xl shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col md:flex-row md:items-center justify-between gap-6"
+      >
+        <div className="flex items-center gap-4">
+          <div className="p-4 bg-gradient-to-tr from-indigo-600 to-violet-600 text-white rounded-2xl shadow-md shadow-indigo-200 group-hover:scale-105 transition-transform shrink-0">
+            <Database className="w-7 h-7" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider bg-indigo-100/80 px-2.5 py-0.5 rounded-full">
+                Combined Storage Load
+              </span>
+              <span className="text-xs text-slate-500">All Rooms & Users Mixed</span>
+            </div>
+            <h3 className="text-2xl md:text-3xl font-black text-slate-900 mt-1 tracking-tight">
+              {toGB(ov.totalStorageBytes)} <span className="text-sm font-semibold text-slate-500">({formatBytes(ov.totalStorageBytes)})</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Click to view complete breakdown by categories, heaviest rooms, and user contributions.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="text-right hidden sm:block">
+            <p className="text-xs font-bold text-slate-700">{ov.totalFiles} Total Files</p>
+            <p className="text-[11px] text-slate-500">Across {ov.activeRooms} Active Rooms</p>
+          </div>
+          <button
+            type="button"
+            className="px-4 py-2 bg-indigo-600 group-hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+          >
+            <span>Open GB Statistics</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* 3. FOUR KPI CARDS (CLEAN WHITE CARDS WITH VIBRANT COLOR ACCENTS) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Active Rooms */}
         <div 
           onClick={() => onNavigateTab('rooms')}
-          className="p-5 bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-slate-700/80 rounded-2xl transition-all cursor-pointer group"
+          className="p-5 bg-white hover:bg-slate-50/60 border border-slate-200/80 hover:border-indigo-200 rounded-2xl transition-all cursor-pointer group shadow-xs hover:shadow-md"
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Active Rooms</span>
-            <div className="p-2 bg-indigo-500/10 text-indigo-400 rounded-xl border border-indigo-500/20 group-hover:bg-indigo-500/20 transition-colors">
+            <span className="text-xs font-bold text-slate-500">Active Rooms</span>
+            <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl group-hover:scale-110 transition-transform">
               <Layers className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-white tracking-tight">{ov.activeRooms}</span>
+            <span className="text-2xl font-black text-slate-900 tracking-tight">{ov.activeRooms}</span>
             <span className="text-xs text-slate-500">/ {ov.totalRooms} total</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1">
-            <span className="text-indigo-400 font-semibold">{ov.endedRooms}</span> expired or closed
+          <div className="mt-2 text-[11px] text-slate-500 flex items-center gap-1">
+            <span className="text-indigo-600 font-bold">{ov.endedRooms}</span> closed or expired
           </div>
         </div>
 
         {/* Total Files Stored */}
         <div 
           onClick={() => onNavigateTab('files')}
-          className="p-5 bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-slate-700/80 rounded-2xl transition-all cursor-pointer group"
+          className="p-5 bg-white hover:bg-slate-50/60 border border-slate-200/80 hover:border-cyan-200 rounded-2xl transition-all cursor-pointer group shadow-xs hover:shadow-md"
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Live Files</span>
-            <div className="p-2 bg-cyan-500/10 text-cyan-400 rounded-xl border border-cyan-500/20 group-hover:bg-cyan-500/20 transition-colors">
+            <span className="text-xs font-bold text-slate-500">Live Files</span>
+            <div className="p-2.5 bg-cyan-50 text-cyan-600 rounded-xl group-hover:scale-110 transition-transform">
               <FileText className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-white tracking-tight">{ov.totalFiles}</span>
-            <span className="text-xs text-emerald-400">active items</span>
+            <span className="text-2xl font-black text-slate-900 tracking-tight">{ov.totalFiles}</span>
+            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">active</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">
-            {stats?.recentActivity.filesLast24h || 0} added in last 24h
+          <div className="mt-2 text-[11px] text-slate-500">
+            {stats?.recentActivity.filesLast24h || 0} uploaded in last 24h
           </div>
         </div>
 
         {/* Storage Consumed */}
         <div 
-          onClick={() => onNavigateTab('system')}
-          className="p-5 bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-slate-700/80 rounded-2xl transition-all cursor-pointer group"
+          onClick={() => onNavigateTab('statistics')}
+          className="p-5 bg-white hover:bg-slate-50/60 border border-slate-200/80 hover:border-purple-200 rounded-2xl transition-all cursor-pointer group shadow-xs hover:shadow-md"
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Storage In Rooms</span>
-            <div className="p-2 bg-purple-500/10 text-purple-400 rounded-xl border border-purple-500/20 group-hover:bg-purple-500/20 transition-colors">
+            <span className="text-xs font-bold text-slate-500">Platform Data Stored</span>
+            <div className="p-2.5 bg-purple-50 text-purple-600 rounded-xl group-hover:scale-110 transition-transform">
               <HardDrive className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-white tracking-tight">
+            <span className="text-2xl font-black text-slate-900 tracking-tight">
               {formatBytes(ov.totalStorageBytes)}
             </span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">
+          <div className="mt-2 text-[11px] text-slate-500">
             Disk buffer: {formatBytes(sh?.uploadsDiskUsageBytes || 0)}
           </div>
         </div>
@@ -181,39 +233,39 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {/* Connected Members */}
         <div 
           onClick={() => onNavigateTab('members')}
-          className="p-5 bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-slate-700/80 rounded-2xl transition-all cursor-pointer group"
+          className="p-5 bg-white hover:bg-slate-50/60 border border-slate-200/80 hover:border-emerald-200 rounded-2xl transition-all cursor-pointer group shadow-xs hover:shadow-md"
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">Connected Members</span>
-            <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20 group-hover:bg-emerald-500/20 transition-colors">
+            <span className="text-xs font-bold text-slate-500">Connected Members</span>
+            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl group-hover:scale-110 transition-transform">
               <Users className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-white tracking-tight">{ov.activeMembers}</span>
+            <span className="text-2xl font-black text-slate-900 tracking-tight">{ov.activeMembers}</span>
             <span className="text-xs text-slate-500">live sockets</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">
+          <div className="mt-2 text-[11px] text-slate-500">
             {ov.totalMembers} all-time room peers
           </div>
         </div>
       </div>
 
-      {/* Second Row: Storage by Category & Node Performance */}
+      {/* 4. SECOND ROW: CATEGORY DISTRIBUTION + CONTAINER HEALTH */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Category Breakdown (2 columns) */}
-        <div className="lg:col-span-2 p-6 bg-slate-900/70 border border-slate-800 rounded-2xl space-y-4">
+        <div className="lg:col-span-2 p-6 bg-white border border-slate-200/80 rounded-3xl space-y-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Activity className="w-4 h-4 text-indigo-400" />
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <PieChart className="w-4 h-4 text-indigo-600" />
               Files & Storage Distribution by Category
             </h3>
             <button
               type="button"
-              onClick={() => onNavigateTab('files')}
-              className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors flex items-center gap-1"
+              onClick={() => onNavigateTab('statistics')}
+              className="text-xs font-bold text-indigo-600 hover:text-indigo-700 transition-colors flex items-center gap-1"
             >
-              Explore all files <ArrowUpRight className="w-3.5 h-3.5" />
+              Detailed GB breakdown <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -222,30 +274,32 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               stats.storageByCategory.map((cat) => (
                 <div key={cat.category} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-slate-300 capitalize flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${
-                        cat.category === 'image' ? 'bg-indigo-400' :
-                        cat.category === 'video' ? 'bg-purple-400' :
-                        cat.category === 'audio' ? 'bg-emerald-400' :
-                        cat.category === 'document' ? 'bg-cyan-400' :
-                        cat.category === 'code' ? 'bg-amber-400' :
-                        'bg-slate-400'
+                    <span className="font-bold text-slate-700 capitalize flex items-center gap-2">
+                      <span className={`w-2.5 h-2.5 rounded-full ${
+                        cat.category === 'image' ? 'bg-indigo-500' :
+                        cat.category === 'video' ? 'bg-rose-500' :
+                        cat.category === 'audio' ? 'bg-purple-500' :
+                        cat.category === 'document' ? 'bg-sky-500' :
+                        cat.category === 'code' ? 'bg-emerald-500' :
+                        cat.category === 'archive' ? 'bg-amber-500' :
+                        'bg-slate-500'
                       }`} />
                       {cat.category}
                     </span>
-                    <span className="text-slate-400">
-                      <span className="text-slate-200 font-semibold">{cat.count} files</span> ({formatBytes(cat.bytes)}) • {cat.percentage}%
+                    <span className="text-slate-500">
+                      <strong className="text-slate-800 font-bold">{cat.count} files</strong> ({formatBytes(cat.bytes)}) • <span className="font-mono font-bold text-indigo-600">{cat.percentage}%</span>
                     </span>
                   </div>
-                  <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+                  <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
-                        cat.category === 'image' ? 'bg-indigo-500' :
-                        cat.category === 'video' ? 'bg-purple-500' :
-                        cat.category === 'audio' ? 'bg-emerald-500' :
-                        cat.category === 'document' ? 'bg-cyan-500' :
-                        cat.category === 'code' ? 'bg-amber-500' :
-                        'bg-slate-500'
+                        cat.category === 'image' ? 'bg-gradient-to-r from-indigo-500 to-violet-500' :
+                        cat.category === 'video' ? 'bg-gradient-to-r from-rose-500 to-pink-500' :
+                        cat.category === 'audio' ? 'bg-gradient-to-r from-purple-500 to-indigo-500' :
+                        cat.category === 'document' ? 'bg-gradient-to-r from-sky-500 to-cyan-500' :
+                        cat.category === 'code' ? 'bg-gradient-to-r from-emerald-500 to-teal-500' :
+                        cat.category === 'archive' ? 'bg-gradient-to-r from-amber-500 to-orange-500' :
+                        'bg-slate-400'
                       }`}
                       style={{ width: `${Math.max(cat.percentage, cat.count > 0 ? 3 : 0)}%` }}
                     />
@@ -253,7 +307,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 </div>
               ))
             ) : (
-              <div className="text-center py-6 text-xs text-slate-500">
+              <div className="text-center py-6 text-xs text-slate-400">
                 No files uploaded yet in any active rooms.
               </div>
             )}
@@ -261,54 +315,54 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
 
         {/* Node Health Gauge */}
-        <div className="p-6 bg-slate-900/70 border border-slate-800 rounded-2xl flex flex-col justify-between space-y-4">
+        <div className="p-6 bg-white border border-slate-200/80 rounded-3xl flex flex-col justify-between space-y-4 shadow-xs">
           <div>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
                 Container Health
               </h3>
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                sh?.status === 'healthy' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                sh?.status === 'healthy' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
               }`}>
                 {sh?.status?.toUpperCase() || 'HEALTHY'}
               </span>
             </div>
 
             <div className="space-y-4 text-xs">
-              <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800">
-                <div className="flex justify-between text-slate-400 mb-1.5">
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                <div className="flex justify-between text-slate-600 mb-1.5 font-medium">
                   <span>Process Heap Memory</span>
-                  <span className="text-slate-200 font-medium">
+                  <span className="text-slate-900 font-bold">
                     {sh?.memoryUsedMb || 0} MB / {sh?.memoryTotalMb || 0} MB ({sh?.memoryPercentage || 0}%)
                   </span>
                 </div>
-                <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-indigo-500 rounded-full"
+                    className="h-full bg-indigo-600 rounded-full"
                     style={{ width: `${Math.min(sh?.memoryPercentage || 0, 100)}%` }}
                   />
                 </div>
               </div>
 
-              <div className="space-y-2 text-slate-400">
-                <div className="flex justify-between py-1 border-b border-slate-800/60">
+              <div className="space-y-2 text-slate-600">
+                <div className="flex justify-between py-1 border-b border-slate-100">
                   <span>Port Binding:</span>
-                  <span className="text-slate-200 font-mono">0.0.0.0:3000 (Protected)</span>
+                  <span className="text-slate-800 font-mono font-medium">0.0.0.0:3000 (Protected)</span>
                 </div>
-                <div className="flex justify-between py-1 border-b border-slate-800/60">
+                <div className="flex justify-between py-1 border-b border-slate-100">
                   <span>Maintenance Mode:</span>
-                  <span className={sh?.maintenanceMode ? 'text-amber-400 font-semibold' : 'text-emerald-400'}>
+                  <span className={sh?.maintenanceMode ? 'text-amber-600 font-bold' : 'text-emerald-600 font-bold'}>
                     {sh?.maintenanceMode ? 'ACTIVE' : 'OFFLINE (Normal)'}
                   </span>
                 </div>
-                <div className="flex justify-between py-1 border-b border-slate-800/60">
+                <div className="flex justify-between py-1 border-b border-slate-100">
                   <span>Total Served Bandwidth:</span>
-                  <span className="text-indigo-400 font-semibold">{formatBytes(ov.totalBandwidthBytes)}</span>
+                  <span className="text-indigo-600 font-bold font-mono">{formatBytes(ov.totalBandwidthBytes)}</span>
                 </div>
                 <div className="flex justify-between py-1">
                   <span>Total File Downloads:</span>
-                  <span className="text-slate-200 font-semibold">{ov.totalDownloads} downloads</span>
+                  <span className="text-slate-800 font-bold">{ov.totalDownloads} downloads</span>
                 </div>
               </div>
             </div>
@@ -317,7 +371,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('system')}
-            className="w-full py-2 bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white rounded-xl text-xs font-medium border border-slate-700/60 transition-colors"
+            className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-bold transition-colors"
           >
             View Full Diagnostics
           </button>

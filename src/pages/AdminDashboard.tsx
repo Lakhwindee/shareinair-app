@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   LayoutDashboard,
+  BarChart3,
   Layers,
   FileText,
   Users,
@@ -46,6 +47,7 @@ import {
 import { AdminLoginModal } from '../components/admin/AdminLoginModal';
 import { AuthProvider, useAdminAuth } from '../context/AuthContext';
 import { DashboardTab } from '../components/admin/tabs/DashboardTab';
+import { StatisticsTab } from '../components/admin/tabs/StatisticsTab';
 import { RoomsTab } from '../components/admin/tabs/RoomsTab';
 import { FilesTab } from '../components/admin/tabs/FilesTab';
 import { MembersTab } from '../components/admin/tabs/MembersTab';
@@ -164,6 +166,31 @@ const AdminDashboardContent: React.FC = () => {
 
   const isSuperAdmin = currentAdmin.role === 'super_admin' || currentAdmin.isPrimary;
 
+  // Calculate live combined storage across all rooms and users
+  const totalCombinedStorageBytes = React.useMemo(() => {
+    let sum = 0;
+    if (Array.isArray(rooms) && rooms.length > 0) {
+      rooms.forEach((r) => {
+        if (Array.isArray(r.files)) {
+          r.files.forEach((f) => {
+            sum += Number(f.size) || 0;
+          });
+        } else if (r.totalSizeBytes) {
+          sum += Number(r.totalSizeBytes) || 0;
+        }
+      });
+    }
+    if (sum === 0 && stats?.overview?.totalStorageBytes) {
+      sum = stats.overview.totalStorageBytes;
+    }
+    if (sum === 0 && stats?.systemHealth?.uploadsDiskUsageBytes) {
+      sum = stats.systemHealth.uploadsDiskUsageBytes;
+    }
+    return sum;
+  }, [rooms, stats]);
+
+  const totalStorageGBFormatted = `${(totalCombinedStorageBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+
   const handleNavigateTab = (tabId: string, filter?: string) => {
     setActiveTab(tabId);
     if (filter !== undefined) {
@@ -173,6 +200,7 @@ const AdminDashboardContent: React.FC = () => {
 
   const tabs = [
     { id: 'dashboard', label: 'Dashboard & Metrics', icon: LayoutDashboard },
+    { id: 'statistics', label: 'Storage & Statistics', icon: BarChart3, badge: totalStorageGBFormatted },
     { id: 'rooms', label: 'Active Rooms', icon: Layers, count: rooms.length },
     { id: 'files', label: 'Files Vault', icon: FileText, count: files.length },
     { id: 'members', label: 'Members', icon: Users, count: members.length },
@@ -188,18 +216,18 @@ const AdminDashboardContent: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row selection:bg-indigo-500 selection:text-white">
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row selection:bg-indigo-500 selection:text-white relative">
       {/* Mobile Sidebar Toggle */}
-      <div className="md:hidden flex items-center justify-between px-4 py-3 bg-slate-900 border-b border-slate-800 sticky top-0 z-40">
+      <div className="md:hidden flex items-center justify-between px-4 py-3 bg-white border-b border-slate-200 sticky top-0 z-40 shadow-xs">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center font-bold text-white shadow">
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center font-bold text-white shadow-md shadow-indigo-200">
             A
           </div>
-          <span className="font-bold text-sm tracking-tight text-white">AirShare Admin</span>
+          <span className="font-bold text-sm tracking-tight text-slate-900">AirShare Admin</span>
         </div>
         <button
           onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-          className="p-2 text-slate-300 hover:text-white bg-slate-800 rounded-xl"
+          className="p-2 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
         >
           {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
@@ -207,26 +235,31 @@ const AdminDashboardContent: React.FC = () => {
 
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed md:static inset-y-0 left-0 z-40 w-72 bg-slate-900/95 backdrop-blur-xl border-r border-slate-800 flex flex-col transition-transform duration-200 ease-in-out ${
+        className={`fixed md:static inset-y-0 left-0 z-40 w-72 bg-white/95 backdrop-blur-xl border-r border-slate-200/90 flex flex-col transition-transform duration-200 ease-in-out shadow-xs ${
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
-        <div className="p-5 border-b border-slate-800 hidden md:flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center font-bold text-white shadow-lg shadow-indigo-900/40">
-            A
-          </div>
-          <div>
-            <h1 className="font-bold text-sm text-white">AirShare Admin</h1>
-            <p className="text-[10px] text-slate-400 font-mono">Secure Console v2.6</p>
+        <div className="p-5 border-b border-slate-200/80 hidden md:flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 via-violet-600 to-purple-600 flex items-center justify-center font-extrabold text-white text-base shadow-lg shadow-indigo-300/50">
+              A
+            </div>
+            <div>
+              <h1 className="font-extrabold text-sm text-slate-900 tracking-tight flex items-center gap-1.5">
+                <span>AirShare Admin</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              </h1>
+              <p className="text-[11px] text-slate-500 font-medium">Enterprise Control Hub</p>
+            </div>
           </div>
         </div>
 
         {/* Admin User Info Card */}
-        <div className="p-4 mx-3 my-3 bg-slate-950/80 border border-slate-800/80 rounded-2xl flex items-center justify-between gap-2">
+        <div className="p-3.5 mx-3 my-3 bg-gradient-to-br from-indigo-50/70 via-white to-purple-50/50 border border-indigo-100/90 rounded-2xl flex items-center justify-between gap-2 shadow-xs">
           <div className="min-w-0">
-            <p className="text-xs font-bold text-white truncate">{currentAdmin.name}</p>
-            <p className="text-[10px] text-slate-400 truncate">{currentAdmin.email}</p>
-            <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+            <p className="text-xs font-bold text-slate-900 truncate">{currentAdmin.name}</p>
+            <p className="text-[10px] text-slate-500 truncate">{currentAdmin.email}</p>
+            <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-indigo-600 text-white shadow-xs">
               {currentAdmin.role}
             </span>
           </div>
@@ -236,7 +269,7 @@ const AdminDashboardContent: React.FC = () => {
                 window.location.href = '/';
               });
             }}
-            className="p-2 text-slate-400 hover:text-rose-400 bg-slate-900 hover:bg-rose-500/10 rounded-xl transition-colors shrink-0"
+            className="p-2 text-slate-400 hover:text-rose-600 bg-white hover:bg-rose-50 border border-slate-200/80 rounded-xl transition-colors shrink-0 shadow-xs"
             title="Sign out of admin console"
           >
             <LogOut className="w-4 h-4" />
@@ -244,7 +277,7 @@ const AdminDashboardContent: React.FC = () => {
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex-1 overflow-y-auto px-3 space-y-1 py-2 custom-scrollbar">
+        <nav className="flex-1 overflow-y-auto px-3 space-y-1 py-1 custom-scrollbar">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -256,27 +289,33 @@ const AdminDashboardContent: React.FC = () => {
                   setTargetFilter(undefined);
                   setIsSidebarOpen(false);
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all ${
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                   isActive
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-900/30 font-semibold'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-300/40'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
                 }`}
               >
                 <div className="flex items-center gap-2.5 truncate">
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
                   <span className="truncate">{tab.label}</span>
                 </div>
                 {tab.count !== undefined && tab.count > 0 && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      isActive ? 'bg-indigo-700 text-white' : 'bg-slate-800 text-slate-300'
+                      isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
                     {tab.count}
                   </span>
                 )}
                 {tab.badge && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold shadow-xs ${
+                      isActive
+                        ? 'bg-white text-indigo-700'
+                        : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    }`}
+                  >
                     {tab.badge}
                   </span>
                 )}
@@ -286,40 +325,56 @@ const AdminDashboardContent: React.FC = () => {
         </nav>
 
         {/* Footer Link */}
-        <div className="p-4 border-t border-slate-800">
+        <div className="p-3 border-t border-slate-200/80">
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
               window.location.href = '/';
             }}
-            className="w-full py-2 px-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-medium text-slate-300 hover:text-white flex items-center justify-center gap-2 transition-colors"
+            className="w-full py-2.5 px-3 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:text-slate-900 flex items-center justify-center gap-2 transition-all shadow-xs"
           >
-            <span>Return to App</span>
-            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Return to AirShare App</span>
+            <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
           </a>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        <header className="hidden md:flex items-center justify-between px-8 py-5 bg-slate-900/50 border-b border-slate-800 backdrop-blur-md sticky top-0 z-30">
+        <header className="hidden md:flex items-center justify-between px-8 py-4.5 bg-white/80 border-b border-slate-200/80 backdrop-blur-md sticky top-0 z-30 shadow-xs">
           <div>
-            <h2 className="text-lg font-bold text-white capitalize">
-              {tabs.find((t) => t.id === activeTab)?.label || activeTab}
+            <h2 className="text-lg font-black text-slate-900 capitalize flex items-center gap-2">
+              <span>{tabs.find((t) => t.id === activeTab)?.label || activeTab}</span>
+              {activeTab === 'statistics' && (
+                <span className="text-[11px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                  Combined All Users & Rooms
+                </span>
+              )}
             </h2>
-            <p className="text-xs text-slate-400">
-              Manage system infrastructure, active file transfers, moderation, and promotions.
+            <p className="text-xs text-slate-500">
+              Manage system infrastructure, file storage loads, moderation, and promotions.
             </p>
           </div>
           <div className="flex items-center gap-3">
+            {/* Quick Live Storage Badge */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('statistics')}
+              className="px-3.5 py-2 bg-gradient-to-r from-indigo-50 via-purple-50 to-pink-50 hover:from-indigo-100 hover:to-pink-100 border border-indigo-200 text-indigo-700 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all shadow-xs"
+              title="Click to view full combined GB statistics"
+            >
+              <BarChart3 className="w-4 h-4 text-indigo-600" />
+              <span>Mixed Storage: <strong>{totalStorageGBFormatted}</strong></span>
+            </button>
+
             <button
               onClick={loadData}
               disabled={isLoading}
-              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-750 text-slate-200 rounded-xl text-xs font-medium flex items-center gap-2 border border-slate-700 transition-colors shadow-sm"
+              className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-2 border border-slate-200/90 transition-all shadow-xs hover:shadow"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-              <span>Refresh Data</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-indigo-600' : 'text-slate-600'}`} />
+              <span>Refresh</span>
             </button>
           </div>
         </header>
@@ -328,6 +383,17 @@ const AdminDashboardContent: React.FC = () => {
           {activeTab === 'dashboard' && (
             <DashboardTab
               stats={stats}
+              isLoading={isLoading}
+              onRefresh={loadData}
+              onNavigateTab={handleNavigateTab}
+            />
+          )}
+
+          {activeTab === 'statistics' && (
+            <StatisticsTab
+              stats={stats}
+              rooms={rooms}
+              files={files}
               isLoading={isLoading}
               onRefresh={loadData}
               onNavigateTab={handleNavigateTab}

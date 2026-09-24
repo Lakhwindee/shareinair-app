@@ -11,3 +11,126 @@ body,
   overflow: hidden;
   overscroll-behavior: none;
 }
+
+/* =========================================================
+   STYLISH WHITE & COLORFUL ADMIN DASHBOARD THEME
+   ========================================================= */
+.admin-panel-root {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+/* Dark card replacements to pure white cards with soft shadows */
+.admin-panel-root .bg-slate-900\/70,
+.admin-panel-root .bg-slate-900\/50,
+.admin-panel-root .bg-slate-900\/80,
+.admin-panel-root .bg-slate-900\/95,
+.admin-panel-root .bg-slate-900 {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.04), 0 1px 2px -1px rgb(0 0 0 / 0.04);
+}
+
+.admin-panel-root .bg-slate-950\/60,
+.admin-panel-root .bg-slate-950\/80,
+.admin-panel-root .bg-slate-950 {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+/* Borders in admin */
+.admin-panel-root .border-slate-800\/80,
+.admin-panel-root .border-slate-800\/60,
+.admin-panel-root .border-slate-800,
+.admin-panel-root .divide-slate-800 {
+  border-color: #e2e8f0 !important;
+}
+
+.admin-panel-root .border-slate-700\/80,
+.admin-panel-root .border-slate-700\/60,
+.admin-panel-root .border-slate-700 {
+  border-color: #cbd5e1 !important;
+}
+
+/* Text adjustments for high contrast on light canvas */
+.admin-panel-root .text-white:not(.keep-white) {
+  color: #0f172a !important;
+}
+
+.admin-panel-root .text-slate-100 {
+  color: #1e293b !important;
+}
+
+.admin-panel-root .text-slate-200 {
+  color: #334155 !important;
+}
+
+.admin-panel-root .text-slate-300 {
+  color: #475569 !important;
+}
+
+.admin-panel-root .text-slate-400 {
+  color: #64748b !important;
+}
+
+/* Inputs, Selects, and Textareas */
+.admin-panel-root input:not([type="checkbox"]):not([type="radio"]),
+.admin-panel-root select,
+.admin-panel-root textarea {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.admin-panel-root input::placeholder,
+.admin-panel-root textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Buttons and colorful badges must keep their crisp white text! */
+.admin-panel-root .keep-white,
+.admin-panel-root .keep-white *,
+.admin-panel-root [class*="bg-indigo-600"],
+.admin-panel-root [class*="bg-indigo-600"] *,
+.admin-panel-root [class*="bg-gradient-to-"],
+.admin-panel-root [class*="bg-gradient-to-"] *,
+.admin-panel-root [class*="from-indigo-"],
+.admin-panel-root [class*="from-indigo-"] *,
+.admin-panel-root [class*="from-violet-"],
+.admin-panel-root [class*="from-violet-"] *,
+.admin-panel-root [class*="from-rose-"],
+.admin-panel-root [class*="from-rose-"] *,
+.admin-panel-root [class*="from-fuchsia-"],
+.admin-panel-root [class*="from-fuchsia-"] *,
+.admin-panel-root [class*="from-emerald-"],
+.admin-panel-root [class*="from-emerald-"] *,
+.admin-panel-root [class*="from-purple-"],
+.admin-panel-root [class*="from-purple-"] * {
+  color: #ffffff !important;
+}
+
+/* Buttons with colored borders / subtle background */
+.admin-panel-root button.text-indigo-400 {
+  color: #4f46e5 !important;
+}
+
+.admin-panel-root button.text-emerald-400 {
+  color: #059669 !important;
+}
+
+.admin-panel-root button.text-rose-400 {
+  color: #e11d48 !important;
+}
+
+.admin-panel-root button.text-amber-400 {
+  color: #d97706 !important;
+}
+
+.admin-panel-root button.text-sky-400 {
+  color: #0284c7 !important;
+}
+
+/* Hover highlights on tables */
+.admin-panel-root tr:hover td {
+  background-color: #f8fafc !important;
+}
