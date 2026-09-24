@@ -812,6 +812,7 @@ async function startServer() {
           room.files.push(fileItem);
         }
         room.updatedAt = Date.now();
+        room.lastHostActivityTimestamp = Date.now();
         saveRoomsToDisk();
 
         // Broadcast to room
@@ -960,6 +961,7 @@ async function startServer() {
 
     room.files = deduplicateServerFiles(room.files, newFileItems);
     room.updatedAt = Date.now();
+    room.lastHostActivityTimestamp = Date.now();
     saveRoomsToDisk();
 
     for (const file of uploadedFiles) {
@@ -1376,6 +1378,7 @@ async function startServer() {
     room.files = deduplicateServerFiles(room.files, incomingFiles);
     room.files = cleanFileDuplicates(room.files);
     room.updatedAt = Date.now();
+    room.lastHostActivityTimestamp = Date.now();
     saveRoomsToDisk();
 
     broadcastToRoom(code, "files_updated", {

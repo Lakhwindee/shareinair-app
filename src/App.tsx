@@ -2241,9 +2241,11 @@ export default function App() {
               fsFilesMap.get(`${prevLocalFile.name}_${prevLocalFile.size}`);
 
             const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.get(fsFile.id) : undefined);
+            const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.has(fsFile.id) : false);
             const isActivelyUploading = Boolean(
-              (activeUpload && activeUpload.progress < 100) ||
-              (prevLocalFile?.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
+              hasActiveUploadEntry ||
+              prevLocalFile?.isUploading === true ||
+              (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100)
             );
 
             const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
@@ -2286,13 +2288,18 @@ export default function App() {
                 uploaderName: prevLocalFile.uploaderName || fsFile.uploaderName,
                 uploaderColor: prevLocalFile.uploaderColor || fsFile.uploaderColor,
               });
-            } else if (isActivelyUploading) {
-              // Only keep file if it is CURRENTLY actively uploading locally in this browser
+            } else if (
+              isActivelyUploading ||
+              !prevLocalFile.downloadUrl ||
+              (prevLocalFile.blobUrl && prevLocalFile.blobUrl.startsWith('blob:')) ||
+              (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)
+            ) {
+              // Maintain local file while uploading or recently uploaded - NEVER drop unless explicitly deleted
               processedIds.add(prevLocalFile.id);
               if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
+              if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
               mergedFiles.push(prevLocalFile);
             }
-            // If NOT actively uploading and missing from Firestore files: the file was DELETED! Drop it immediately.
           }
 
           // 2. Append any incoming files from other peers that are NOT yet in prev.files
@@ -2532,9 +2539,11 @@ export default function App() {
             serverFilesMap.get(`${prevLocalFile.name}_${prevLocalFile.size}`);
 
           const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.get(sFile.id) : undefined);
+          const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.has(sFile.id) : false);
           const isActivelyUploading = Boolean(
-            (activeUpload && activeUpload.progress < 100) ||
-            (prevLocalFile?.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
+            hasActiveUploadEntry ||
+            prevLocalFile?.isUploading === true ||
+            (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100)
           );
 
           const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
@@ -2580,13 +2589,18 @@ export default function App() {
               uploaderName: prevLocalFile.uploaderName || sFile.uploaderName || '',
               uploaderColor: prevLocalFile.uploaderColor || sFile.uploaderColor || '',
             });
-          } else if (isActivelyUploading) {
-            // Only keep file if it is CURRENTLY actively uploading locally in this browser
+          } else if (
+            isActivelyUploading ||
+            !prevLocalFile.downloadUrl ||
+            (prevLocalFile.blobUrl && prevLocalFile.blobUrl.startsWith('blob:')) ||
+            (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)
+          ) {
+            // Maintain local file while uploading or recently uploaded - NEVER drop unless explicitly deleted
             processedIds.add(prevLocalFile.id);
             if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
+            if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
             mergedFiles.push(prevLocalFile);
           }
-          // If NOT actively uploading and missing from server files: the file was DELETED! Drop it immediately.
         }
 
         // 2. Append incoming files from server that are NOT yet in prev.files
@@ -3087,6 +3101,8 @@ export default function App() {
 
     setActiveRoom((prev) => (prev ? { ...prev, files: [...optimisticFiles, ...prev.files] } : null));
 
+    const results: (FileItem | null)[] = new Array(fileList.length).fill(null);
+
     try {
       // High-performance concurrency pipeline:
       // Files >= 8MB (or if any large file is present) run 1 at a time sequentially.
@@ -3095,7 +3111,6 @@ export default function App() {
       const hasLargeFiles = fileList.some((f) => f.size > 8 * 1024 * 1024);
       const MAX_CONCURRENT_FILES = hasLargeFiles ? 1 : 2;
 
-      const results: (FileItem | null)[] = new Array(fileList.length).fill(null);
       let currentIndex = 0;
 
       const uploadWorker = async () => {
@@ -3173,7 +3188,7 @@ export default function App() {
                             uploadProgress: safeProgress,
                             uploadedBytes: bytesTransferred,
                             uploadSpeed: safeProgress === 100 ? undefined : (speed || f.uploadSpeed),
-                            isUploading: safeProgress < 100,
+                            isUploading: true,
                           };
                         }
                         return f;
@@ -3209,11 +3224,25 @@ export default function App() {
 
             setActiveRoom((prev) => {
               if (!prev) return null;
+              const exists = prev.files.some(
+                (f) =>
+                  f.id === tempId ||
+                  f.id === finalizedFile.id ||
+                  (f.downloadUrl && finalizedFile.downloadUrl && f.downloadUrl === finalizedFile.downloadUrl) ||
+                  (f.name === finalizedFile.name && Number(f.size) === Number(finalizedFile.size))
+              );
               return {
                 ...prev,
-                files: prev.files.map((f) =>
-                  f.id === tempId ? finalizedFile : f
-                ),
+                files: exists
+                  ? prev.files.map((f) =>
+                      f.id === tempId ||
+                      f.id === finalizedFile.id ||
+                      (f.downloadUrl && finalizedFile.downloadUrl && f.downloadUrl === finalizedFile.downloadUrl) ||
+                      (f.name === finalizedFile.name && Number(f.size) === Number(finalizedFile.size))
+                        ? finalizedFile
+                        : f
+                    )
+                  : [finalizedFile, ...prev.files],
               };
             });
             results[i] = finalizedFile;
@@ -3354,6 +3383,26 @@ export default function App() {
             });
           }
         }
+        // Guarantee all successfully prepared files from this upload session are included
+        const successfullyPreparedFiles = results.filter((r): r is FileItem => r !== null);
+        for (const pf of successfullyPreparedFiles) {
+          if (deletedFileIdsRef.current.has(pf.id) || isUploadCancelled(pf.id)) continue;
+          const exists = unique.some(
+            (u) =>
+              u.id === pf.id ||
+              (u.downloadUrl && pf.downloadUrl && u.downloadUrl === pf.downloadUrl) ||
+              (u.name === pf.name && Number(u.size) === Number(pf.size))
+          );
+          if (!exists) {
+            unique.unshift(pf);
+          }
+        }
+
+        activeRoomRef.current = {
+          ...prev,
+          files: unique,
+        };
+
         return {
           ...prev,
           files: unique,
@@ -3362,10 +3411,11 @@ export default function App() {
 
       // Synchronize immediately to localStorage so refresh within milliseconds retains files
       try {
-        if (activeRoom && activeRoom.code) {
+        const curRoom = activeRoomRef.current || activeRoom;
+        if (curRoom && curRoom.code) {
           const roomToCache = {
-            ...activeRoom,
-            files: (activeRoom.files || []).map((f) => ({
+            ...curRoom,
+            files: (curRoom.files || []).map((f) => ({
               id: f.id,
               name: f.name,
               folderName: f.folderName,
@@ -3384,7 +3434,7 @@ export default function App() {
               chunkCount: f.chunkCount,
             })),
           };
-          localStorage.setItem('airshare_cached_room_' + activeRoom.code, JSON.stringify(roomToCache));
+          localStorage.setItem('airshare_cached_room_' + curRoom.code, JSON.stringify(roomToCache));
         }
       } catch {}
     }
@@ -3574,7 +3624,7 @@ export default function App() {
                     uploadProgress: safeProgress,
                     uploadedBytes: bytesTransferred,
                     uploadSpeed: safeProgress === 100 ? undefined : (speed || f.uploadSpeed),
-                    isUploading: safeProgress < 100,
+                    isUploading: true,
                   };
                 }
                 return f;
@@ -3601,11 +3651,14 @@ export default function App() {
           isUploading: false,
           uploadProgress: 100,
         };
+        const exists = prev.files.some(item => item.id === fileId || (item.name === finalizedFile.name && Number(item.size) === Number(finalizedFile.size)));
         return {
           ...prev,
-          files: prev.files.map((f) =>
-            f.id === fileId ? finalizedFile : f
-          ),
+          files: exists
+            ? prev.files.map((f) =>
+                f.id === fileId || (f.name === finalizedFile.name && Number(f.size) === Number(finalizedFile.size)) ? finalizedFile : f
+              )
+            : [finalizedFile, ...prev.files],
         };
       });
 
