@@ -3915,6 +3915,7 @@ export default function App() {
                   isGenerating={isGeneratingCode}
                   joinError={codeError}
                   onClearError={() => setCodeError(null)}
+                  isPro={isPro}
                   onOpenPricing={() => setShowPricingModal(true)}
                   onOpenGuide={() => setShowHowItWorksModal(true)}
                 />

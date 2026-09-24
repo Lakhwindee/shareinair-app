@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle } from 'lucide-react';
+import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle, Lock, Sparkles } from 'lucide-react';
 import { getStoredMemberProfile, getRandomNickname } from '../utils/memberUtils';
 
 interface GenerateCodeStepProps {
@@ -12,6 +12,7 @@ interface GenerateCodeStepProps {
   joinError?: string | null;
   onClearError?: () => void;
   generatedCode?: string;
+  isPro?: boolean;
   onOpenPricing?: () => void;
   onOpenGuide?: () => void;
 }
@@ -25,6 +26,8 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
   joinError,
   onClearError,
   generatedCode,
+  isPro = false,
+  onOpenPricing,
   onOpenGuide,
 }) => {
   const [existingCode, setExistingCode] = useState('');
@@ -249,31 +252,45 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 w-full">
               {[
-                { days: 1, label: '1 Day' },
-                { days: 3, label: '3 Days' },
-                { days: 7, label: '7 Days' },
-                { days: 14, label: '14 Days' },
-                { days: 30, label: '30 Days (1 Mo)' },
-                { days: 60, label: '60 Days (2 Mos)' },
-                { days: 90, label: '90 Days (3 Mos / 200TB)', highlight: true },
-              ].map((opt) => (
-                <button
-                  key={opt.days}
-                  type="button"
-                  onClick={() => setSelectedDuration(opt.days)}
-                  className={`py-1.5 px-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer backdrop-blur-md ${
-                    selectedDuration === opt.days
-                      ? opt.highlight
-                        ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md border border-amber-300 shadow-amber-500/30'
-                        : 'bg-sky-500 text-white shadow-md border border-sky-300 shadow-sky-500/30'
-                      : opt.highlight
-                      ? 'bg-amber-950/40 hover:bg-amber-900/60 text-amber-300 border border-amber-500/30 col-span-3 sm:col-span-2'
-                      : 'bg-black/25 hover:bg-black/45 text-white/80 border border-white/15'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+                { days: 1, label: '1 Day', isFree: true },
+                { days: 3, label: '3 Days', isFree: false },
+                { days: 7, label: '7 Days', isFree: false },
+                { days: 14, label: '14 Days', isFree: false },
+                { days: 30, label: '30 Days (1 Mo)', isFree: false },
+                { days: 60, label: '60 Days (2 Mos)', isFree: false },
+                { days: 90, label: '90 Days (3 Mos / 200TB)', isFree: false, highlight: true },
+              ].map((opt) => {
+                const isSelected = selectedDuration === opt.days;
+                const requiresUpgrade = !isPro && !opt.isFree;
+
+                return (
+                  <button
+                    key={opt.days}
+                    type="button"
+                    onClick={() => {
+                      if (requiresUpgrade) {
+                        onOpenPricing?.();
+                      } else {
+                        setSelectedDuration(opt.days);
+                      }
+                    }}
+                    className={`py-1.5 px-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer backdrop-blur-md flex items-center justify-center gap-1 ${
+                      isSelected
+                        ? opt.highlight
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md border border-amber-300 shadow-amber-500/30'
+                          : 'bg-sky-500 text-white shadow-md border border-sky-300 shadow-sky-500/30'
+                        : opt.highlight
+                        ? 'bg-amber-950/40 hover:bg-amber-900/60 text-amber-300 border border-amber-500/30 col-span-3 sm:col-span-2'
+                        : 'bg-black/25 hover:bg-black/45 text-white/80 border border-white/15'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {requiresUpgrade && (
+                      <Lock className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
