@@ -485,6 +485,18 @@ export default function App() {
         const sourceRoom = fsRoomData || restoredRoom || localCached;
 
         if (sourceRoom && !sourceRoom.isEnded) {
+          let persistedDeletedIds = new Set<string>();
+          try {
+            const rawDel = localStorage.getItem('airshare_deleted_files_' + code);
+            if (rawDel) {
+              const parsed = JSON.parse(rawDel);
+              if (Array.isArray(parsed)) parsed.forEach(id => persistedDeletedIds.add(id));
+            }
+          } catch {}
+
+          const isExplicitOff = typeof window !== 'undefined' && localStorage.getItem('airshare_explicit_disabled_' + code) === 'true';
+          const finalAllowUploads = isExplicitOff ? false : (sourceRoom.allowMemberUploads !== undefined ? Boolean(sourceRoom.allowMemberUploads) : false);
+
           const fsFiles = fsRoomData?.files || [];
           const serverFiles = restoredRoom?.files || [];
           const cachedFiles = localCached?.files || [];
@@ -494,19 +506,19 @@ export default function App() {
           const mergedFiles: FileItem[] = [];
 
           for (const f of fsFiles) {
-            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id)) {
+            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)) {
               seenIds.add(f.id);
               mergedFiles.push(f);
             }
           }
           for (const f of serverFiles) {
-            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id)) {
+            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)) {
               seenIds.add(f.id);
               mergedFiles.push(f);
             }
           }
           for (const f of cachedFiles) {
-            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id)) {
+            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)) {
               seenIds.add(f.id);
               mergedFiles.push(f);
             }
@@ -514,6 +526,7 @@ export default function App() {
 
           const finalRoom: Room = {
             ...sourceRoom,
+            allowMemberUploads: finalAllowUploads,
             files: mergedFiles,
           };
 
@@ -870,6 +883,14 @@ export default function App() {
 
     // Mark file IDs as deleted to prevent incoming snapshot resurrection
     filesToDelete.forEach((f) => deletedFileIdsRef.current.add(f.id));
+
+    try {
+      const deletedList = JSON.parse(localStorage.getItem('airshare_deleted_files_' + activeRoom.code) || '[]');
+      filesToDelete.forEach((f) => {
+        if (!deletedList.includes(f.id)) deletedList.push(f.id);
+      });
+      localStorage.setItem('airshare_deleted_files_' + activeRoom.code, JSON.stringify(deletedList));
+    } catch {}
 
     const remainingFiles = idsToDelete ? activeRoom.files.filter((f) => !idsToDelete.has(f.id)) : [];
 
@@ -2011,13 +2032,22 @@ export default function App() {
             if (f.name && f.size) fsFilesMap.set(`${f.name}_${f.size}`, f);
           });
 
+          let persistedDeletedIds = new Set<string>();
+          try {
+            const rawDel = localStorage.getItem('airshare_deleted_files_' + currentCode);
+            if (rawDel) {
+              const parsed = JSON.parse(rawDel);
+              if (Array.isArray(parsed)) parsed.forEach(id => persistedDeletedIds.add(id));
+            }
+          } catch {}
+
           // Build merged files strictly preserving the EXACT placed order in prev.files
           const mergedFiles: FileItem[] = [];
           const processedIds = new Set<string>();
 
           // 1. Maintain existing files in their EXACT current positions in prev.files - NEVER MOVE OR DROP!
           for (const prevLocalFile of prev.files) {
-            if (deletedFileIdsRef.current.has(prevLocalFile.id)) {
+            if (deletedFileIdsRef.current.has(prevLocalFile.id) || persistedDeletedIds.has(prevLocalFile.id)) {
               continue;
             }
             const fsFile =
@@ -2087,6 +2117,7 @@ export default function App() {
               (fsFile.downloadUrl && processedIds.has(fsFile.downloadUrl)) ||
               (fsFile.storagePath && processedIds.has(fsFile.storagePath)) ||
               deletedFileIdsRef.current.has(fsFile.id) ||
+              persistedDeletedIds.has(fsFile.id) ||
               mergedFiles.some(
                 (mf) =>
                   mf.id === fsFile.id ||
@@ -2154,9 +2185,10 @@ export default function App() {
             }
           }
 
-          const finalAllowUploads = firestoreRoom.allowMemberUploads !== undefined
+          const isExplicitOff = typeof window !== 'undefined' && localStorage.getItem('airshare_explicit_disabled_' + currentCode) === 'true';
+          const finalAllowUploads = isExplicitOff ? false : (firestoreRoom.allowMemberUploads !== undefined
             ? Boolean(firestoreRoom.allowMemberUploads)
-            : Boolean(prev.allowMemberUploads);
+            : Boolean(prev.allowMemberUploads));
 
           if (finalAllowUploads) {
             try {
@@ -3074,6 +3106,13 @@ export default function App() {
   const handleDeleteFile = async (fileId: string) => {
     if (!activeRoom) return;
     deletedFileIdsRef.current.add(fileId);
+    try {
+      const deletedList = JSON.parse(localStorage.getItem('airshare_deleted_files_' + activeRoom.code) || '[]');
+      if (!deletedList.includes(fileId)) {
+        deletedList.push(fileId);
+        localStorage.setItem('airshare_deleted_files_' + activeRoom.code, JSON.stringify(deletedList));
+      }
+    } catch {}
     const fileToDelete = activeRoom.files.find((f) => f.id === fileId);
 
     const updatedFiles = activeRoom.files.filter((f) => f.id !== fileId);

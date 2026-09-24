@@ -19,8 +19,6 @@ export function isStaticDeployment(): boolean {
     hostname.includes('github.io') ||
     hostname.includes('netlify.app') ||
     hostname.includes('vercel.app') ||
-    hostname === 'shareinair.com' ||
-    hostname.endsWith('.shareinair.com') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
@@ -49,8 +47,6 @@ export async function checkBackendAvailability(): Promise<boolean> {
     hostname.includes('github.io') ||
     hostname.includes('netlify.app') ||
     hostname.includes('vercel.app') ||
-    hostname === 'shareinair.com' ||
-    hostname.endsWith('.shareinair.com') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
