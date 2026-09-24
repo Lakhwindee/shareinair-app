@@ -2730,8 +2730,8 @@ export default function App() {
           folderName = parts[0];
         }
         displayName = relPath;
-      } else if (!isHostUser && currentMember?.name) {
-        folderName = currentMember.name;
+      } else if (activeRoom) {
+        folderName = isHostUser ? 'Host' : (currentMember?.name || 'Member');
       }
 
       optimisticFiles.push({
