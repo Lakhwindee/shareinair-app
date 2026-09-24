@@ -144,6 +144,14 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     }
   }, [room.allowMemberUploads]);
 
+  // When files are uploading, if member uploads is ON and at 'all' root view, automatically open the uploader's folder
+  useEffect(() => {
+    if (isUploading && room.allowMemberUploads && selectedMemberFilter === 'all') {
+      const myFolderId = isReceiver && currentMember?.id ? currentMember.id : 'host';
+      setSelectedMemberFilter(myFolderId);
+    }
+  }, [isUploading, room.allowMemberUploads, selectedMemberFilter, isReceiver, currentMember?.id]);
+
   const isCurrentMemberUploadAllowed = () => {
     if (!isReceiver) return true; // host can always upload
     if (room.allowMemberUploads === false) return false;
@@ -172,12 +180,18 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     }
     const files = await getAllFileEntries(e.dataTransfer.items);
     if (files.length > 0) {
+      if (room.allowMemberUploads && selectedMemberFilter === 'all') {
+        setSelectedMemberFilter(isReceiver && currentMember?.id ? currentMember.id : 'host');
+      }
       onFilesSelected(files);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
+      if (room.allowMemberUploads && selectedMemberFilter === 'all') {
+        setSelectedMemberFilter(isReceiver && currentMember?.id ? currentMember.id : 'host');
+      }
       onFilesSelected(e.target.files);
       e.target.value = '';
     }
@@ -437,12 +451,14 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       } else if (selectedMemberFilter === 'host') {
         matchesMember = isHostFile;
       } else {
-        matchesMember = file.uploaderId === selectedMemberFilter;
+        matchesMember =
+          file.uploaderId === selectedMemberFilter ||
+          Boolean(currentFolder && file.uploaderName && file.uploaderName.toLowerCase() === currentFolder.name.toLowerCase());
       }
 
       return matchesSearch && matchesCat && matchesMember;
     });
-  }, [room.files, searchQuery, selectedCategory, selectedMemberFilter, room.hostId, room.allowMemberUploads]);
+  }, [room.files, searchQuery, selectedCategory, selectedMemberFilter, room.hostId, room.allowMemberUploads, currentFolder]);
 
   const totalSize = useMemo(() => {
     return room.files.reduce((acc, f) => acc + (f.size || 0), 0);
@@ -712,37 +728,39 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
       {/* 
         MAIN CONTENT CANVAS:
-        - When member uploads is ON: Folders row on top, files grid directly below (or focused folder view if selected)
-        - When member uploads is OFF: Direct files grid
+        - When member uploads is ON and viewing 'all' (no search): Show ONLY the Member Folders in a responsive grid. Files are NEVER shown loose outside!
+        - When a folder is clicked (or member uploads is OFF, or search is active): Show Folder Detail view with its files.
       */}
       <div id="room-main-canvas" className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-0.5">
-        {/* If Member uploads is ON and "All Folders" is selected, show Folders Header & Strip */}
-        {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && !searchQuery.trim() && (
-          <div className="shrink-0 mb-3 px-1">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* If Member uploads is ON and "All Folders" is selected without search, show Member Folders Grid ONLY (No files outside) */}
+        {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && !searchQuery.trim() ? (
+          <div className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-1 px-1">
+            <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+              <div className="flex items-center gap-2">
                 <Folder className="w-4 h-4 text-sky-400" />
                 <span className="text-xs sm:text-sm font-extrabold text-white">Member Folders ({allFolders.length})</span>
-                <span className="hidden sm:inline text-[11px] text-slate-400 font-medium">Click a folder to filter by member</span>
+                <span className="hidden sm:inline text-[11px] text-slate-400 font-medium">Click a folder to open and view its files</span>
               </div>
               {isReceiver && onOpenFolderSetup && (
                 <button
                   id="btn-create-member-folder-strip"
                   type="button"
                   onClick={onOpenFolderSetup}
-                  className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg sm:rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px] sm:text-xs font-bold border border-sky-400/30 inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
+                  className="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-bold border border-sky-400/30 inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
                   title="Assign or change your folder name and color"
                 >
-                  <FolderPlus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <FolderPlus className="w-3.5 h-3.5" />
                   <span>{allFolders.some((f) => f.id === currentMember?.id && f.name && f.name !== 'Member' && f.name !== 'Guest') ? 'Customize My Folder' : 'Set Up Name & Color'}</span>
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1.5 pt-0.5 scrollbar-thin">
+
+            {/* Responsive Grid of Member Folders */}
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 content-start auto-rows-max scrollbar-thin">
               {allFolders.map((f) => {
                 const isCurrentMe = !f.isHost && currentMember?.id === f.id;
                 return (
-                  <div key={f.id} className="shrink-0 w-36 sm:w-44">
+                  <div key={f.id} className="w-full">
                     <MacFolderWidget
                       id={f.id}
                       name={f.name}
@@ -760,6 +778,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           } else if (isCurrentMe) {
                             onOpenFolderSetup?.();
                           }
+                        } else {
+                          setSelectedMemberFilter('host');
                         }
                       }}
                       onManageClick={() => {
@@ -801,10 +821,9 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
               })}
             </div>
           </div>
-        )}
-
-        {/* FILES SECTION */}
-        <div id="folder-files-section" className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-0.5">
+        ) : (
+          /* FILES SECTION (When inside a specific folder, in search mode, or flat mode when member uploads is OFF) */
+          <div id="folder-files-section" className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-0.5">
           {/* Breadcrumb Header when inside a specific folder */}
           {Boolean(room.allowMemberUploads) && currentFolder && (
             <div className="shrink-0 flex items-center justify-between gap-2 mb-2 px-1 py-1 flex-wrap">
@@ -1379,6 +1398,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             </>
           )}
         </div>
+        )}
       </div>
 
       {/* File Preview Modal */}
