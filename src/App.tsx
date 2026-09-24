@@ -494,19 +494,19 @@ export default function App() {
           const mergedFiles: FileItem[] = [];
 
           for (const f of fsFiles) {
-            if (f.id && !seenIds.has(f.id)) {
+            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id)) {
               seenIds.add(f.id);
               mergedFiles.push(f);
             }
           }
           for (const f of serverFiles) {
-            if (f.id && !seenIds.has(f.id)) {
+            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id)) {
               seenIds.add(f.id);
               mergedFiles.push(f);
             }
           }
           for (const f of cachedFiles) {
-            if (f.id && !seenIds.has(f.id)) {
+            if (f.id && !seenIds.has(f.id) && !deletedFileIdsRef.current.has(f.id)) {
               seenIds.add(f.id);
               mergedFiles.push(f);
             }
@@ -871,14 +871,26 @@ export default function App() {
     // Mark file IDs as deleted to prevent incoming snapshot resurrection
     filesToDelete.forEach((f) => deletedFileIdsRef.current.add(f.id));
 
+    const remainingFiles = idsToDelete ? activeRoom.files.filter((f) => !idsToDelete.has(f.id)) : [];
+
     // 1. Instantly update local activeRoom state without delay
     setActiveRoom((prev) => {
       if (!prev) return null;
       return {
         ...prev,
-        files: idsToDelete ? prev.files.filter((f) => !idsToDelete.has(f.id)) : [],
+        files: remainingFiles,
       };
     });
+
+    try {
+      const rawCache = localStorage.getItem('airshare_cached_room_' + activeRoom.code);
+      if (rawCache) {
+        const cachedObj = JSON.parse(rawCache);
+        cachedObj.files = remainingFiles;
+        cachedObj.updatedAt = Date.now();
+        localStorage.setItem('airshare_cached_room_' + activeRoom.code, JSON.stringify(cachedObj));
+      }
+    } catch {}
 
     try {
       // 2. Delete from Firebase Firestore & Cloud Storage in background
@@ -3070,6 +3082,16 @@ export default function App() {
     setActiveRoom((prev) =>
       prev ? { ...prev, files: updatedFiles, updatedAt: Date.now() } : null
     );
+
+    try {
+      const rawCache = localStorage.getItem('airshare_cached_room_' + activeRoom.code);
+      if (rawCache) {
+        const cachedObj = JSON.parse(rawCache);
+        cachedObj.files = updatedFiles;
+        cachedObj.updatedAt = Date.now();
+        localStorage.setItem('airshare_cached_room_' + activeRoom.code, JSON.stringify(cachedObj));
+      }
+    } catch {}
 
     try {
       // 2. Sync updated files list to Firestore immediately so refresh doesn't resurrect deleted files
