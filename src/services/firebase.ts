@@ -937,8 +937,19 @@ export async function uploadLargeFileInHttpChunks(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // 1. Fresh file upload starts immediately (no pre-flight network roundtrip)
+  // 1. Check if server already has any chunks from an earlier or interrupted session
   let receivedChunks = new Set<number>();
+  try {
+    const statusRes = await fetch(`/api/rooms/${cleanCode}/chunk-upload-status/${fileId}`, {
+      headers: { 'x-anonymous-user-id': getStoredAnonymousUserId() }
+    });
+    if (statusRes.ok) {
+      const statusData = await statusRes.json();
+      if (Array.isArray(statusData?.receivedChunks)) {
+        statusData.receivedChunks.forEach((idx: number) => receivedChunks.add(idx));
+      }
+    }
+  } catch {}
 
   // Track progress per individual chunk to guarantee strictly monotonic progress with zero resets
   const chunkBytesLoaded: number[] = new Array(totalChunks).fill(0);
@@ -955,7 +966,7 @@ export async function uploadLargeFileInHttpChunks(
   let lastProgressReportTime = Date.now();
   let lastReportedBytes = chunkBytesLoaded.reduce((a, b) => a + b, 0);
   let currentSpeedStr = '';
-  let highestPercentReported = 0;
+  let highestPercentReported = Math.min(100, Math.max(0, Math.round((lastReportedBytes / (file.size || 1)) * 100)));
 
   const reportProgress = () => {
     const now = Date.now();
@@ -1082,7 +1093,7 @@ export async function uploadLargeFileInHttpChunks(
           xhr.onerror = () => { cleanup(); reject(new Error('Network error uploading chunk')); };
           xhr.ontimeout = () => { cleanup(); reject(new Error('Chunk upload timed out')); };
           xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
-          xhr.timeout = 120000;
+          xhr.timeout = 25000;
 
           xhr.send(chunkBlob);
         });
@@ -1204,9 +1215,9 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // 2. Decide storage strategy based on size (WeTransfer-grade continuous single-stream upload for files up to 3GB)
+  // 2. Decide storage strategy based on size (Direct upload for <=25MB, Resumable Chunked Parallel Streams for >25MB like 1.2GB)
   const isStatic = isStaticDeployment();
-  const DIRECT_UPLOAD_LIMIT = 3 * 1024 * 1024 * 1024; // 3GB threshold for direct continuous line-speed upload
+  const DIRECT_UPLOAD_LIMIT = 25 * 1024 * 1024; // 25MB threshold for single direct stream; files >25MB use high-resilience chunked streams
 
   if (!isStatic && file.size <= DIRECT_UPLOAD_LIMIT) {
     try {

@@ -3152,13 +3152,10 @@ export default function App() {
                 }
                 // @ts-ignore
                 const meta = window._uploadProgressMeta.get(tempId) || { lastProg: 0, lastTime: 0 };
-                
-                const rawProgress = Math.max(
+                const safeProgress = Math.max(
                   0,
-                  Math.min(100, isNaN(progress) || !isFinite(progress) ? 0 : progress)
+                  Math.min(100, isNaN(progress) || !isFinite(progress) ? 0 : Math.round(progress))
                 );
-                // Guarantee progress is strictly monotonic and never goes backwards
-                const safeProgress = Math.max(meta.lastProg, rawProgress);
                 
                 activeUploadingFilesRef.current.set(tempId, {
                   progress: safeProgress,
@@ -3167,7 +3164,7 @@ export default function App() {
                 });
 
                 const now = Date.now();
-                if (safeProgress === 100 || safeProgress - meta.lastProg >= 1 || now - meta.lastTime > 200) {
+                if (safeProgress === 100 || Math.abs(safeProgress - meta.lastProg) >= 1 || now - meta.lastTime > 200) {
                   meta.lastProg = safeProgress;
                   meta.lastTime = now;
                   // @ts-ignore

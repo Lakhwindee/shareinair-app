@@ -21,6 +21,7 @@ import {
 import { FileItem } from '../types';
 import { formatFileSize, formatRelativeTime, downloadFile } from '../utils/fileUtils';
 import { CrystalMusicPlayer } from './CrystalMusicPlayer';
+import { CrystalVideoPlayer } from './CrystalVideoPlayer';
 
 interface FilePreviewModalProps {
   file: FileItem | null;
@@ -128,6 +129,20 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         roomCode={roomCode}
         allFiles={allFiles}
         onSelectFile={onSelectFile}
+        onShowToast={onShowToast}
+      />
+    );
+  }
+
+  // Use bezel-less, edge-to-edge transparent player for video files
+  if (file.category === 'video' || file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi|3gp|m4v|flv|ogv)$/i.test(file.name)) {
+    return (
+      <CrystalVideoPlayer
+        file={file}
+        isOpen={isOpen}
+        onClose={onClose}
+        isPaused={isPaused}
+        roomCode={roomCode}
         onShowToast={onShowToast}
       />
     );

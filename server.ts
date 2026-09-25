@@ -590,33 +590,80 @@ async function startServer() {
       }
     }
 
-    const checkAndSend = (filePath: string) => {
-      if (fs.existsSync(filePath)) {
-        res.setHeader("Accept-Ranges", "bytes");
-        const ext = path.extname(filePath).toLowerCase();
-        if (ext === '.mp3') res.setHeader('Content-Type', 'audio/mpeg');
-        else if (ext === '.wav') res.setHeader('Content-Type', 'audio/wav');
-        else if (ext === '.ogg') res.setHeader('Content-Type', 'audio/ogg');
-        else if (ext === '.m4a' || ext === '.aac') res.setHeader('Content-Type', 'audio/mp4');
-        else if (ext === '.flac') res.setHeader('Content-Type', 'audio/flac');
-        else if (file?.type) res.setHeader('Content-Type', file.type);
-        return res.sendFile(filePath);
+    const serveStreamWithRanges = (filePath: string, fallbackMime?: string) => {
+      if (!fs.existsSync(filePath)) return false;
+      const stat = fs.statSync(filePath);
+      const fileSize = stat.size;
+      const ext = path.extname(filePath).toLowerCase();
+
+      let mimeType = fallbackMime || 'application/octet-stream';
+      if (ext === '.mp4') mimeType = 'video/mp4';
+      else if (ext === '.webm') mimeType = 'video/webm';
+      else if (ext === '.mov') mimeType = 'video/quicktime';
+      else if (ext === '.mkv') mimeType = 'video/x-matroska';
+      else if (ext === '.avi') mimeType = 'video/x-msvideo';
+      else if (ext === '.3gp') mimeType = 'video/3gpp';
+      else if (ext === '.ogv') mimeType = 'video/ogg';
+      else if (ext === '.mp3') mimeType = 'audio/mpeg';
+      else if (ext === '.wav') mimeType = 'audio/wav';
+      else if (ext === '.ogg') mimeType = 'audio/ogg';
+      else if (ext === '.m4a' || ext === '.aac') mimeType = 'audio/mp4';
+      else if (ext === '.flac') mimeType = 'audio/flac';
+      else if (ext === '.png') mimeType = 'image/png';
+      else if (ext === '.jpg' || ext === '.jpeg') mimeType = 'image/jpeg';
+      else if (ext === '.webp') mimeType = 'image/webp';
+      else if (ext === '.gif') mimeType = 'image/gif';
+      else if (ext === '.svg') mimeType = 'image/svg+xml';
+      else if (ext === '.pdf') mimeType = 'application/pdf';
+
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Content-Type", mimeType);
+
+      const range = req.headers.range;
+      if (range) {
+        const parts = range.replace(/bytes=/, "").split("-");
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+
+        if (start >= fileSize || end >= fileSize || start > end) {
+          res.status(416).setHeader("Content-Range", `bytes */${fileSize}`).end();
+          return true;
+        }
+
+        const chunksize = end - start + 1;
+        res.status(206);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${fileSize}`);
+        res.setHeader("Content-Length", chunksize);
+
+        const stream = fs.createReadStream(filePath, { start, end });
+        stream.on("error", (err) => {
+          if (!res.headersSent) res.status(500).end();
+        });
+        stream.pipe(res);
+        return true;
+      } else {
+        res.setHeader("Content-Length", fileSize);
+        const stream = fs.createReadStream(filePath);
+        stream.on("error", (err) => {
+          if (!res.headersSent) res.status(500).end();
+        });
+        stream.pipe(res);
+        return true;
       }
-      return false;
     };
 
-    if (file?.storagePath && checkAndSend(file.storagePath)) return;
+    if (file?.storagePath && serveStreamWithRanges(file.storagePath, file.type)) return;
 
     if (file?.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
       const filename = path.basename(file.downloadUrl.split("?")[0]);
       const diskPath = path.join(uploadsDir, filename);
-      if (checkAndSend(diskPath)) return;
+      if (serveStreamWithRanges(diskPath, file?.type)) return;
     }
 
     try {
       const diskFiles = fs.readdirSync(uploadsDir);
       const matched = diskFiles.find((f) => f.includes(fileId));
-      if (matched && checkAndSend(path.join(uploadsDir, matched))) return;
+      if (matched && serveStreamWithRanges(path.join(uploadsDir, matched), file?.type)) return;
     } catch {}
 
     res.status(404).json({ error: "File not found for preview" });
