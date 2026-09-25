@@ -3184,7 +3184,7 @@ export default function App() {
                             uploadProgress: safeProgress,
                             uploadedBytes: bytesTransferred,
                             uploadSpeed: safeProgress === 100 ? undefined : (speed || f.uploadSpeed),
-                            isUploading: true,
+                            isUploading: safeProgress < 100,
                           };
                         }
                         return f;

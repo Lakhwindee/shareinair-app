@@ -1467,68 +1467,70 @@ export async function uploadFileUniversally(
     uploadedBytes: file.size,
   };
 
-  // 3. CRITICAL: AWAIT metadata sync to Firestore so it is 100% committed before uploadFileUniversally completes!
-  try {
-    const roomDocRef = doc(db, 'rooms', cleanCode);
-    const roomSnap = await getDoc(roomDocRef);
-    let currentFiles: any[] = [];
-    if (roomSnap.exists()) {
-      currentFiles = roomSnap.data().files || [];
-    }
+  // 3. Sync metadata to Firestore asynchronously in background so uploadFileUniversally returns instantly upon completion!
+  (async () => {
+    try {
+      const roomDocRef = doc(db, 'rooms', cleanCode);
+      const roomSnap = await getDoc(roomDocRef);
+      let currentFiles: any[] = [];
+      if (roomSnap.exists()) {
+        currentFiles = roomSnap.data().files || [];
+      }
 
-    const cleanItem = {
-      id: fileItem.id,
-      name: fileItem.name || 'File',
-      folderName: fileItem.folderName || '',
-      size: Number(fileItem.size) || 0,
-      type: fileItem.type || 'application/octet-stream',
-      category: fileItem.category || getFileCategory(fileItem.name || '', fileItem.type || ''),
-      uploadedAt: fileItem.uploadedAt || Date.now(),
-      thumbnailUrl: fileItem.thumbnailUrl || '',
-      downloadUrl: fileItem.downloadUrl || '',
-      storagePath: fileItem.storagePath || '',
-      dataUrl: inlineDataUrl || '',
-      isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
-      chunkCount: Number(fileItem.chunkCount) || 0,
-      uploaderId: fileItem.uploaderId || '',
-      uploaderName: fileItem.uploaderName || '',
-      uploaderColor: fileItem.uploaderColor || '',
-    };
-
-    const existingIdx = currentFiles.findIndex(
-      (f: any) =>
-        f.id === fileItem.id ||
-        (f.downloadUrl && fileItem.downloadUrl && f.downloadUrl === fileItem.downloadUrl) ||
-        (f.storagePath && fileItem.storagePath && f.storagePath === fileItem.storagePath) ||
-        (f.name === fileItem.name && Number(f.size) === Number(fileItem.size))
-    );
-
-    let updatedFiles: any[];
-    if (existingIdx >= 0) {
-      updatedFiles = [...currentFiles];
-      updatedFiles[existingIdx] = {
-        ...currentFiles[existingIdx],
-        ...cleanItem,
-        uploadedAt: currentFiles[existingIdx].uploadedAt || cleanItem.uploadedAt,
+      const cleanItem = {
+        id: fileItem.id,
+        name: fileItem.name || 'File',
+        folderName: fileItem.folderName || '',
+        size: Number(fileItem.size) || 0,
+        type: fileItem.type || 'application/octet-stream',
+        category: fileItem.category || getFileCategory(fileItem.name || '', fileItem.type || ''),
+        uploadedAt: fileItem.uploadedAt || Date.now(),
+        thumbnailUrl: fileItem.thumbnailUrl || '',
+        downloadUrl: fileItem.downloadUrl || '',
+        storagePath: fileItem.storagePath || '',
+        dataUrl: inlineDataUrl || '',
+        isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
+        chunkCount: Number(fileItem.chunkCount) || 0,
+        uploaderId: fileItem.uploaderId || '',
+        uploaderName: fileItem.uploaderName || '',
+        uploaderColor: fileItem.uploaderColor || '',
       };
-    } else {
-      updatedFiles = [...currentFiles, cleanItem];
-    }
 
-    await setDoc(
-      roomDocRef,
-      {
-        code: cleanCode,
-        isPaused: false,
-        isEnded: false,
-        updatedAt: Date.now(),
-        files: updatedFiles,
-      },
-      { merge: true }
-    );
-  } catch (fsSyncErr) {
-    console.warn('Failed to sync file metadata to Firestore room doc:', fsSyncErr);
-  }
+      const existingIdx = currentFiles.findIndex(
+        (f: any) =>
+          f.id === fileItem.id ||
+          (f.downloadUrl && fileItem.downloadUrl && f.downloadUrl === fileItem.downloadUrl) ||
+          (f.storagePath && fileItem.storagePath && f.storagePath === fileItem.storagePath) ||
+          (f.name === fileItem.name && Number(f.size) === Number(fileItem.size))
+      );
+
+      let updatedFiles: any[];
+      if (existingIdx >= 0) {
+        updatedFiles = [...currentFiles];
+        updatedFiles[existingIdx] = {
+          ...currentFiles[existingIdx],
+          ...cleanItem,
+          uploadedAt: currentFiles[existingIdx].uploadedAt || cleanItem.uploadedAt,
+        };
+      } else {
+        updatedFiles = [...currentFiles, cleanItem];
+      }
+
+      await setDoc(
+        roomDocRef,
+        {
+          code: cleanCode,
+          isPaused: false,
+          isEnded: false,
+          updatedAt: Date.now(),
+          files: updatedFiles,
+        },
+        { merge: true }
+      );
+    } catch (fsSyncErr) {
+      console.warn('Failed to sync file metadata to Firestore room doc:', fsSyncErr);
+    }
+  })();
 
   return fileItem;
 }
