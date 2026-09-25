@@ -160,22 +160,20 @@ export async function downloadFile(
     }
   }
 
-  // 4. Download URL / API Endpoints fallback list (prioritize direct HTTPS storage URLs first)
+  // 4. Download URL / API Endpoints fallback list (prioritize dedicated download API first to guarantee Content-Disposition attachment)
   const candidateUrls: string[] = [];
-  if (file.downloadUrl && file.downloadUrl.startsWith('http')) {
-    candidateUrls.push(file.downloadUrl);
-  }
   if (cleanCode && file.id) {
     candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/download`);
   }
-  if (file.downloadUrl && !file.downloadUrl.startsWith('http')) {
-    candidateUrls.push(file.downloadUrl);
+  if (file.downloadUrl) {
+    const sep = file.downloadUrl.includes('?') ? '&' : '?';
+    candidateUrls.push(`${file.downloadUrl}${sep}download=1&name=${encodeURIComponent(file.name)}`);
   }
   if (file.storagePath) {
     const fn = file.storagePath.split('/').pop()?.split('\\').pop();
     if (fn) {
-      candidateUrls.push(`/uploads/${fn}`);
-      candidateUrls.push(`/api/download/${fn}`);
+      candidateUrls.push(`/uploads/${fn}?download=1&name=${encodeURIComponent(file.name)}`);
+      candidateUrls.push(`/api/download/${fn}?name=${encodeURIComponent(file.name)}`);
     }
   }
 
@@ -183,13 +181,12 @@ export async function downloadFile(
   for (const rawUrl of candidateUrls) {
     if (!rawUrl) continue;
 
-    // For files under 50MB, fetch as Blob to guarantee proper browser download handling in iframes
-    if (file.size < 50 * 1024 * 1024) {
+    // For files under 100MB, fetch as Blob to guarantee proper browser download handling in iframes
+    if (file.size < 100 * 1024 * 1024) {
       try {
         const response = await fetch(rawUrl);
         if (response.ok) {
           const contentType = response.headers.get('content-type') || '';
-          // Avoid saving Vite SPA HTML or error JSON
           if (
             !contentType.includes('text/html') &&
             !contentType.includes('application/json')
@@ -204,16 +201,14 @@ export async function downloadFile(
       } catch (fetchErr) {
         console.warn(`Fetch blob attempt failed for ${rawUrl}:`, fetchErr);
       }
-    } else {
-      // Large file direct browser download trigger with attachment query
-      try {
-        const separator = rawUrl.includes('?') ? '&' : '?';
-        const downloadParamUrl = `${rawUrl}${separator}download=1&name=${encodeURIComponent(file.name)}`;
-        triggerBlobDownload(downloadParamUrl, file.name);
-        return;
-      } catch (directErr) {
-        console.warn(`Direct download trigger failed for ${rawUrl}:`, directErr);
-      }
+    }
+
+    // For large files (or blob fallback), trigger direct browser download via anchor
+    try {
+      triggerBlobDownload(rawUrl, file.name);
+      return;
+    } catch (directErr) {
+      console.warn(`Direct download trigger failed for ${rawUrl}:`, directErr);
     }
   }
 

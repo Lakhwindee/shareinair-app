@@ -59,11 +59,11 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
   // Candidate URLs in priority order for playback
   const candidateUrls = useCallback((): string[] => {
     const urls: string[] = [];
-    if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
-      urls.push(file.blobUrl);
-    }
     if (roomCode && file.id) {
       urls.push(`/api/rooms/${roomCode}/files/${file.id}/view`);
+    }
+    if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
+      urls.push(file.blobUrl);
     }
     if (file.downloadUrl) {
       urls.push(file.downloadUrl);
@@ -136,7 +136,7 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
     if (isPlaying) {
       controlsTimeoutRef.current = setTimeout(() => {
         setShowControls(false);
-      }, 3000);
+      }, 3500);
     }
   }, [isPlaying]);
 
@@ -254,7 +254,7 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
     }
   };
 
-  // Keyboard shortcuts (Space = Play/Pause, ArrowLeft/Right = Skip 5s, F = Fullscreen, M = Mute)
+  // Keyboard shortcuts
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -288,7 +288,7 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
     <AnimatePresence>
       <div
         id="crystal-video-modal-backdrop"
-        className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/75 backdrop-blur-xl transition-all"
+        className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/85 backdrop-blur-2xl transition-all"
         onClick={(e) => {
           if (e.target === e.currentTarget) {
             onClose();
@@ -298,83 +298,82 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
         <motion.div
           ref={containerRef}
           id="crystal-video-container"
-          initial={{ opacity: 0, scale: 0.94, y: 15 }}
+          initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: 15 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          exit={{ opacity: 0, scale: 0.95, y: 10 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           onMouseMove={resetControlsTimer}
           onTouchStart={resetControlsTimer}
-          className="relative w-full max-w-5xl rounded-3xl overflow-hidden bg-black/40 backdrop-blur-3xl border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.8)] flex flex-col justify-center items-center select-none group"
+          className="relative w-full max-w-5xl rounded-3xl overflow-hidden bg-black/20 backdrop-blur-3xl border border-white/10 shadow-[0_30px_90px_rgba(0,0,0,0.9)] flex flex-col justify-center items-center select-none group"
         >
-          {/* Subtle Ambient Glass Glow */}
-          <div className="absolute -top-32 -left-32 w-80 h-80 bg-rose-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-32 -right-32 w-80 h-80 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
-
-          {/* Video Element */}
+          {/* Video Stream Element */}
           <div
-            className="relative w-full flex items-center justify-center overflow-hidden cursor-pointer"
+            className="relative w-full flex items-center justify-center overflow-hidden cursor-pointer bg-black/40"
             onClick={togglePlay}
           >
-            <video
-              ref={videoRef}
-              src={activeUrl}
-              playsInline
-              preload="metadata"
-              crossOrigin="anonymous"
-              onTimeUpdate={() => {
-                if (videoRef.current) {
-                  setCurrentTime(videoRef.current.currentTime);
-                  if (videoRef.current.buffered.length > 0 && duration > 0) {
-                    const bufferedEnd = videoRef.current.buffered.end(videoRef.current.buffered.length - 1);
-                    setBufferedPct(Math.min(100, (bufferedEnd / duration) * 100));
+            {!mediaError && (
+              <video
+                ref={videoRef}
+                src={activeUrl}
+                playsInline
+                autoPlay
+                preload="auto"
+                crossOrigin="anonymous"
+                onTimeUpdate={() => {
+                  if (videoRef.current) {
+                    setCurrentTime(videoRef.current.currentTime);
+                    if (videoRef.current.buffered.length > 0 && duration > 0) {
+                      const bufferedEnd = videoRef.current.buffered.end(videoRef.current.buffered.length - 1);
+                      setBufferedPct(Math.min(100, (bufferedEnd / duration) * 100));
+                    }
                   }
-                }
-              }}
-              onLoadedMetadata={() => {
-                if (videoRef.current) {
-                  setDuration(videoRef.current.duration);
+                }}
+                onLoadedMetadata={() => {
+                  if (videoRef.current) {
+                    setDuration(videoRef.current.duration);
+                    setIsLoading(false);
+                    videoRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+                  }
+                }}
+                onWaiting={() => setIsLoading(true)}
+                onPlaying={() => {
                   setIsLoading(false);
-                  videoRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
-                }
-              }}
-              onWaiting={() => setIsLoading(true)}
-              onPlaying={() => {
-                setIsLoading(false);
-                setIsPlaying(true);
-              }}
-              onPause={() => setIsPlaying(false)}
-              onEnded={() => {
-                setIsPlaying(false);
-                setShowControls(true);
-              }}
-              onError={handleVideoError}
-              className="w-full max-h-[75vh] object-contain rounded-2xl transition-all"
-            />
+                  setIsPlaying(true);
+                }}
+                onPause={() => setIsPlaying(false)}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  setShowControls(true);
+                }}
+                onError={handleVideoError}
+                className="w-full max-h-[80vh] object-contain transition-all"
+              />
+            )}
 
             {/* Spinner Overlay */}
             {isLoading && !mediaError && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-xs pointer-events-none">
-                <div className="flex flex-col items-center gap-2 p-4 rounded-2xl bg-black/60 backdrop-blur-md border border-white/10">
+              <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-xs pointer-events-none">
+                <div className="flex flex-col items-center gap-2.5 p-5 rounded-2xl bg-black/70 backdrop-blur-md border border-white/15 shadow-2xl">
                   <Loader2 className="w-8 h-8 text-sky-400 animate-spin" />
-                  <span className="text-xs font-medium text-white/80">Buffering crystal stream...</span>
+                  <span className="text-xs font-semibold text-white/90">Streaming crystal video online...</span>
                 </div>
               </div>
             )}
 
-            {/* Fallback Screen for Unsupported Codecs */}
+            {/* Fallback Screen if unsupported */}
             {mediaError && (
-              <div className="flex flex-col items-center justify-center p-8 sm:p-12 text-center max-w-lg my-8 bg-slate-900/60 rounded-3xl border border-white/10">
+              <div className="w-full min-h-[420px] flex flex-col items-center justify-center p-8 sm:p-14 text-center bg-black/90 rounded-3xl border border-white/10">
                 <div className="p-4 bg-amber-500/10 rounded-2xl border border-amber-500/20 mb-3">
                   <VideoIcon className="w-10 h-10 text-amber-400" />
                 </div>
-                <h4 className="text-base font-bold text-white mb-1">Direct playback unsupported in browser</h4>
-                <p className="text-xs text-slate-400 mb-5 leading-relaxed">
-                  This video format uses a codec that your browser cannot stream inline. You can download the pristine file directly to play it smoothly in your system player.
+                <h4 className="text-base font-bold text-white mb-1">Direct stream codec unsupported</h4>
+                <p className="text-xs text-slate-400 mb-6 max-w-md leading-relaxed">
+                  This video format uses a codec that your current browser cannot decode inline. You can download the pristine file instantly to view it.
                 </p>
                 <button
                   onClick={handleDownload}
                   disabled={isDownloading}
-                  className="flex items-center gap-2 px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs rounded-xl shadow-lg shadow-sky-950/40 transition-all cursor-pointer"
+                  className="flex items-center gap-2 px-6 py-3 bg-sky-600 hover:bg-sky-500 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-xl shadow-sky-950/50 transition-all cursor-pointer"
                 >
                   {isDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                   Download Original ({formatFileSize(file.size)})
@@ -391,8 +390,8 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
                   exit={{ opacity: 0, scale: 0.8 }}
                   className="absolute inset-0 flex items-center justify-center pointer-events-none"
                 >
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md border border-white/30 flex items-center justify-center shadow-2xl text-white">
-                    <Play className="w-7 h-7 sm:w-9 sm:h-9 ml-1 fill-white text-white" />
+                  <div className="w-20 h-20 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md border border-white/30 flex items-center justify-center shadow-2xl text-white">
+                    <Play className="w-9 h-9 ml-1 fill-white text-white" />
                   </div>
                 </motion.div>
               )}
@@ -404,7 +403,7 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
             initial={{ opacity: 1, y: 0 }}
             animate={{ opacity: showControls ? 1 : 0, y: showControls ? 0 : -20 }}
             transition={{ duration: 0.2 }}
-            className="absolute top-0 inset-x-0 p-3 sm:p-4 flex items-center justify-between pointer-events-auto bg-gradient-to-b from-black/80 via-black/40 to-transparent backdrop-blur-xs"
+            className="absolute top-0 inset-x-0 p-3 sm:p-4 flex items-center justify-between pointer-events-auto bg-gradient-to-b from-black/90 via-black/40 to-transparent backdrop-blur-xs"
           >
             {/* File Info */}
             <div className="flex items-center gap-2.5 min-w-0 pr-3">
@@ -456,7 +455,7 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
             initial={{ opacity: 1, y: 0 }}
             animate={{ opacity: showControls ? 1 : 0, y: showControls ? 0 : 20 }}
             transition={{ duration: 0.2 }}
-            className="absolute bottom-0 inset-x-0 p-3 sm:p-4 flex flex-col gap-2.5 pointer-events-auto bg-gradient-to-t from-black/85 via-black/45 to-transparent backdrop-blur-xs"
+            className="absolute bottom-0 inset-x-0 p-3 sm:p-4 flex flex-col gap-2.5 pointer-events-auto bg-gradient-to-t from-black/90 via-black/50 to-transparent backdrop-blur-xs"
           >
             {/* Scrubber Progress Bar */}
             <div
