@@ -3092,7 +3092,7 @@ export default function App() {
         category: getFileCategory(displayName, file.type),
         uploadedAt: baseUploadTime + (fileList.length - i),
         blobUrl: localBlobUrl,
-        isUploading: i === 0,
+        isUploading: true,
         uploadProgress: 0,
         uploadedBytes: 0,
         uploadSpeed: i === 0 ? undefined : 'Queued',
@@ -3120,14 +3120,14 @@ export default function App() {
             continue;
           }
 
-          // Mark as actively uploading (remove "Queued" status)
+          // Immediately mark as actively uploading (remove "Queued" status)
           setActiveRoom((prev) => {
             if (!prev) return null;
             return {
               ...prev,
               files: prev.files.map((f) => {
                 if (f.id === tempId) {
-                  return { ...f, uploadSpeed: undefined };
+                  return { ...f, isUploading: true, uploadSpeed: undefined, uploadProgress: 0 };
                 }
                 return f;
               }),
