@@ -34,12 +34,18 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
   const [roomNameInput, setRoomNameInput] = useState('');
   const [selectedDuration, setSelectedDuration] = useState<number>(1);
   const [isCodeFocused, setIsCodeFocused] = useState<boolean>(false);
+  const [userTyped, setUserTyped] = useState<boolean>(false);
 
-  const isJoining = isCodeFocused || existingCode.trim().length > 0;
+  // Only fade room name & duration when user is explicitly typing or focused on joining with a code
+  const isJoining = !isGenerating && !isLoading && (
+    isCodeFocused ||
+    (userTyped && existingCode.trim().length > 0 && (!generatedCode || existingCode.trim() !== generatedCode))
+  );
 
   useEffect(() => {
     if (generatedCode) {
       setExistingCode(generatedCode);
+      setUserTyped(false);
     }
   }, [generatedCode]);
 
@@ -75,6 +81,7 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
     if (joinError && onClearError) {
       onClearError();
     }
+    setUserTyped(true);
     setExistingCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
   };
 
