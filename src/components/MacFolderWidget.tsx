@@ -259,30 +259,6 @@ export const MacFolderWidget: React.FC<MacFolderWidgetProps> = ({
       }}
       className="group relative w-full cursor-pointer select-none pt-2 sm:pt-2.5 pb-0.5 sm:pb-1 transition-all"
     >
-      {/* 4D Stable Animated Floating Download Badge on Top-Right Corner (Zero Overlap) */}
-      {count > 0 && (
-        <motion.div
-          initial={{ scale: 0.85, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1, y: [0, -3.5, 0], rotateZ: [0, 1, 0] }}
-          transition={{
-            y: { repeat: Infinity, duration: 3, ease: "easeInOut" },
-            rotateZ: { repeat: Infinity, duration: 4, ease: "easeInOut" }
-          }}
-          whileHover={{ scale: 1.18, rotateX: -8, rotateY: 8, z: 35 }}
-          whileTap={{ scale: 0.92 }}
-          onClick={(e) => {
-            e.stopPropagation();
-            onDownloadFolder?.();
-          }}
-          className="absolute -top-1.5 right-1 z-40 bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-white p-1.5 sm:p-2 rounded-xl shadow-[0_12px_28px_rgba(16,185,129,0.55)] border border-emerald-300/60 backdrop-blur-md flex items-center justify-center cursor-pointer group/badge"
-          title={`Download Folder (${count} items)`}
-        >
-          <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)] transition-transform group-hover/badge:scale-110" />
-          <span className="absolute -bottom-6 right-0 bg-slate-900/95 text-emerald-300 text-[9px] font-extrabold px-1.5 py-0.5 rounded shadow-xl border border-emerald-500/30 opacity-0 group-hover/badge:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-50">
-            Download ({count})
-          </span>
-        </motion.div>
-      )}
       {/* Long-Press Download Folder Menu Overlay */}
       {showFolderMenu && (
         <div className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-xl rounded-2xl flex flex-col items-center justify-center p-3 text-center border border-sky-400/50 shadow-2xl animate-in fade-in duration-150">

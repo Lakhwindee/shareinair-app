@@ -3058,8 +3058,8 @@ export default function App() {
 
     setIsUploading(true);
 
-    // High-performance concurrency: 3 files upload in parallel simultaneously
-    const MAX_CONCURRENT_FILES = Math.min(3, Math.max(1, fileList.length));
+    // Sequential one-by-one upload pipeline: files upload one at a time, and the next file starts immediately with zero delay
+    const MAX_CONCURRENT_FILES = 1;
 
     // Create immediate optimistic entries
     const optimisticFiles: FileItem[] = [];
@@ -3092,10 +3092,10 @@ export default function App() {
         category: getFileCategory(displayName, file.type),
         uploadedAt: baseUploadTime + (fileList.length - i),
         blobUrl: localBlobUrl,
-        isUploading: true,
+        isUploading: i === 0,
         uploadProgress: 0,
         uploadedBytes: 0,
-        uploadSpeed: i < MAX_CONCURRENT_FILES ? undefined : 'Queued',
+        uploadSpeed: i === 0 ? undefined : 'Queued',
         uploaderId,
         uploaderName,
         uploaderColor,

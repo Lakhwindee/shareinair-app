@@ -575,15 +575,17 @@ export async function deleteMemberFilesFromFirestore(
 /**
  * Creates a fast thumbnail for images to eliminate broken previews
  */
-export function createFastImageThumbnail(file: File, maxDim = 200): Promise<string> {
+export function createFastImageThumbnail(file: File, maxDim = 120): Promise<string> {
   return new Promise((resolve) => {
     if (!file.type.startsWith('image/')) {
       return resolve('');
     }
+    const timer = setTimeout(() => resolve(''), 200);
     const reader = new FileReader();
     reader.onload = (e) => {
       const img = new Image();
       img.onload = () => {
+        clearTimeout(timer);
         let { width, height } = img;
         if (width > height) {
           if (width > maxDim) {
@@ -602,15 +604,15 @@ export function createFastImageThumbnail(file: File, maxDim = 200): Promise<stri
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.65));
+          resolve(canvas.toDataURL('image/jpeg', 0.6));
         } else {
           resolve('');
         }
       };
-      img.onerror = () => resolve('');
+      img.onerror = () => { clearTimeout(timer); resolve(''); };
       img.src = e.target?.result as string;
     };
-    reader.onerror = () => resolve('');
+    reader.onerror = () => { clearTimeout(timer); resolve(''); };
     reader.readAsDataURL(file);
   });
 }
@@ -935,19 +937,8 @@ export async function uploadLargeFileInHttpChunks(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // 1. Check if we are resuming an upload
+  // 1. Fresh file upload starts immediately (no pre-flight network roundtrip)
   let receivedChunks = new Set<number>();
-  try {
-    const statusRes = await fetch(`/api/rooms/${cleanCode}/chunk-upload-status/${fileId}`);
-    if (statusRes.ok) {
-      const data = await statusRes.json();
-      if (data.receivedChunks && Array.isArray(data.receivedChunks)) {
-        receivedChunks = new Set(data.receivedChunks);
-      }
-    }
-  } catch (err) {
-    // Ignore error, assume fresh upload
-  }
 
   // Track progress per individual chunk to guarantee strictly monotonic progress with zero resets
   const chunkBytesLoaded: number[] = new Array(totalChunks).fill(0);
