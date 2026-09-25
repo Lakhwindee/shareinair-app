@@ -59,14 +59,14 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
   // Candidate URLs in priority order for playback
   const candidateUrls = useCallback((): string[] => {
     const urls: string[] = [];
+    if (file.downloadUrl) {
+      urls.push(file.downloadUrl);
+    }
     if (roomCode && file.id) {
       urls.push(`/api/rooms/${roomCode}/files/${file.id}/view`);
     }
     if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
       urls.push(file.blobUrl);
-    }
-    if (file.downloadUrl) {
-      urls.push(file.downloadUrl);
     }
     if (file.dataUrl && file.dataUrl.startsWith('data:')) {
       urls.push(file.dataUrl);
@@ -113,7 +113,8 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
   }, [file.id, isOpen]);
 
   // Handle URL fallback on video error
-  const handleVideoError = () => {
+  const handleVideoError = (e: any) => {
+    console.warn('Video error on source:', activeUrl, videoRef.current?.error, e);
     if (urlIndex + 1 < candidates.length) {
       const nextIdx = urlIndex + 1;
       setUrlIndex(nextIdx);

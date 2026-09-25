@@ -516,8 +516,19 @@ async function startServer() {
   // Serve static uploads with 404 protection (NEVER fall through to Vite SPA index.html)
   app.use("/uploads", express.static(uploadsDir, {
     setHeaders: (res, filePath) => {
-      // Allow range requests and video streaming
+      // Allow range requests and video streaming with explicit MIME types
       res.setHeader("Accept-Ranges", "bytes");
+      const ext = path.extname(filePath).toLowerCase();
+      if (ext === '.mp4') res.setHeader('Content-Type', 'video/mp4');
+      else if (ext === '.webm') res.setHeader('Content-Type', 'video/webm');
+      else if (ext === '.mov') res.setHeader('Content-Type', 'video/quicktime');
+      else if (ext === '.mkv') res.setHeader('Content-Type', 'video/x-matroska');
+      else if (ext === '.avi') res.setHeader('Content-Type', 'video/x-msvideo');
+      else if (ext === '.3gp') res.setHeader('Content-Type', 'video/3gpp');
+      else if (ext === '.ogv') res.setHeader('Content-Type', 'video/ogg');
+      else if (ext === '.mp3') res.setHeader('Content-Type', 'audio/mpeg');
+      else if (ext === '.wav') res.setHeader('Content-Type', 'audio/wav');
+      else if (ext === '.m4a' || ext === '.aac') res.setHeader('Content-Type', 'audio/mp4');
     }
   }));
   app.all("/uploads/*", (_req, res) => {
