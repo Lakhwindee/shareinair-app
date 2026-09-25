@@ -3058,6 +3058,9 @@ export default function App() {
 
     setIsUploading(true);
 
+    // High-performance concurrency: 3 files upload in parallel simultaneously
+    const MAX_CONCURRENT_FILES = Math.min(3, Math.max(1, fileList.length));
+
     // Create immediate optimistic entries
     const optimisticFiles: FileItem[] = [];
     const baseUploadTime = Date.now();
@@ -3092,7 +3095,7 @@ export default function App() {
         isUploading: true,
         uploadProgress: 0,
         uploadedBytes: 0,
-        uploadSpeed: i === 0 ? undefined : 'Queued',
+        uploadSpeed: i < MAX_CONCURRENT_FILES ? undefined : 'Queued',
         uploaderId,
         uploaderName,
         uploaderColor,
@@ -3104,13 +3107,6 @@ export default function App() {
     const results: (FileItem | null)[] = new Array(fileList.length).fill(null);
 
     try {
-      // High-performance concurrency pipeline:
-      // Files >= 8MB (or if any large file is present) run 1 at a time sequentially.
-      // Each large file runs 6 parallel HTTP chunk streams, fully saturating the user's upload bandwidth!
-      // Small files (< 8MB) can run up to 2 concurrently.
-      const hasLargeFiles = fileList.some((f) => f.size > 8 * 1024 * 1024);
-      const MAX_CONCURRENT_FILES = hasLargeFiles ? 1 : 2;
-
       let currentIndex = 0;
 
       const uploadWorker = async () => {
@@ -3247,25 +3243,28 @@ export default function App() {
             });
             results[i] = finalizedFile;
 
-            // Instantly sync individual completed file to Firestore & Server so Receiver sees it right away!
-            try {
-              const latestRoomSnap = await getRoomFromFirestore(activeRoom.code);
-              const existingFsFiles = latestRoomSnap?.files || [];
-              const filteredFsFiles = existingFsFiles.filter((f) => f.id !== finalizedFile.id);
-              await createOrUpdateRoomInFirestore({
-                ...activeRoom,
-                files: [finalizedFile, ...filteredFsFiles],
-                updatedAt: Date.now(),
-              });
-              fetch(`/api/rooms/${activeRoom.code}/files`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  files: [finalizedFile],
-                  allowMemberUploads: activeRoom.allowMemberUploads === true,
-                }),
-              }).catch(() => {});
-            } catch {}
+            // Instantly sync individual completed file in background (non-blocking so next waiting file starts with zero delay!)
+            const targetRoomCode = activeRoom.code;
+            (async () => {
+              try {
+                const latestRoomSnap = await getRoomFromFirestore(targetRoomCode);
+                const existingFsFiles = latestRoomSnap?.files || [];
+                const filteredFsFiles = existingFsFiles.filter((f) => f.id !== finalizedFile.id);
+                createOrUpdateRoomInFirestore({
+                  ...activeRoom,
+                  files: [finalizedFile, ...filteredFsFiles],
+                  updatedAt: Date.now(),
+                }).catch(() => {});
+                fetch(`/api/rooms/${targetRoomCode}/files`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    files: [finalizedFile],
+                    allowMemberUploads: activeRoom.allowMemberUploads === true,
+                  }),
+                }).catch(() => {});
+              } catch {}
+            })();
 
           } catch (uploadErr: any) {
             console.error('Upload failed:', uploadErr);
