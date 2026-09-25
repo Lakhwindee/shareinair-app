@@ -33,6 +33,9 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
   const [existingCode, setExistingCode] = useState('');
   const [roomNameInput, setRoomNameInput] = useState('');
   const [selectedDuration, setSelectedDuration] = useState<number>(1);
+  const [isCodeFocused, setIsCodeFocused] = useState<boolean>(false);
+
+  const isJoining = isCodeFocused || existingCode.trim().length > 0;
 
   useEffect(() => {
     if (generatedCode) {
@@ -83,7 +86,7 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
   return (
     <div
       id="generate-code-step-container"
-      className="w-full max-w-[360px] sm:max-w-[420px] mx-auto px-3 pt-1 sm:pt-2 pb-4 flex flex-col items-center justify-start relative"
+      className="w-full max-w-[360px] sm:max-w-[420px] mx-auto px-3 pt-1 sm:pt-2 pb-4 flex flex-col items-center justify-start relative max-h-[88vh] overflow-y-auto"
     >
       {/* Smooth Transparent Room Entry Transition Overlay */}
       <AnimatePresence>
@@ -127,11 +130,11 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
         )}
       </AnimatePresence>
 
-      <div className="w-full bg-white/[0.08] backdrop-blur-xl border border-white/25 rounded-3xl p-5 sm:p-6 shadow-2xl shadow-black/25 text-center flex flex-col items-center relative text-white">
+      <div className="w-full bg-white/[0.08] backdrop-blur-xl border border-white/25 rounded-3xl p-4 sm:p-5 shadow-2xl shadow-black/25 text-center flex flex-col items-center relative text-white overflow-y-auto">
         <button
           id="btn-back-to-folder"
           onClick={onBack}
-          className="absolute top-4 left-4 p-2 rounded-xl text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md"
+          className="absolute top-3.5 left-3.5 p-2 rounded-xl text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md"
           title="Back to Sharing Room"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -141,7 +144,7 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
           <button
             id="btn-open-guide-step"
             onClick={onOpenGuide}
-            className="absolute top-4 right-4 p-2 rounded-xl text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md flex items-center gap-1 text-[11px] font-bold"
+            className="absolute top-3.5 right-3.5 p-2 rounded-xl text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md flex items-center gap-1 text-[11px] font-bold"
             title="How It Works Guide"
           >
             <HelpCircle className="w-4 h-4 text-sky-300" />
@@ -149,29 +152,29 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
           </button>
         )}
 
-        <div className="w-12 h-12 rounded-2xl bg-white/[0.12] border border-white/25 flex items-center justify-center text-white shadow-md mb-2 mt-0.5 backdrop-blur-md">
-          <KeyRound className="w-6 h-6 text-white drop-shadow" />
+        <div className="w-10 h-10 rounded-2xl bg-white/[0.12] border border-white/25 flex items-center justify-center text-white shadow-md mb-1.5 mt-0.5 backdrop-blur-md">
+          <KeyRound className="w-5 h-5 text-white drop-shadow" />
         </div>
 
-        <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
+        <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
           Create or Join Room
         </h2>
-        <p className="text-xs sm:text-sm text-white/90 font-medium mt-1.5 max-w-[310px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+        <p className="text-[11px] sm:text-xs text-white/90 font-medium mt-1 max-w-[300px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
           Enter a 6-digit key to connect, or generate a fresh room instantly.
         </p>
 
-        <div className="w-full mt-4">
-          <form onSubmit={handleJoinSubmit} className="flex flex-col gap-3.5 w-full">
+        <div className="w-full mt-3">
+          <form onSubmit={handleJoinSubmit} className="flex flex-col gap-2.5 w-full">
             {/* Optional Room Name Input */}
-            <div className="w-full flex flex-col items-start gap-1.5">
+            <div className={`w-full flex flex-col items-start gap-1 transition-all duration-300 ${isJoining ? 'opacity-30 pointer-events-none blur-[0.3px]' : 'opacity-100'}`}>
               <div className="w-full flex items-center justify-between px-1">
                 <label
                   htmlFor="input-custom-room-name"
-                  className="text-xs font-bold text-white flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+                  className="text-[11px] font-bold text-white flex items-center gap-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
                 >
-                  <Tag className="w-3.5 h-3.5 text-white" />
+                  <Tag className="w-3 h-3 text-white" />
                   <span className="text-white">Room Name</span>
-                  <span className="text-[11px] font-normal text-white/80">(Optional)</span>
+                  <span className="text-[10px] font-normal text-white/80">(Optional)</span>
                 </label>
                 <span className="text-[10px] text-white/80 font-medium drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                   Auto-assigned if empty
@@ -185,7 +188,7 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                   placeholder="e.g. Rahul's Wedding, Office Files..."
                   value={roomNameInput}
                   onChange={(e) => setRoomNameInput(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-black/30 backdrop-blur-md border border-white/20 focus:border-white/60 focus:bg-black/40 rounded-xl text-left text-xs sm:text-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-white/20 transition-all shadow-inner font-medium"
+                  className="w-full px-3 py-2 bg-black/30 backdrop-blur-md border border-white/20 focus:border-white/60 focus:bg-black/40 rounded-xl text-left text-xs text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-white/20 transition-all shadow-inner font-medium"
                 />
               </div>
             </div>
@@ -199,7 +202,9 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                 placeholder="E.G. 482937"
                 value={existingCode}
                 onChange={handleInputChange}
-                className={`w-full px-4 py-3 bg-black/35 backdrop-blur-md border rounded-xl text-center font-mono font-black text-xl text-white placeholder-white/50 uppercase tracking-widest focus:outline-none transition-all shadow-inner ${
+                onFocus={() => setIsCodeFocused(true)}
+                onBlur={() => setIsCodeFocused(false)}
+                className={`w-full px-4 py-2.5 bg-black/35 backdrop-blur-md border rounded-xl text-center font-mono font-black text-lg text-white placeholder-white/50 uppercase tracking-widest focus:outline-none transition-all shadow-inner ${
                   joinError
                     ? 'border-rose-400 focus:border-rose-300 bg-rose-950/40 text-white ring-2 ring-rose-500/20'
                     : 'border-white/25 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/30'
@@ -211,7 +216,11 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               id="btn-submit-existing-code"
               type="submit"
               disabled={existingCode.trim().length !== 6 || isLoading}
-              className="w-full py-3 px-5 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:from-sky-600 active:to-blue-700 disabled:from-slate-800/80 disabled:to-slate-800/80 disabled:text-white/40 text-white font-extrabold text-sm rounded-xl shadow-lg shadow-sky-500/30 hover:shadow-sky-400/50 transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className={`w-full py-2.5 px-4 font-extrabold text-xs sm:text-sm rounded-xl shadow-lg transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] ${
+                existingCode.trim().length === 6
+                  ? 'bg-sky-400 hover:bg-sky-300 active:bg-sky-500 text-white shadow-sky-400/40 hover:shadow-sky-400/60 border border-sky-200'
+                  : 'bg-white/[0.08] hover:bg-white/[0.15] active:bg-white/[0.2] border border-white/15 hover:border-white/30 text-white/50 shadow-md backdrop-blur-md'
+              }`}
             >
               {isLoading ? (
                 <>
@@ -226,12 +235,29 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               )}
             </button>
 
+            <button
+              id="btn-generate-code-alone"
+              type="button"
+              onClick={handleTriggerGenerate}
+              disabled={isGenerating || isLoading}
+              className="w-full py-2.5 px-4 bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border border-slate-600 rounded-xl font-extrabold text-xs sm:text-sm text-white flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none"
+            >
+              {isGenerating ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-white/80" />
+                  <span className="text-white/90 font-medium">Generating Code...</span>
+                </>
+              ) : (
+                <span className="text-white/90 font-medium">Generate Code</span>
+              )}
+            </button>
+
             {joinError && (
               <motion.div
                 id="msg-code-error"
                 initial={{ opacity: 0, y: -4, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                className="mt-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-500/50 text-white text-xs font-semibold shadow-md text-center backdrop-blur-md"
+                className="mt-0.5 flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl bg-rose-950/80 border border-rose-500/50 text-white text-xs font-semibold shadow-md text-center backdrop-blur-md"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
                 <span className="text-white">{joinError}</span>
@@ -240,17 +266,17 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
           </form>
         </div>
 
-        <div className="mt-4 pt-3.5 border-t border-white/15 w-full flex flex-col gap-2.5">
-          <div className="w-full flex flex-col items-start gap-1.5">
+        <div className={`mt-3 pt-3 border-t border-white/15 w-full flex flex-col gap-2 transition-all duration-300 ${isJoining ? 'opacity-30 pointer-events-none blur-[0.3px]' : 'opacity-100'}`}>
+          <div className="w-full flex flex-col items-start gap-1">
             <div className="flex items-center justify-between w-full">
-              <span className="text-xs font-bold text-white flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+              <span className="text-[11px] font-bold text-white flex items-center gap-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                 Room Duration / Expiry
               </span>
               <span className="text-[10px] font-extrabold text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                 Up to 90 Days (3 Months)
               </span>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 w-full">
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1 w-full">
               {[
                 { days: 1, label: '1 Day', isFree: true },
                 { days: 3, label: '3 Days', isFree: false },
@@ -274,7 +300,7 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                         setSelectedDuration(opt.days);
                       }
                     }}
-                    className={`py-1.5 px-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer backdrop-blur-md flex items-center justify-center gap-1 ${
+                    className={`py-1 px-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer backdrop-blur-md flex items-center justify-center gap-1 ${
                       isSelected
                         ? opt.highlight
                           ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md border border-amber-300 shadow-amber-500/30'
@@ -293,23 +319,6 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               })}
             </div>
           </div>
-
-          <button
-            id="btn-generate-code-alone"
-            type="button"
-            onClick={handleTriggerGenerate}
-            disabled={isGenerating || isLoading}
-            className="w-full py-2.5 sm:py-3 px-4 bg-white/[0.12] hover:bg-white/[0.22] active:bg-white/[0.28] border border-white/25 hover:border-white/50 rounded-xl font-bold text-xs sm:text-sm text-white flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none mt-1 backdrop-blur-md"
-          >
-            {isGenerating ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin text-white" />
-                <span className="text-white font-bold">Generating Code...</span>
-              </>
-            ) : (
-              <span className="text-white font-bold">Generate Code</span>
-            )}
-          </button>
         </div>
       </div>
     </div>
