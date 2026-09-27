@@ -96,6 +96,20 @@ export const TermsModal: React.FC<TermsModalProps> = ({ isOpen, onClose }) => {
               </p>
             </div>
 
+            {/* Section 5: Google AdSense, Cookies & Advertising Disclosure */}
+            <div className="space-y-2 p-4 rounded-2xl bg-sky-950/30 border border-sky-500/20">
+              <div className="flex items-center gap-2 text-white font-bold text-base">
+                <ShieldCheck className="w-4 h-4 text-sky-400" />
+                <h3>5. Advertising, Google AdSense & Cookies Policy</h3>
+              </div>
+              <p className="text-xs sm:text-sm text-white/80 pl-6 leading-relaxed">
+                ShareInAir uses Google AdSense to display advertisements. Third-party vendors, including Google, use cookies to serve ads based on a user's prior visits to this website or other websites. Google's use of advertising cookies enables it and its partners to serve ads to users based on their visit to our site and/or other sites on the Internet.
+              </p>
+              <p className="text-xs sm:text-sm text-white/80 pl-6 leading-relaxed">
+                Users may opt out of personalized advertising by visiting Google's <a href="https://www.google.com/settings/ads" target="_blank" rel="noopener noreferrer" className="text-sky-300 underline font-semibold hover:text-sky-200">Ads Settings</a>. Alternatively, you can opt out of third-party vendors' use of cookies for personalized advertising by visiting <a href="https://www.aboutads.info" target="_blank" rel="noopener noreferrer" className="text-sky-300 underline font-semibold hover:text-sky-200">aboutads.info</a>.
+              </p>
+            </div>
+
             {/* Legal Entity Information */}
             <div className="p-4 bg-white/[0.04] rounded-2xl border border-white/15 text-xs space-y-1 text-white/80">
               <p className="font-bold text-white uppercase tracking-wider text-[11px] mb-1">

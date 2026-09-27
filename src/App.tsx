@@ -3954,38 +3954,73 @@ export default function App() {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="w-full h-full flex flex-col items-center justify-start min-h-0 overflow-visible pt-1 sm:pt-2"
+                className="w-full h-full flex flex-col items-center justify-between min-h-0 overflow-visible pt-1 sm:pt-2"
               >
-                <SharingRoomFolderStep
-                  isPro={isPro}
-                  onOpenFolder={() => {
-                    const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
-                    if (!isPro && hasActiveRoom) {
-                      setShowPricingModal(true);
-                      addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
-                      return;
-                    }
-                    setGeneratedCode('');
-                    setStep('code');
-                  }}
-                  onCreateNewRoom={() => {
-                    const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
-                    if (!isPro && hasActiveRoom) {
-                      setShowPricingModal(true);
-                      addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
-                      return;
-                    }
-                    setGeneratedCode('');
-                    setStep('code');
-                  }}
-                  onOpenPricing={() => setShowPricingModal(true)}
-                  activeRoom={activeRoom}
-                  hostedRooms={hostedRooms}
-                  userRole={userRole}
-                  onResumeRoom={handleResumeRoom}
-                  onEndSession={handleTryEndSession}
-                  onEndAllSessions={handleTryEndAllSessions}
-                />
+                <div className="w-full flex-1 flex flex-col items-center justify-start min-h-0">
+                  <SharingRoomFolderStep
+                    isPro={isPro}
+                    onOpenFolder={() => {
+                      const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
+                      if (!isPro && hasActiveRoom) {
+                        setShowPricingModal(true);
+                        addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
+                        return;
+                      }
+                      setGeneratedCode('');
+                      setStep('code');
+                    }}
+                    onCreateNewRoom={() => {
+                      const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
+                      if (!isPro && hasActiveRoom) {
+                        setShowPricingModal(true);
+                        addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
+                        return;
+                      }
+                      setGeneratedCode('');
+                      setStep('code');
+                    }}
+                    onOpenPricing={() => setShowPricingModal(true)}
+                    activeRoom={activeRoom}
+                    hostedRooms={hostedRooms}
+                    userRole={userRole}
+                    onResumeRoom={handleResumeRoom}
+                    onEndSession={handleTryEndSession}
+                    onEndAllSessions={handleTryEndAllSessions}
+                  />
+                </div>
+
+                {/* Footer Legal & Policy Bar for Google AdSense Compliance */}
+                <footer className="w-full shrink-0 py-2.5 px-4 flex items-center justify-center gap-3 sm:gap-6 text-[11px] text-white/50 border-t border-white/10 bg-black/20 backdrop-blur-md">
+                  <span>&copy; {new Date().getFullYear()} ShareInAir</span>
+                  <span>&bull;</span>
+                  <button
+                    onClick={() => setShowTermsModal(true)}
+                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
+                  >
+                    Privacy Policy
+                  </button>
+                  <span>&bull;</span>
+                  <button
+                    onClick={() => setShowTermsModal(true)}
+                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
+                  >
+                    Terms of Service
+                  </button>
+                  <span>&bull;</span>
+                  <button
+                    onClick={() => setShowTermsModal(true)}
+                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
+                  >
+                    Cookies & Ads
+                  </button>
+                  <span>&bull;</span>
+                  <a
+                    href="mailto:support@shareinair.com"
+                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
+                  >
+                    Contact
+                  </a>
+                </footer>
               </motion.div>
             ) : step === 'code' ? (
               /* STEP 3: Jab uspe click kro to fir code wala aye */
