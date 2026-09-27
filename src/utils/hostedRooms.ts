@@ -14,12 +14,32 @@ export function getHostedRooms(): HostedRoomSummary[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
 
-    // Filter out rooms that have been ended
+    const now = Date.now();
+    // Filter out rooms that have been ended OR empty rooms older than 5 minutes
     const validRooms = parsed.filter((r) => {
       if (!r || !r.code) return false;
-      const ended = localStorage.getItem('airshare_ended_' + r.code);
-      return !ended;
+      const cleanCode = r.code.trim().toUpperCase();
+      const ended = localStorage.getItem('airshare_ended_' + cleanCode);
+      if (ended) return false;
+
+      // 5-minute timeout for empty rooms without uploaded files
+      const fileCount = typeof r.fileCount === 'number' ? r.fileCount : 0;
+      const lastActive = r.updatedAt || r.createdAt || now;
+      if (fileCount === 0 && cleanCode !== 'AIR888' && now - lastActive >= 5 * 60 * 1000) {
+        try {
+          localStorage.removeItem('airshare_cached_room_' + cleanCode);
+          localStorage.removeItem('airshare_is_host_' + cleanCode);
+          localStorage.setItem('airshare_ended_' + cleanCode, 'true');
+        } catch {}
+        return false;
+      }
+
+      return true;
     });
+
+    if (validRooms.length !== parsed.length) {
+      localStorage.setItem(HOSTED_ROOMS_KEY, JSON.stringify(validRooms));
+    }
 
     return validRooms;
   } catch (err) {

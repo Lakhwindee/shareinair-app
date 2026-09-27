@@ -215,6 +215,17 @@ export function subscribeToRoom(
           return;
         }
 
+        const fileCount = Array.isArray(data.files) ? data.files.length : 0;
+        const now = Date.now();
+        const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
+        const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
+        const lastActive = Math.max(created, updated);
+        if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
+          deleteDoc(roomDocRef).catch(() => {});
+          onRoomEnded('This room was automatically closed because no files were uploaded within 5 minutes.');
+          return;
+        }
+
         const roomData: Room = {
           code: data.code || cleanCode,
           roomName: data.roomName || `Room #${cleanCode}`,
@@ -340,6 +351,19 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
       if (roomSnap.exists()) {
         const data = roomSnap.data();
         if (data && !data.isEnded) {
+          const fileCount = Array.isArray(data.files) ? data.files.length : 0;
+          const now = Date.now();
+          const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
+          const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
+          const lastActive = Math.max(created, updated);
+
+          if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
+            try {
+              deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
+            } catch {}
+            return null;
+          }
+
           return {
             code: data.code || cleanCode,
             roomName: data.roomName || `Room #${cleanCode}`,

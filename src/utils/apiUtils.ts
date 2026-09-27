@@ -98,6 +98,14 @@ export async function safeFetchJson<T = any>(
   try {
     const res = await fetch(input, init);
     if (!res.ok) {
+      if (res.status === 410) {
+        try {
+          const body = await res.json();
+          return body as T;
+        } catch {
+          return { isEnded: true, status: 410 } as unknown as T;
+        }
+      }
       if (res.status === 404 || res.status === 405) {
         // API route not implemented on host
         const ct = res.headers.get('content-type') || '';

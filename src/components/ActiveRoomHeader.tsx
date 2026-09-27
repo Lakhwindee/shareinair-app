@@ -489,7 +489,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -6, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute top-full left-0 sm:left-1/2 sm:-translate-x-1/2 mt-2 w-52 sm:w-56 p-1.5 rounded-2xl bg-slate-900/90 border border-white/20 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-1 text-left"
+                    className="absolute top-full left-0 sm:left-1/2 sm:-translate-x-1/2 mt-2 w-44 sm:w-48 p-1 rounded-xl bg-slate-950/10 border border-white/15 shadow-[0_15px_30px_rgba(0,0,0,0.5)] backdrop-blur-md z-50 flex flex-col gap-0.5 text-left"
                   >
                     <button
                       id="btn-upload-choice-files"
@@ -509,6 +509,8 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         <span className="text-[10px] text-slate-400 truncate">Select single or multiple files</span>
                       </div>
                     </button>
+
+                    <div className="h-px bg-white/15 my-1 mx-2" />
 
                     <button
                       id="btn-upload-choice-folder"
@@ -905,7 +907,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -6, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="fixed top-24 left-4 right-4 max-w-xs mx-auto p-1.5 rounded-2xl bg-slate-900/95 border border-white/20 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-1 text-left"
+                    className="fixed top-28 left-1/2 -translate-x-1/2 w-48 p-1 rounded-xl bg-slate-950/20 border border-white/20 shadow-[0_20px_40px_rgba(0,0,0,0.6)] backdrop-blur-md z-50 flex flex-col gap-0.5 text-left"
                   >
                     <button
                       id="btn-upload-choice-files-mobile"
@@ -925,6 +927,8 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         <span className="text-[10px] text-slate-400 truncate">Select files</span>
                       </div>
                     </button>
+
+                    <div className="h-px bg-white/15 my-1 mx-2" />
 
                     <button
                       id="btn-upload-choice-folder-mobile"

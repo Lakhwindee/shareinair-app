@@ -33,38 +33,7 @@
         "isHost": true,
         "joinedAt": 1789588810608,
         "canUpload": true,
-        "lastSeen": 1789595026062
-      }
-    ],
-    "hostId": "host",
-    "hostName": "Host"
-  },
-  {
-    "code": "411220",
-    "isPaused": false,
-    "isEnded": false,
-    "allowMemberUploads": true,
-    "createdAt": 1789589969379,
-    "updatedAt": 1789590504940,
-    "files": [],
-    "members": [
-      {
-        "id": "host",
-        "name": "Host",
-        "color": "sky",
-        "isHost": true,
-        "joinedAt": 1789589969379,
-        "canUpload": true,
-        "lastSeen": 1789595026062
-      },
-      {
-        "id": "m_mu4jiffd_yfpx2q7",
-        "name": "jd",
-        "color": "cyan",
-        "isHost": false,
-        "joinedAt": 1789590504940,
-        "canUpload": true,
-        "lastSeen": 1789590504940
+        "lastSeen": 1790535824148
       }
     ],
     "hostId": "host",
@@ -86,7 +55,7 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1789595026062
+        "lastSeen": 1790535824148
       }
     ],
     "hostId": "host",
@@ -94,12 +63,14 @@
     "lastHostActivityTimestamp": 1789592065802
   },
   {
-    "code": "838350",
+    "code": "TEST99",
+    "roomName": "Room #TEST99",
     "isPaused": false,
     "isEnded": false,
     "allowMemberUploads": false,
-    "createdAt": 1789593073698,
-    "updatedAt": 1789599899831,
+    "sessionDurationDays": 1,
+    "createdAt": 1790535824148,
+    "updatedAt": 1790535824148,
     "files": [],
     "members": [
       {
@@ -107,13 +78,12 @@
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1789593073698,
+        "joinedAt": 1790535824148,
         "canUpload": true,
-        "lastSeen": 1789599899831
+        "lastSeen": 1790535824148
       }
     ],
     "hostId": "host",
-    "hostName": "Host",
-    "lastHostActivityTimestamp": 1789593106502
+    "hostName": "Host"
   }
 ]

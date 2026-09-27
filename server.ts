@@ -391,6 +391,7 @@ function removeAbandonedEmptyRoom(code: string): void {
  */
 function checkRoomExpiration(room: ServerRoom): boolean {
   if (!room || room.isEnded) return true;
+  if (room.code === "AIR888") return false; // Preserve demo room
 
   // 1. Check if room is an abandoned empty room (>5 minutes without files and no host)
   if (isRoomAbandonedEmpty(room)) {
@@ -429,7 +430,13 @@ loadRoomsFromDisk();
 
 // Seed sample room for immediate discovery and testing if desired
 const demoCode = "AIR888";
-if (!rooms.has(demoCode)) {
+expiredEmptyRooms.delete(demoCode);
+const existingDemo = rooms.get(demoCode);
+if (existingDemo) {
+  existingDemo.isEnded = false;
+  existingDemo.createdAt = Date.now();
+  existingDemo.updatedAt = Date.now();
+} else {
   rooms.set(demoCode, {
     code: demoCode,
     isPaused: false,
@@ -1269,7 +1276,23 @@ async function startServer() {
     const sessionDurationDays = typeof req.body.sessionDurationDays === 'number' && req.body.sessionDurationDays > 0 ? req.body.sessionDurationDays : 1;
     const customRoomName = typeof req.body.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim().slice(0, 60) : `Room #${code}`;
 
+    if (expiredEmptyRooms.has(code)) {
+      return res.status(410).json({
+        error: "This room was automatically closed because no files were uploaded within 5 minutes.",
+        isEnded: true,
+        code
+      });
+    }
+
     let room = getOrLoadRoom(code);
+
+    if (room && checkRoomExpiration(room)) {
+      return res.status(410).json({
+        error: "This room was automatically closed because no files were uploaded within 5 minutes.",
+        isEnded: true,
+        code
+      });
+    }
 
     if (room) {
       // If room exists, re-activate if needed and ALWAYS preserve existing files and members
@@ -2043,6 +2066,25 @@ async function startServer() {
     if (!room) {
       return res.json({ success: true, count: 1 });
     }
+    const fileCount = Array.isArray(room.files) ? room.files.length : 0;
+    if (req.body?.emptyRoomExit === true || (req.body?.isHost === true && fileCount === 0)) {
+      room.isEnded = true;
+      expiredEmptyRooms.add(code);
+      rooms.delete(code);
+      const roomDir = path.join(uploadsDir, code);
+      if (fs.existsSync(roomDir)) {
+        try { fs.rmSync(roomDir, { recursive: true, force: true }); } catch {}
+      }
+      saveRoomsToDisk();
+      broadcastToRoom(code, "room_ended", {
+        code,
+        isEnded: true,
+        reason: "empty_room_exit",
+        message: "This room was closed because the host left without uploading any files."
+      });
+      return res.json({ success: true, isEnded: true });
+    }
+
     if (req.body?.isHost || req.body?.emptyRoomExit) {
       room.lastHostActivityTimestamp = Date.now();
     }

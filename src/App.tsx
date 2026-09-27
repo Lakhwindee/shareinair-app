@@ -302,6 +302,23 @@ export default function App() {
       if (!savedCode) return null;
       // If this session was ended explicitly by host, do not restore
       if (localStorage.getItem('airshare_ended_' + savedCode)) return null;
+
+      // Check if local cached room was empty and older than 5 minutes
+      const raw = localStorage.getItem('airshare_cached_room_' + savedCode);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const fileCount = Array.isArray(parsed?.files) ? parsed.files.length : 0;
+        const now = Date.now();
+        const lastActive = parsed?.updatedAt || parsed?.createdAt || now;
+        if (fileCount === 0 && savedCode !== 'AIR888' && now - lastActive >= 5 * 60 * 1000) {
+          localStorage.removeItem('airshare_active_room_code');
+          localStorage.removeItem('airshare_cached_room_' + savedCode);
+          localStorage.removeItem('airshare_is_host_' + savedCode);
+          localStorage.setItem('airshare_ended_' + savedCode, 'true');
+          return null;
+        }
+      }
+
       return savedCode;
     } catch {
       return null;
@@ -313,10 +330,21 @@ export default function App() {
   const getInitialCachedRoom = (code: string | null): Room | null => {
     if (!code) return null;
     try {
-      const raw = localStorage.getItem('airshare_cached_room_' + code);
+      const cleanCode = code.trim().toUpperCase();
+      const raw = localStorage.getItem('airshare_cached_room_' + cleanCode);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.code === code && !parsed.isEnded) {
+        if (parsed && parsed.code === cleanCode && !parsed.isEnded) {
+          const fileCount = Array.isArray(parsed.files) ? parsed.files.length : 0;
+          const now = Date.now();
+          const lastActive = parsed.updatedAt || parsed.createdAt || now;
+          if (fileCount === 0 && cleanCode !== 'AIR888' && now - lastActive >= 5 * 60 * 1000) {
+            localStorage.removeItem('airshare_cached_room_' + cleanCode);
+            localStorage.removeItem('airshare_active_room_code');
+            localStorage.removeItem('airshare_is_host_' + cleanCode);
+            localStorage.setItem('airshare_ended_' + cleanCode, 'true');
+            return null;
+          }
           return parsed;
         }
       }
@@ -525,6 +553,27 @@ export default function App() {
         const sourceRoom = fsRoomData || restoredRoom || localCached;
 
         if (sourceRoom && !sourceRoom.isEnded) {
+          const fileCount = Array.isArray(sourceRoom.files) ? sourceRoom.files.length : 0;
+          const now = Date.now();
+          const lastActive = sourceRoom.updatedAt || sourceRoom.createdAt || now;
+          if (fileCount === 0 && code !== 'AIR888' && now - lastActive >= 5 * 60 * 1000) {
+            try {
+              localStorage.removeItem('airshare_cached_room_' + code);
+              localStorage.removeItem('airshare_active_room_code');
+              localStorage.removeItem('airshare_is_host_' + code);
+              localStorage.setItem('airshare_ended_' + code, 'true');
+            } catch {}
+            removeHostedRoom(code);
+            deleteRoomFromFirestore(code).catch(() => {});
+            setActiveRoom(null);
+            setStep('folder');
+            addToast(
+              'Empty Room Auto-Removed',
+              `Room #${code} was automatically closed because no files were uploaded within 5 minutes.`,
+              'info'
+            );
+            return;
+          }
           let persistedDeletedIds = new Set<string>();
           try {
             const rawDel = localStorage.getItem('airshare_deleted_files_' + code);
@@ -1390,7 +1439,22 @@ export default function App() {
       // 1. If code exists, check Firestore fully with retries
       let firestoreRoom: Room | null = null;
       if (codeToJoin) {
-        firestoreRoom = await getRoomFromFirestore(codeToJoin).catch(() => null);
+        const cleanToJoin = codeToJoin.trim().toUpperCase();
+        firestoreRoom = await getRoomFromFirestore(cleanToJoin).catch(() => null);
+        if (firestoreRoom) {
+          const fileCount = Array.isArray(firestoreRoom.files) ? firestoreRoom.files.length : 0;
+          const now = Date.now();
+          const lastActive = firestoreRoom.updatedAt || firestoreRoom.createdAt || now;
+          if (fileCount === 0 && cleanToJoin !== 'AIR888' && now - lastActive >= 5 * 60 * 1000) {
+            deleteRoomFromFirestore(cleanToJoin).catch(() => {});
+            try {
+              localStorage.removeItem('airshare_cached_room_' + cleanToJoin);
+              localStorage.removeItem('airshare_active_room_code');
+              localStorage.setItem('airshare_ended_' + cleanToJoin, 'true');
+            } catch {}
+            throw new Error('This room was automatically closed because no files were uploaded within 5 minutes.');
+          }
+        }
       }
 
       const existingFilesToSend = firestoreRoom?.files || activeRoom?.files || [];
@@ -1413,6 +1477,10 @@ export default function App() {
             }),
           });
         } catch {}
+      }
+
+      if (serverData && (serverData.isEnded || serverData.status === 410)) {
+        throw new Error(serverData.error || 'This room was automatically closed because no files were uploaded within 5 minutes.');
       }
 
       if (!serverData) {
@@ -2954,8 +3022,8 @@ export default function App() {
           headers: { Pragma: 'no-cache', 'Cache-Control': 'no-cache' },
         });
         if (!res.ok) {
-          if (res.status === 410 && userRoleRef.current === 'receiver') {
-            handleRoomEndedByOther('The room session was ended by the host.');
+          if (res.status === 410) {
+            handleRoomEndedByOther('This room was automatically closed because no files were uploaded within 5 minutes.');
           }
           return;
         }
@@ -2969,9 +3037,7 @@ export default function App() {
 
         const serverRoom = await res.json();
         if (serverRoom && (serverRoom.isEnded || serverRoom.status === 410)) {
-          if (userRoleRef.current === 'receiver') {
-            handleRoomEndedByOther('The room session was ended by the host.');
-          }
+          handleRoomEndedByOther(serverRoom.error || 'This room was automatically closed because no files were uploaded within 5 minutes.');
           return;
         }
         applyServerSync(serverRoom);
