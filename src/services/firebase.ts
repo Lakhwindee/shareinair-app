@@ -1692,6 +1692,7 @@ export async function toggleMemberUploadsInFirestore(
     if (Array.isArray(updatedMembers)) {
       updatePayload.members = updatedMembers;
     }
+    updatePayload.deletedFileIds = Array.from(deletedIds);
     await setDoc(roomDocRef, updatePayload, { merge: true });
   } catch (error: any) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${cleanCode}`);

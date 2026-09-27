@@ -104,13 +104,20 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   } | null>(null);
 
   const isFileOwnedByHost = (file: FileItem) => {
+    if (file.uploaderId && file.uploaderId !== 'host' && file.uploaderId !== 'host_default' && (!room.hostId || file.uploaderId !== room.hostId)) {
+      return false;
+    }
+    if (file.uploaderName && file.uploaderName !== 'Host' && file.uploaderName !== 'Admin' && (!room.hostName || file.uploaderName !== room.hostName)) {
+      return false;
+    }
     return (
       !file.uploaderId ||
       file.uploaderId === 'host' ||
       file.uploaderId === 'host_default' ||
       file.uploaderName === 'Host' ||
       file.uploaderName === 'Admin' ||
-      (room.hostId && file.uploaderId === room.hostId)
+      (room.hostId && file.uploaderId === room.hostId) ||
+      (room.hostName && file.uploaderName === room.hostName)
     );
   };
 
@@ -325,12 +332,19 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     // 3. Populate counts and sizes from files with robust uploader matching
     room.files.forEach((f) => {
       const isHostFile =
-        !f.uploaderId ||
-        f.uploaderId === 'host' ||
-        f.uploaderId === 'host_default' ||
-        f.uploaderName === 'Host' ||
-        f.uploaderName === 'Admin' ||
-        (room.hostId && f.uploaderId === room.hostId);
+        (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room.hostId || f.uploaderId !== room.hostId))
+          ? false
+          : (f.uploaderName && f.uploaderName !== 'Host' && f.uploaderName !== 'Admin' && (!room.hostName || f.uploaderName !== room.hostName))
+          ? false
+          : (
+            !f.uploaderId ||
+            f.uploaderId === 'host' ||
+            f.uploaderId === 'host_default' ||
+            f.uploaderName === 'Host' ||
+            f.uploaderName === 'Admin' ||
+            (room.hostId && f.uploaderId === room.hostId) ||
+            (room.hostName && f.uploaderName === room.hostName)
+          );
 
       if (isHostFile) {
         const h = foldersMap.get('host');
@@ -457,15 +471,25 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       const matchesSearch = file.name.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesCat = selectedCategory === 'all' || file.category === selectedCategory;
       const isHostFile =
-        !file.uploaderId ||
-        file.uploaderId === 'host' ||
-        file.uploaderId === 'host_default' ||
-        file.uploaderName === 'Host' ||
-        file.uploaderName === 'Admin' ||
-        (room.hostId && file.uploaderId === room.hostId);
+        (file.uploaderId && file.uploaderId !== 'host' && file.uploaderId !== 'host_default' && (!room.hostId || file.uploaderId !== room.hostId))
+          ? false
+          : (file.uploaderName && file.uploaderName !== 'Host' && file.uploaderName !== 'Admin' && (!room.hostName || file.uploaderName !== room.hostName))
+          ? false
+          : (
+            !file.uploaderId ||
+            file.uploaderId === 'host' ||
+            file.uploaderId === 'host_default' ||
+            file.uploaderName === 'Host' ||
+            file.uploaderName === 'Admin' ||
+            (room.hostId && file.uploaderId === room.hostId) ||
+            (room.hostName && file.uploaderName === room.hostName)
+          );
 
       let matchesMember = true;
-      if (!room.allowMemberUploads || selectedMemberFilter === 'all') {
+      if (!room.allowMemberUploads) {
+        // When group is OFF, strictly ONLY host files can ever be shown!
+        matchesMember = isHostFile;
+      } else if (selectedMemberFilter === 'all') {
         matchesMember = true;
       } else if (selectedMemberFilter === 'host') {
         matchesMember = isHostFile;
@@ -477,11 +501,18 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
       return matchesSearch && matchesCat && matchesMember;
     });
-  }, [room.files, searchQuery, selectedCategory, selectedMemberFilter, room.hostId, room.allowMemberUploads, currentFolder]);
+  }, [room.files, searchQuery, selectedCategory, selectedMemberFilter, room.hostId, room.hostName, room.allowMemberUploads, currentFolder]);
 
   const totalSize = useMemo(() => {
-    return room.files.reduce((acc, f) => acc + (f.size || 0), 0);
-  }, [room.files]);
+    const filesToCount = !room.allowMemberUploads
+      ? room.files.filter((f) => {
+          if (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room.hostId || f.uploaderId !== room.hostId)) return false;
+          if (f.uploaderName && f.uploaderName !== 'Host' && f.uploaderName !== 'Admin' && (!room.hostName || f.uploaderName !== room.hostName)) return false;
+          return true;
+        })
+      : room.files;
+    return filesToCount.reduce((acc, f) => acc + (f.size || 0), 0);
+  }, [room.files, room.allowMemberUploads, room.hostId, room.hostName]);
 
   const displayedFiles = useMemo(() => {
     return activeSubFolder
@@ -519,11 +550,18 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     return Array.from(map.values());
   }, [filteredFiles, activeSubFolder, room.allowMemberUploads, room.code]);
 
+  const effectiveFilesCount = useMemo(() => {
+    if (!room.allowMemberUploads) {
+      return filteredFiles.length;
+    }
+    return room.files.length;
+  }, [room.allowMemberUploads, filteredFiles.length, room.files.length]);
+
   const categories: { id: string; label: string; count: number }[] = useMemo(() => {
     const baseFiles =
-      selectedMemberFilter === 'all'
-        ? room.files
-        : filteredFiles;
+      !room.allowMemberUploads || selectedMemberFilter !== 'all'
+        ? filteredFiles
+        : room.files;
 
     return [
       { id: 'all', label: 'All', count: baseFiles.length },
@@ -534,7 +572,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       { id: 'code', label: 'Code', count: baseFiles.filter((f) => f.category === 'code').length },
       { id: 'archive', label: 'Archives', count: baseFiles.filter((f) => f.category === 'archive').length },
     ].filter((c) => c.id === 'all' || c.count > 0);
-  }, [room.files, selectedMemberFilter, filteredFiles]);
+  }, [room.files, room.allowMemberUploads, selectedMemberFilter, filteredFiles]);
 
   const getCategoryMeta = (category: string) => {
     switch (category) {
@@ -610,7 +648,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       />
 
       {/* TOP SECTION: File stats, bulk download and view mode toggles when files exist */}
-      {room.files.length > 0 && (
+      {effectiveFilesCount > 0 && (
         <div
           id="upload-top-action-bar"
           className="shrink-0 flex items-center justify-between sm:justify-end gap-2 flex-wrap w-full sm:w-auto sm:ml-auto"
@@ -625,7 +663,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
             <span className="text-[11px] sm:text-xs text-slate-300 font-medium px-2 py-1 rounded-lg bg-slate-900/40 border border-white/15 flex items-center gap-1.5 flex-wrap backdrop-blur-md">
               <span>
-                {room.files.length} file{room.files.length !== 1 ? 's' : ''} &bull;{' '}
+                {effectiveFilesCount} file{effectiveFilesCount !== 1 ? 's' : ''} &bull;{' '}
                 <span className="font-mono font-bold text-sky-300">{formatFileSize(totalSize)}</span>
               </span>
               {!isReceiver && totalStorageUsed !== undefined && (

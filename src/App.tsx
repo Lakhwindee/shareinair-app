@@ -651,13 +651,20 @@ export default function App() {
 
   const isHostFile = (f: any, currentRoom?: Room) => {
     const room = currentRoom || activeRoom;
+    if (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room?.hostId || f.uploaderId !== room.hostId)) {
+      return false;
+    }
+    if (f.uploaderName && f.uploaderName !== 'Host' && f.uploaderName !== 'Admin' && (!room?.hostName || f.uploaderName !== room.hostName)) {
+      return false;
+    }
     return (
       !f.uploaderId ||
       f.uploaderId === 'host' ||
       f.uploaderId === 'host_default' ||
       f.uploaderName === 'Host' ||
       f.uploaderName === 'Admin' ||
-      (room?.hostId && f.uploaderId === room.hostId)
+      (room?.hostId && f.uploaderId === room.hostId) ||
+      (room?.hostName && f.uploaderName === room.hostName)
     );
   };
 
@@ -1791,7 +1798,7 @@ export default function App() {
     await executeSetMemberUploads(false, true);
   };
 
-  const executeSetMemberUploads = async (newAllowance: boolean, removeMemberFiles: boolean = false) => {
+  const executeSetMemberUploads = async (newAllowance: boolean, removeMemberFiles: boolean = true) => {
     const currentRoom = activeRoomRef.current || activeRoom;
     if (!currentRoom || userRole === 'receiver') return;
     try {
@@ -1804,14 +1811,40 @@ export default function App() {
         }
       } catch {}
 
-      // Guarantee no deleted file is ever included in keptFiles
-      const cleanFiles = (currentRoom.files || []).filter(
-        (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
-      );
+      // Identify member files to purge when turning group OFF
+      const memberFilesToDelete = (!newAllowance)
+        ? (currentRoom.files || []).filter((f) => !isHostFile(f, currentRoom))
+        : [];
 
-      const keptFiles = (!newAllowance && removeMemberFiles)
-        ? cleanFiles.filter((f) => isHostFile(f, currentRoom))
-        : cleanFiles;
+      // Collect all identifiers for deleted member files
+      const newDeletedIds: string[] = [];
+      for (const f of memberFilesToDelete) {
+        if (f.id) newDeletedIds.push(f.id);
+        if (f.downloadUrl) newDeletedIds.push(f.downloadUrl);
+        if (f.storagePath) newDeletedIds.push(f.storagePath);
+        if (f.name && f.size) newDeletedIds.push(`${f.name}_${f.size}`);
+        deletedFileIdsRef.current.add(f.id);
+        persistedDeletedIds.add(f.id);
+      }
+
+      try {
+        const rawDel = localStorage.getItem('airshare_deleted_files_' + currentRoom.code);
+        const parsed = rawDel ? JSON.parse(rawDel) : [];
+        const merged = Array.from(new Set([...parsed, ...newDeletedIds]));
+        localStorage.setItem('airshare_deleted_files_' + currentRoom.code, JSON.stringify(merged));
+      } catch {}
+
+      const allDeletedIds = Array.from(new Set([
+        ...Array.from(deletedFileIdsRef.current),
+        ...Array.from(persistedDeletedIds),
+        ...newDeletedIds,
+      ]));
+
+      // Guarantee no deleted file is ever included in keptFiles, and when newAllowance is false strictly keep host files
+      const keptFiles = (!newAllowance)
+        ? (currentRoom.files || []).filter((f) => isHostFile(f, currentRoom) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id))
+        : (currentRoom.files || []).filter((f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
+
       const keptMembers = (!newAllowance)
         ? (currentRoom.members || []).filter((m) => m.isHost || m.id === 'host' || (currentRoom.hostId && m.id === currentRoom.hostId))
         : (currentRoom.members || []);
@@ -1846,15 +1879,11 @@ export default function App() {
             allowMemberUploads: newAllowance,
             files: keptFiles,
             members: keptMembers,
+            deletedFileIds: allDeletedIds,
           });
           bc.close();
         }
       } catch {}
-
-      const allDeletedIds = Array.from(new Set([
-        ...Array.from(deletedFileIdsRef.current),
-        ...Array.from(persistedDeletedIds),
-      ]));
 
       // 2. Immediately notify server so SSE pushes update to all devices instantly
       await fetch(`/api/rooms/${currentRoom.code}/allow-uploads`, {
@@ -1862,7 +1891,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           allowMemberUploads: newAllowance,
-          removeMemberFiles,
+          removeMemberFiles: true,
           files: keptFiles,
           deletedFileIds: allDeletedIds,
         }),
@@ -2064,6 +2093,11 @@ export default function App() {
             event.data?.allowMemberUploads !== undefined
           ) {
             const newAllowance = Boolean(event.data.allowMemberUploads);
+            if (Array.isArray(event.data.deletedFileIds)) {
+              event.data.deletedFileIds.forEach((id: string) => {
+                if (typeof id === 'string') deletedFileIdsRef.current.add(id);
+              });
+            }
             try {
               if (newAllowance) {
                 localStorage.setItem(`airshare_locked_allow_member_uploads_${code}`, 'true');
@@ -2097,19 +2131,11 @@ export default function App() {
               let updatedFiles = prev.files;
               if (Array.isArray(event.data.files)) {
                 updatedFiles = event.data.files.filter((f: any) => f && f.id && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
-              } else if (!newAllowance) {
-                updatedFiles = prev.files.filter((f) => {
-                  const isHost =
-                    !f.uploaderId ||
-                    f.uploaderId === 'host' ||
-                    f.uploaderId === 'host_default' ||
-                    f.uploaderName === 'Host' ||
-                    f.uploaderName === 'Admin' ||
-                    (prev.hostId && f.uploaderId === prev.hostId);
-                  return isHost && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id);
-                });
+              }
+              if (!newAllowance) {
+                updatedFiles = updatedFiles.filter((f) => isHostFile(f, prev) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
               } else {
-                updatedFiles = prev.files.filter((f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
+                updatedFiles = updatedFiles.filter((f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
               }
 
               let updatedMembers = prev.members;
@@ -2357,10 +2383,11 @@ export default function App() {
                 uploaderColor: prevLocalFile.uploaderColor || fsFile.uploaderColor,
               });
             } else if (
-              isActivelyUploading ||
+              (isActivelyUploading ||
               !prevLocalFile.downloadUrl ||
               (prevLocalFile.blobUrl && prevLocalFile.blobUrl.startsWith('blob:')) ||
-              (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)
+              (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)) &&
+              (finalAllowUploads || isHostFile(prevLocalFile, prev))
             ) {
               // Maintain local file while uploading or recently uploaded - NEVER drop unless explicitly deleted
               processedIds.add(prevLocalFile.id);
@@ -2460,12 +2487,17 @@ export default function App() {
             } catch {}
           }
 
+          let resultFiles = mergedFiles;
+          if (!finalAllowUploads) {
+            resultFiles = resultFiles.filter((f) => isHostFile(f, prev) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
+          }
+
           return {
             ...firestoreRoom,
             isPaused: firestoreRoom.isPaused,
             allowMemberUploads: finalAllowUploads,
             members: mergedMembers,
-            files: mergedFiles,
+            files: resultFiles,
           };
         });
       },
@@ -2658,10 +2690,11 @@ export default function App() {
               uploaderColor: prevLocalFile.uploaderColor || sFile.uploaderColor || '',
             });
           } else if (
-            isActivelyUploading ||
+            (isActivelyUploading ||
             !prevLocalFile.downloadUrl ||
             (prevLocalFile.blobUrl && prevLocalFile.blobUrl.startsWith('blob:')) ||
-            (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)
+            (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)) &&
+            (newAllowUploads || isHostFile(prevLocalFile, prev))
           ) {
             // Maintain local file while uploading or recently uploaded - NEVER drop unless explicitly deleted
             processedIds.add(prevLocalFile.id);
@@ -2759,6 +2792,11 @@ export default function App() {
 
         const finalMembers = mergedMembers;
 
+        let resultFiles = mergedFiles;
+        if (!newAllowUploads) {
+          resultFiles = resultFiles.filter((f) => isHostFile(f, prev) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
+        }
+
         return {
           ...prev,
           isPaused: serverRoom.isPaused !== undefined ? serverRoom.isPaused : prev.isPaused,
@@ -2766,7 +2804,7 @@ export default function App() {
           hostId: serverRoom.hostId || prev.hostId,
           hostName: serverRoom.hostName || prev.hostName,
           members: finalMembers,
-          files: mergedFiles,
+          files: resultFiles,
         };
       });
     };
@@ -4126,16 +4164,7 @@ export default function App() {
           description={
             activeRoom
               ? (() => {
-                  const memberFilesCount = activeRoom.files.filter((f) => {
-                    const isHost =
-                      !f.uploaderId ||
-                      f.uploaderId === 'host' ||
-                      f.uploaderId === 'host_default' ||
-                      f.uploaderName === 'Host' ||
-                      f.uploaderName === 'Admin' ||
-                      (activeRoom.hostId && f.uploaderId === activeRoom.hostId);
-                    return !isHost;
-                  }).length;
+                  const memberFilesCount = activeRoom.files.filter((f) => !isHostFile(f, activeRoom)).length;
 
                   return memberFilesCount > 0
                     ? `Warning: Turning off member uploads will permanently delete all ${memberFilesCount} file(s) uploaded in member folders, and restrict future uploads to the host only. Are you sure you want to proceed?`

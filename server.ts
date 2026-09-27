@@ -1535,39 +1535,44 @@ async function startServer() {
       room.files = (room.files || []).filter((f) => f && f.id && !deletedSet.has(f.id));
     }
 
-    // When disabling member uploads with removeMemberFiles flag, prune all member uploaded files
+    // When disabling member uploads, ALWAYS prune all member uploaded files - strictly host files remain
     if (room.allowMemberUploads === false) {
-      if (req.body.removeMemberFiles === true) {
-        const memberFilesToDelete = (room.files || []).filter((f) => {
-          const isHostFile =
-            !f.uploaderId ||
-            f.uploaderId === "host" ||
-            f.uploaderId === "host_default" ||
-            f.uploaderName === "Host" ||
-            f.uploaderName === "Admin" ||
-            (room.hostId && f.uploaderId === room.hostId) ||
-            (room.hostName && f.uploaderName === room.hostName);
-          return !isHostFile;
-        });
+      const isHostServerFile = (f: any) => {
+        if (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room.hostId || f.uploaderId !== room.hostId)) {
+          return false;
+        }
+        if (f.uploaderName && f.uploaderName !== 'Host' && f.uploaderName !== 'Admin' && (!room.hostName || f.uploaderName !== room.hostName)) {
+          return false;
+        }
+        return (
+          !f.uploaderId ||
+          f.uploaderId === "host" ||
+          f.uploaderId === "host_default" ||
+          f.uploaderName === "Host" ||
+          f.uploaderName === "Admin" ||
+          (room.hostId && f.uploaderId === room.hostId) ||
+          (room.hostName && f.uploaderName === room.hostName)
+        );
+      };
 
-        for (const f of memberFilesToDelete) {
-          if (f.storagePath && fs.existsSync(f.storagePath)) {
+      const memberFilesToDelete = (room.files || []).filter((f) => !isHostServerFile(f));
+
+      for (const f of memberFilesToDelete) {
+        if (f.id && !room.deletedFileIds.includes(f.id)) room.deletedFileIds.push(f.id);
+        if (f.downloadUrl && !room.deletedFileIds.includes(f.downloadUrl)) room.deletedFileIds.push(f.downloadUrl);
+        if (f.storagePath) {
+          if (!room.deletedFileIds.includes(f.storagePath)) room.deletedFileIds.push(f.storagePath);
+          if (fs.existsSync(f.storagePath)) {
             try { fs.unlinkSync(f.storagePath); } catch {}
           }
         }
-
-        room.files = (room.files || []).filter((f) => {
-          const isHostFile =
-            !f.uploaderId ||
-            f.uploaderId === "host" ||
-            f.uploaderId === "host_default" ||
-            f.uploaderName === "Host" ||
-            f.uploaderName === "Admin" ||
-            (room.hostId && f.uploaderId === room.hostId) ||
-            (room.hostName && f.uploaderName === room.hostName);
-          return isHostFile;
-        });
+        if (f.name && f.size) {
+          const sig = `${f.name}_${f.size}`;
+          if (!room.deletedFileIds.includes(sig)) room.deletedFileIds.push(sig);
+        }
       }
+
+      room.files = (room.files || []).filter((f) => isHostServerFile(f));
 
       // Filter members to host only when member collaboration is disabled
       room.members = (room.members || []).filter((m: any) => m.isHost || m.id === "host" || (room.hostId && m.id === room.hostId));
@@ -1602,6 +1607,13 @@ async function startServer() {
       room: syncPayload
     });
     broadcastToRoom(code, "sync", syncPayload);
+    broadcastToRoom(code, "files_updated", {
+      files: room.files,
+      room: {
+        code: room.code,
+        files: room.files
+      }
+    });
 
     res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.set("Pragma", "no-cache");
