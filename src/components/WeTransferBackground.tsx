@@ -44,6 +44,7 @@ interface WeTransferBackgroundProps {
   currentUser?: any;
   onOpenAuth?: () => void;
   onOpenDashboard?: () => void;
+  onSelectPlan?: (tier: 'pro' | 'business' | 'agency' | 'enterprise', cycle?: 'monthly' | 'yearly') => void;
 }
 
 export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
@@ -66,6 +67,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
   currentUser,
   onOpenAuth,
   onOpenDashboard,
+  onSelectPlan,
 }) => {
   const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(getAllActiveCampaigns());
   const [internalStoryOpen, setInternalStoryOpen] = useState(false);
@@ -368,9 +370,25 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
       <PricingModal 
         isOpen={showPricing} 
         onClose={() => setShowPricing(false)} 
+        onSelectPlan={(tier, cycle) => {
+          setShowPricing(false);
+          if (onSelectPlan) {
+            onSelectPlan(tier, cycle);
+          } else if (currentUser) {
+            // Already logged in
+          } else {
+            onRequestUpgrade?.();
+          }
+        }}
         onUpgrade={() => {
           setShowPricing(false);
-          onRequestUpgrade?.();
+          if (onSelectPlan) {
+            onSelectPlan('pro', 'monthly');
+          } else if (currentUser) {
+            // Already logged in
+          } else {
+            onRequestUpgrade?.();
+          }
         }}
       />
       <AboutModal isOpen={showAbout} onClose={() => setShowAbout(false)} />

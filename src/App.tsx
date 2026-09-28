@@ -3988,6 +3988,11 @@ export default function App() {
       currentUser={currentUser}
       onOpenAuth={() => setShowAuthModal(true)}
       onOpenDashboard={navigateToDashboard}
+      onSelectPlan={(tier, cycle) => {
+        setCashfreePlanId(tier);
+        if (cycle) setCashfreeCycle(cycle);
+        setShowCashfreeModal(true);
+      }}
     >
       <div
         id="app-root-layout"
