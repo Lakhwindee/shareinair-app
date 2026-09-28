@@ -42,6 +42,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     if (code === 'auth/popup-closed-by-user') {
       return 'Sign-in popup was closed before completing.';
     }
+    if (code === 'auth/too-many-requests') {
+      return 'Too many requests sent in a short time. Please wait 1-2 minutes before requesting another reset email.';
+    }
     return err?.message || 'Authentication failed. Please try again.';
   };
 
@@ -165,7 +168,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             <div className="p-8 sm:p-10">
               <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight mb-1">
                 {isResetMode
-                  ? 'Reset Password via OTP'
+                  ? 'Reset Your Password'
                   : isLogin
                   ? 'Welcome back'
                   : 'Create an account'}
@@ -189,7 +192,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
 
               <p className="text-slate-500 text-sm mb-6">
                 {isResetMode
-                  ? 'Enter your registered email address to receive a 6-digit Reset OTP.'
+                  ? 'Enter your registered email address to receive a secure password reset link.'
                   : isLogin
                   ? 'Sign in to access your file transfers, active rooms, and storage dashboard.'
                   : 'Create an account to manage your rooms, storage, and transfers.'}
