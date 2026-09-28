@@ -1,0 +1,49 @@
+{
+  "entities": {
+    "users": {
+      "title": "User",
+      "description": "User account profile and preferences",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique user identifier" },
+        "email": { "type": "string", "format": "email", "description": "User email address" },
+        "displayName": { "type": "string", "description": "Full name or nickname" },
+        "photoURL": { "type": "string", "description": "Avatar URL" },
+        "plan": { "type": "string", "enum": ["free", "pro", "business", "agency", "enterprise"], "description": "Subscription plan tier" },
+        "storageUsedBytes": { "type": "number", "description": "Current storage consumed in bytes" },
+        "storageLimitBytes": { "type": "number", "description": "Max storage allowed in bytes" },
+        "createdAt": { "type": "number", "description": "Timestamp of account creation" },
+        "updatedAt": { "type": "number", "description": "Timestamp of last update" },
+        "lastLoginAt": { "type": "number", "description": "Timestamp of last login" }
+      },
+      "required": ["uid", "email"]
+    },
+    "rooms": {
+      "title": "Room",
+      "description": "Temporary file transfer room session",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "6-digit room code" },
+        "roomName": { "type": "string", "description": "Custom or generated room name" },
+        "hostId": { "type": "string", "description": "Host identifier" },
+        "hostName": { "type": "string", "description": "Host display name" },
+        "isPaused": { "type": "boolean", "description": "Whether room is paused" },
+        "isEnded": { "type": "boolean", "description": "Whether room is ended" },
+        "allowMemberUploads": { "type": "boolean", "description": "Whether members can upload" },
+        "createdAt": { "type": "number", "description": "Creation timestamp" },
+        "updatedAt": { "type": "number", "description": "Last updated timestamp" }
+      },
+      "required": ["code"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "users",
+      "description": "User profiles and subscription details"
+    },
+    "/rooms/{roomId}": {
+      "schema": "rooms",
+      "description": "Active file transfer rooms"
+    }
+  }
+}

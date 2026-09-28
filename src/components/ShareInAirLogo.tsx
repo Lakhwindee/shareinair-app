@@ -7,6 +7,7 @@ interface LogoProps {
   size?: 'sm' | 'md' | 'lg';
   showSubtitle?: boolean;
   allowUpload?: boolean;
+  theme?: 'dark' | 'light';
 }
 
 export const ShareInAirLogo: React.FC<LogoProps> = ({ 
@@ -15,6 +16,7 @@ export const ShareInAirLogo: React.FC<LogoProps> = ({
   size = 'md',
   showSubtitle = true,
   allowUpload = false,
+  theme = 'dark',
 }) => {
   const iconSize = size === 'sm' ? 46 : size === 'lg' ? 76 : 58;
   const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-xl' : 'text-lg sm:text-xl';
@@ -110,7 +112,11 @@ export const ShareInAirLogo: React.FC<LogoProps> = ({
 
       {/* Logo Graphic in Frosted Glass Window Box */}
       <div 
-        className="relative flex items-center justify-center shrink-0 bg-white/[0.08] backdrop-blur-xl border border-white/25 rounded-2xl p-2 shadow-xl shadow-black/30 group/box overflow-hidden"
+        className={`relative flex items-center justify-center shrink-0 rounded-2xl p-2 shadow-sm group/box overflow-hidden ${
+          theme === 'light'
+            ? 'bg-slate-900 border border-slate-800 shadow-md shadow-slate-900/10'
+            : 'bg-white/[0.08] backdrop-blur-xl border border-white/25 shadow-xl shadow-black/30'
+        }`}
       >
         {customLogo ? (
           <img 
@@ -265,11 +271,31 @@ export const ShareInAirLogo: React.FC<LogoProps> = ({
       {showText && (
         <div className="flex flex-col">
           <div className="flex items-center tracking-tight font-black leading-none">
-            <span className={`text-white ${textSize} drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]`}>ShareIn</span>
-            <span className={`text-sky-400 ${textSize} drop-shadow-[0_2px_6px_rgba(56,189,248,0.7)]`}>Air</span>
+            <span
+              className={`${
+                theme === 'light'
+                  ? 'text-slate-900'
+                  : 'text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]'
+              } ${textSize}`}
+            >
+              ShareIn
+            </span>
+            <span
+              className={`${
+                theme === 'light'
+                  ? 'text-sky-600'
+                  : 'text-sky-400 drop-shadow-[0_2px_6px_rgba(56,189,248,0.7)]'
+              } ${textSize}`}
+            >
+              Air
+            </span>
           </div>
           {showSubtitle && (
-            <span className={`${subtitleSize} uppercase tracking-[0.2em] font-extrabold text-sky-300/80 mt-1`}>
+            <span
+              className={`${subtitleSize} uppercase tracking-[0.2em] font-extrabold mt-1 ${
+                theme === 'light' ? 'text-slate-500' : 'text-sky-300/80'
+              }`}
+            >
               Your World. In The Cloud.
             </span>
           )}

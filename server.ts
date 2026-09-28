@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import multer from "multer";
 import { createAdminRouter } from "./server/adminRoutes.ts";
+import { createCashfreeRouter } from "./server/cashfreeRoutes.ts";
 import {
   trackFileDownload,
   getOrCreateAnonymousUser,
@@ -544,6 +545,9 @@ async function startServer() {
 
   // Production-Ready AirShare Admin Panel API
   app.use("/api/admin", createAdminRouter(rooms, saveRoomsToDisk, broadcastToRoom, uploadsDir));
+
+  // Cashfree Payment Gateway API
+  app.use("/api/payments/cashfree", createCashfreeRouter());
 
   // Dedicated download endpoint with Content-Disposition
   app.get("/api/rooms/:code/files/:fileId/download", (req, res) => {

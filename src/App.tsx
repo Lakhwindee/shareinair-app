@@ -40,10 +40,14 @@ import {
   isFirestoreQuotaExhausted,
   cancelUploadFile,
   isUploadCancelled,
-  auth
+  auth,
+  db,
+  getUserProfile,
+  upsertUserProfile
 } from './services/firebase';
 import { P2PTransferManager, P2PStatus } from './services/p2pTransfer';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { TermsStep } from './components/TermsStep';
 import { TermsModal } from './components/TermsModal';
 import { HowItWorksModal } from './components/HowItWorksModal';
@@ -58,13 +62,18 @@ import { QrCodeModal } from './components/QrCodeModal';
 import { ToastContainer } from './components/ToastContainer';
 import { AdvertiserDashboardPage } from './components/AdvertiserDashboardPage';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { UserDashboardPage } from './components/UserDashboardPage';
 import { AuthModal } from './components/AuthModal';
+import { UserAccountDashboardModal } from './components/UserAccountDashboardModal';
 import { PricingModal } from './components/MarketingModals';
+import { CashfreePaymentModal } from './components/CashfreePaymentModal';
 import { MemberFolderSetupModal } from './components/MemberFolderSetupModal';
 import { RoomSettingsModal } from './components/RoomSettingsModal';
 import { ShareInAirLogo } from './components/ShareInAirLogo';
 import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } from './utils/memberUtils';
 import { generateRoomCode } from './utils/codeUtils';
+import { UserProfile } from './types';
+import { LogIn, Crown } from 'lucide-react';
 
 // Smooth step transition preset
 const stepTransitionVariants: Variants = {
@@ -92,17 +101,56 @@ const stepTransitionVariants: Variants = {
 export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [showUserDashboard, setShowUserDashboard] = useState<boolean>(false);
   const [pendingPlan, setPendingPlan] = useState<'pro' | 'business' | 'agency' | 'enterprise' | null>(null);
+  const [showCashfreeModal, setShowCashfreeModal] = useState<boolean>(false);
+  const [cashfreePlanId, setCashfreePlanId] = useState<string>('pro');
+  const [cashfreeCycle, setCashfreeCycle] = useState<'monthly' | 'yearly'>('monthly');
 
   useEffect(() => {
+    let unsubProfile: (() => void) | null = null;
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setCurrentUser(user);
       setIsAuthenticated(!!user);
+
+      if (unsubProfile) {
+        unsubProfile();
+        unsubProfile = null;
+      }
+
+      if (user) {
+        const userDocRef = doc(db, 'users', user.uid);
+        unsubProfile = onSnapshot(userDocRef, (snap) => {
+          if (snap.exists()) {
+            const prof = snap.data() as UserProfile;
+            setUserProfile(prof);
+            if (prof.plan && prof.plan !== 'free') {
+              setIsPro(true);
+              try {
+                localStorage.setItem('airshare_is_pro', 'true');
+                localStorage.setItem('airshare_plan', prof.plan);
+              } catch {}
+            }
+          } else {
+            upsertUserProfile(user).then((p) => setUserProfile(p));
+          }
+        });
+      } else {
+        setUserProfile(null);
+      }
     });
-    return () => unsubscribe();
+
+    return () => {
+      unsubscribe();
+      if (unsubProfile) unsubProfile();
+    };
   }, []);
 
-  // 0. Dedicated View Mode: 'transfer' | 'advertiser-studio' | 'admin'
-  const [viewMode, setViewMode] = useState<'transfer' | 'advertiser-studio' | 'admin'>(() => {
+  // 0. Dedicated View Mode: 'transfer' | 'advertiser-studio' | 'admin' | 'dashboard'
+  const [viewMode, setViewMode] = useState<'transfer' | 'advertiser-studio' | 'admin' | 'dashboard'>(() => {
     if (typeof window !== 'undefined') {
       const pathname = window.location.pathname.toLowerCase();
       const params = new URLSearchParams(window.location.search);
@@ -122,6 +170,18 @@ export default function App() {
         window.location.hash === '#advertiser-studio'
       ) {
         return 'advertiser-studio';
+      }
+      if (
+        pathname === '/dashboard' ||
+        pathname.startsWith('/dashboard/') ||
+        pathname === '/account' ||
+        params.get('view') === 'dashboard' ||
+        params.get('view') === 'account' ||
+        params.get('view') === 'profile' ||
+        window.location.hash === '#dashboard' ||
+        window.location.hash === '#account'
+      ) {
+        return 'dashboard';
       }
     }
     return 'transfer';
@@ -147,6 +207,17 @@ export default function App() {
         window.location.hash === '#advertiser-studio'
       ) {
         setViewMode('advertiser-studio');
+      } else if (
+        pathname === '/dashboard' ||
+        pathname.startsWith('/dashboard/') ||
+        pathname === '/account' ||
+        params.get('view') === 'dashboard' ||
+        params.get('view') === 'account' ||
+        params.get('view') === 'profile' ||
+        window.location.hash === '#dashboard' ||
+        window.location.hash === '#account'
+      ) {
+        setViewMode('dashboard');
       } else {
         setViewMode('transfer');
       }
@@ -159,6 +230,19 @@ export default function App() {
       window.removeEventListener('hashchange', handleLocationCheck);
     };
   }, []);
+
+  const navigateToDashboard = () => {
+    if (!isAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'dashboard');
+      window.history.pushState(null, '', url.toString());
+    } catch {}
+    setViewMode('dashboard');
+  };
 
   // 1. Terms & Conditions acceptance state (Always true by default to bypass secures/terms gate)
   const [termsAccepted, setTermsAccepted] = useState<boolean>(() => {
@@ -3796,6 +3880,70 @@ export default function App() {
     return <AdminDashboard />;
   }
 
+  if (viewMode === 'dashboard') {
+    return (
+      <div className="min-h-screen w-full bg-[#f8fafc] text-slate-900">
+        <UserDashboardPage
+          currentUser={currentUser}
+          userProfile={userProfile}
+          hostedRooms={hostedRooms}
+          activeRoom={activeRoom}
+          onBackToTransfer={() => {
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('view');
+              const search = url.searchParams.toString();
+              const relativePath = window.location.pathname + (search ? `?${search}` : '');
+              window.history.replaceState(null, '', relativePath);
+            } catch {}
+            setViewMode('transfer');
+          }}
+          onResumeRoom={handleResumeRoom}
+          onEndRoom={handleTryEndSession}
+          onOpenPricing={() => setShowPricingModal(true)}
+          onCreateNewRoom={() => {
+            setGeneratedCode('');
+            setStep('code');
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('view');
+              window.history.replaceState(null, '', window.location.pathname);
+            } catch {}
+            setViewMode('transfer');
+          }}
+          onShowToast={addToast}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        {/* Pricing Modal */}
+        <PricingModal 
+          isOpen={showPricingModal} 
+          onClose={() => setShowPricingModal(false)} 
+          onSelectPlan={(tier) => {
+            setShowPricingModal(false);
+            setIsPro(true);
+            try {
+              localStorage.setItem('airshare_is_pro', 'true');
+              localStorage.setItem('airshare_plan', tier);
+            } catch {}
+            if (currentUser) {
+              updateUserProfileDoc(currentUser.uid, { plan: tier });
+            }
+            const planName = tier === 'enterprise' ? 'Enterprise Ultra (200TB)' : tier === 'agency' ? 'Agency (50TB)' : tier === 'business' ? 'Studio / Business (10TB)' : 'Pro Creator (2TB)';
+            addToast('Plan Activated!', `Welcome to ${planName}! Your storage tier is now active.`, 'success');
+          }}
+          onUpgrade={() => {
+            setShowPricingModal(false);
+            setIsPro(true);
+            if (currentUser) {
+              updateUserProfileDoc(currentUser.uid, { plan: 'pro' });
+            }
+            addToast('Plan Activated!', 'Welcome to Pro Creator (2TB)!', 'success');
+          }}
+        />
+      </div>
+    );
+  }
+
   if (viewMode === 'advertiser-studio') {
     return (
       <div className="min-h-screen w-full bg-[#fbf9f5]">
@@ -3833,6 +3981,9 @@ export default function App() {
       }}
       onShowToast={addToast}
       onRequestUpgrade={() => setShowAuthModal(true)}
+      currentUser={currentUser}
+      onOpenAuth={() => setShowAuthModal(true)}
+      onOpenDashboard={navigateToDashboard}
     >
       <div
         id="app-root-layout"
@@ -3929,6 +4080,43 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
+                {currentUser ? (
+                  <button
+                    id="btn-nav-user-account"
+                    onClick={navigateToDashboard}
+                    className="text-[11px] font-bold text-white hover:text-sky-300 transition-all flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 shadow-sm backdrop-blur-md cursor-pointer group"
+                    title="Open Account & Storage Dashboard"
+                  >
+                    {userProfile?.photoURL || currentUser.photoURL ? (
+                      <img
+                        src={userProfile?.photoURL || currentUser.photoURL || ''}
+                        alt="User"
+                        className="w-4 h-4 rounded-full object-cover border border-sky-400/50"
+                      />
+                    ) : (
+                      <div className="w-4 h-4 rounded-full bg-sky-500 text-slate-950 flex items-center justify-center text-[9px] font-black">
+                        {((userProfile?.displayName || currentUser.displayName || currentUser.email || 'U')[0]).toUpperCase()}
+                      </div>
+                    )}
+                    <span className="max-w-[70px] sm:max-w-[110px] truncate">
+                      {userProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0]}
+                    </span>
+                    {userProfile?.plan && userProfile.plan !== 'free' && (
+                      <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    id="btn-nav-signin"
+                    onClick={() => setShowAuthModal(true)}
+                    className="text-[11px] font-bold text-slate-200 hover:text-white transition-all flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 shadow-sm backdrop-blur-md cursor-pointer"
+                    title="Sign in or create account"
+                  >
+                    <LogIn className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Sign In</span>
+                  </button>
+                )}
+
                 <button
                   id="btn-nav-guide"
                   onClick={() => setShowHowItWorksModal(true)}
@@ -4261,52 +4449,68 @@ export default function App() {
                 `Welcome to ${planToActivate === 'business' ? 'Studio / Business' : 'Pro'}! Your plan is now active.`,
                 'success'
               );
+            } else {
+              addToast('Signed In', 'Welcome to ShareInAir!', 'success');
             }
           }}
+        />
+
+        {/* User Account & Storage Dashboard Modal */}
+        <UserAccountDashboardModal
+          isOpen={showUserDashboard}
+          onClose={() => setShowUserDashboard(false)}
+          currentUser={currentUser}
+          userProfile={userProfile}
+          hostedRooms={hostedRooms}
+          activeRoom={activeRoom}
+          onResumeRoom={handleResumeRoom}
+          onEndRoom={handleTryEndSession}
+          onOpenPricing={() => setShowPricingModal(true)}
+          onCreateNewRoom={() => {
+            setGeneratedCode('');
+            setStep('code');
+          }}
+          onShowToast={addToast}
         />
 
         {/* Pricing & Plan Modal */}
         <PricingModal 
           isOpen={showPricingModal} 
           onClose={() => setShowPricingModal(false)} 
-          onSelectPlan={(tier) => {
+          onSelectPlan={(tier, cycle) => {
             setShowPricingModal(false);
-            if (!isAuthenticated) {
-              const planName = tier === 'enterprise' ? 'Enterprise Ultra (200TB)' : tier === 'agency' ? 'Agency (50TB)' : tier === 'business' ? 'Studio / Business (10TB)' : 'Pro Creator (2TB)';
-              setPendingPlan(tier);
-              setShowAuthModal(true);
-              addToast(
-                'Sign In Required',
-                `Please sign in or create an account to complete your ${planName} upgrade.`,
-                'info'
-              );
-            } else {
-              setIsPro(true);
-              try {
-                localStorage.setItem('airshare_is_pro', 'true');
-                localStorage.setItem('airshare_plan', tier);
-              } catch {}
-              const planName = tier === 'enterprise' ? 'Enterprise Ultra (200TB)' : tier === 'agency' ? 'Agency (50TB)' : tier === 'business' ? 'Studio / Business (10TB)' : 'Pro Creator (2TB)';
-              addToast(
-                'Plan Activated!',
-                `Welcome to ${planName}! Your storage tier is now active.`,
-                'success'
-              );
-            }
+            setCashfreePlanId(tier);
+            if (cycle) setCashfreeCycle(cycle);
+            setShowCashfreeModal(true);
           }}
           onUpgrade={() => {
             setShowPricingModal(false);
-            if (!isAuthenticated) {
-              setPendingPlan('pro');
-              setShowAuthModal(true);
-            } else {
-              setIsPro(true);
-              try {
-                localStorage.setItem('airshare_is_pro', 'true');
-              } catch {}
-              addToast('Pro Upgraded!', 'Welcome to Pro! Multiple rooms and advanced features unlocked.', 'success');
-            }
+            setCashfreePlanId('pro');
+            setShowCashfreeModal(true);
           }} 
+        />
+
+        {/* Cashfree Official PG Modal */}
+        <CashfreePaymentModal
+          isOpen={showCashfreeModal}
+          onClose={() => setShowCashfreeModal(false)}
+          selectedPlanId={cashfreePlanId}
+          billingCycle={cashfreeCycle}
+          currentUser={currentUser}
+          userProfile={userProfile}
+          onPaymentSuccess={(planId) => {
+            setIsPro(true);
+            try {
+              localStorage.setItem('airshare_is_pro', 'true');
+              localStorage.setItem('airshare_plan', planId);
+            } catch {}
+            addToast(
+              'Payment Verified & Plan Active!',
+              `Welcome to ${planId.toUpperCase()}! Your high-speed cloud capacity is unlocked.`,
+              'success'
+            );
+          }}
+          onShowToast={addToast}
         />
 
         {/* Terms of Service & Privacy Policy Modal */}

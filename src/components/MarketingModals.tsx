@@ -10,14 +10,14 @@ interface ModalProps {
 export const PricingModal: React.FC<
   ModalProps & {
     onUpgrade?: () => void;
-    onSelectPlan?: (tier: 'pro' | 'business' | 'agency' | 'enterprise') => void;
+    onSelectPlan?: (tier: 'pro' | 'business' | 'agency' | 'enterprise', cycle?: 'monthly' | 'yearly') => void;
   }
 > = ({ isOpen, onClose, onUpgrade, onSelectPlan }) => {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
 
   const handlePlanSelect = (tier: 'pro' | 'business' | 'agency' | 'enterprise') => {
     if (onSelectPlan) {
-      onSelectPlan(tier);
+      onSelectPlan(tier, billingCycle);
     } else if (onUpgrade) {
       onUpgrade();
     }
@@ -294,7 +294,7 @@ export const PricingModal: React.FC<
             </div>
 
             {/* Customer Trust & Security Guarantee */}
-            <div className="px-5 sm:px-8 pb-8">
+            <div className="px-5 sm:px-8 pb-8 space-y-3">
               <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-wrap items-center justify-around gap-3 text-xs text-slate-600 font-medium">
                 <div className="flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-emerald-600" />
@@ -306,7 +306,7 @@ export const PricingModal: React.FC<
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-sky-600" />
-                  <span>Cancel, renew, or switch tiers anytime</span>
+                  <span>Instant Activation via Cashfree PG (UPI & Cards)</span>
                 </div>
               </div>
             </div>

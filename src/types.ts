@@ -82,3 +82,22 @@ export interface ToastMessage {
   message?: string;
   duration?: number;
 }
+
+export interface UserProfile {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  plan: 'free' | 'pro' | 'business' | 'agency' | 'enterprise';
+  companyOrStudio?: string;
+  bio?: string;
+  defaultRoomDurationDays?: number;
+  storageUsedBytes: number;
+  storageLimitBytes: number;
+  totalTransfersCount?: number;
+  roomsCreatedCount?: number;
+  createdAt: number;
+  updatedAt: number;
+  lastLoginAt: number;
+}
+

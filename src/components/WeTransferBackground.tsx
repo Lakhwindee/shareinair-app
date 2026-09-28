@@ -41,6 +41,9 @@ interface WeTransferBackgroundProps {
   onCloseCampaignStudio?: () => void;
   onShowToast?: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
   onRequestUpgrade?: () => void;
+  currentUser?: any;
+  onOpenAuth?: () => void;
+  onOpenDashboard?: () => void;
 }
 
 export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
@@ -59,7 +62,10 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
   onOpenCampaignStudio,
   onCloseCampaignStudio,
   onShowToast = (_title: string, _message: string, _type?: 'success' | 'error' | 'info') => {},
-  onRequestUpgrade
+  onRequestUpgrade,
+  currentUser,
+  onOpenAuth,
+  onOpenDashboard,
 }) => {
   const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(getAllActiveCampaigns());
   const [internalStoryOpen, setInternalStoryOpen] = useState(false);
@@ -161,7 +167,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
   return (
     <div
       id="wetransfer-background-container"
-      className="relative h-screen h-[100dvh] max-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default overflow-hidden"
+      className="relative h-screen h-[100dvh] max-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default overflow-hidden text-white"
     >
       {/* Top Ambient Picture Duration Indicator */}
       <div
@@ -243,12 +249,49 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
             >
               Terms & Privacy
             </button>
+            <span className="text-slate-300">&bull;</span>
+            {currentUser ? (
+              <button
+                onClick={onOpenDashboard}
+                className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+              >
+                <span>My Account</span>
+              </button>
+            ) : (
+              <button
+                onClick={onOpenAuth}
+                className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Sign In
+              </button>
+            )}
           </div>
 
           {/* MOBILE UI ONLY: Sleek mobile explore menu button */}
           <div className="sm:hidden relative flex flex-col items-center">
             {showMobileMenu && (
               <div className="absolute bottom-12 mb-1 flex flex-col gap-1.5 p-2 rounded-2xl bg-white/95 backdrop-blur-xl shadow-xl border border-slate-200/80 min-w-[160px] z-30 animate-in fade-in slide-in-from-bottom-2">
+                {currentUser ? (
+                  <button
+                    onClick={() => {
+                      onOpenDashboard?.();
+                      setShowMobileMenu(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 transition-colors"
+                  >
+                    My Account & Dashboard
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      onOpenAuth?.();
+                      setShowMobileMenu(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 transition-colors"
+                  >
+                    Sign In / Register
+                  </button>
+                )}
                 <button
                   onClick={() => { setShowHowItWorks(true); setShowMobileMenu(false); }}
                   className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-sky-600 hover:bg-sky-50 transition-colors"

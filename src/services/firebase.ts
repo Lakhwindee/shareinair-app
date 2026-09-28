@@ -3,6 +3,10 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
   User,
@@ -31,7 +35,7 @@ import {
   disableNetwork,
   enableNetwork,
 } from 'firebase/firestore';
-import { FileCategory, FileItem, Room } from '../types';
+import { FileCategory, FileItem, Room, UserProfile } from '../types';
 import { getFileCategory } from '../utils/fileUtils';
 import { isStaticDeployment, setStaticDeploymentDetected } from '../utils/apiUtils';
 import firebaseConfigJson from '../../firebase-applet-config.json';
@@ -150,11 +154,166 @@ export async function testFirestoreConnection(): Promise<boolean> {
 }
 
 /**
+ * Maps plan names to max storage limits in bytes
+ */
+export function getPlanStorageLimitBytes(plan: string): number {
+  switch (plan) {
+    case 'enterprise':
+      return 200 * 1024 * 1024 * 1024 * 1024; // 200 TB
+    case 'agency':
+      return 50 * 1024 * 1024 * 1024 * 1024; // 50 TB
+    case 'business':
+      return 10 * 1024 * 1024 * 1024 * 1024; // 10 TB
+    case 'pro':
+      return 2 * 1024 * 1024 * 1024 * 1024; // 2 TB
+    case 'free':
+    default:
+      return 5 * 1024 * 1024 * 1024; // 5 GB
+  }
+}
+
+/**
+ * Upsert User Profile into Firestore users/{uid}
+ */
+export async function upsertUserProfile(
+  user: User,
+  additionalData?: Partial<UserProfile>
+): Promise<UserProfile> {
+  const userRef = doc(db, 'users', user.uid);
+  const now = Date.now();
+  let existingProfile: Partial<UserProfile> = {};
+
+  try {
+    const snap = await getDoc(userRef);
+    if (snap.exists()) {
+      existingProfile = snap.data() as Partial<UserProfile>;
+    }
+  } catch (e) {
+    console.warn('Could not read existing user profile doc:', e);
+  }
+
+  const plan = additionalData?.plan || existingProfile.plan || 'free';
+  const profile: UserProfile = {
+    uid: user.uid,
+    email: user.email || existingProfile.email || null,
+    displayName: user.displayName || additionalData?.displayName || existingProfile.displayName || (user.email ? user.email.split('@')[0] : 'Member'),
+    photoURL: user.photoURL || additionalData?.photoURL || existingProfile.photoURL || null,
+    plan,
+    storageUsedBytes: existingProfile.storageUsedBytes || 0,
+    storageLimitBytes: getPlanStorageLimitBytes(plan),
+    totalTransfersCount: existingProfile.totalTransfersCount || 0,
+    roomsCreatedCount: existingProfile.roomsCreatedCount || 0,
+    createdAt: existingProfile.createdAt || now,
+    updatedAt: now,
+    lastLoginAt: now,
+    ...additionalData,
+  };
+
+  try {
+    await setDoc(userRef, profile, { merge: true });
+  } catch (e) {
+    console.warn('Could not save user profile doc:', e);
+  }
+
+  return profile;
+}
+
+/**
+ * Get User Profile from Firestore
+ */
+export async function getUserProfile(uid: string): Promise<UserProfile | null> {
+  try {
+    const userRef = doc(db, 'users', uid);
+    const snap = await getDoc(userRef);
+    if (snap.exists()) {
+      return snap.data() as UserProfile;
+    }
+  } catch (e) {
+    console.warn('Error fetching user profile:', e);
+  }
+  return null;
+}
+
+/**
+ * Update User Profile
+ */
+export async function updateUserProfileDoc(uid: string, data: Partial<UserProfile>): Promise<void> {
+  try {
+    const userRef = doc(db, 'users', uid);
+    await updateDoc(userRef, {
+      ...data,
+      updatedAt: Date.now(),
+    });
+  } catch (e) {
+    console.error('Error updating user profile:', e);
+    throw e;
+  }
+}
+
+/**
+ * Sign Up with Email and Password
+ */
+export async function signUpWithEmail(
+  email: string,
+  pass: string,
+  displayName: string,
+  planTier?: 'free' | 'pro' | 'business' | 'agency' | 'enterprise'
+): Promise<User> {
+  try {
+    const res = await createUserWithEmailAndPassword(auth, email.trim(), pass);
+    if (displayName.trim()) {
+      try {
+        await updateProfile(res.user, { displayName: displayName.trim() });
+      } catch (e) {
+        console.warn('Could not set displayName on auth user:', e);
+      }
+    }
+    await upsertUserProfile(res.user, {
+      displayName: displayName.trim() || email.split('@')[0],
+      plan: planTier || 'free',
+    });
+    return res.user;
+  } catch (error: any) {
+    console.error('Sign Up Error:', error);
+    throw error;
+  }
+}
+
+/**
+ * Sign In with Email and Password
+ */
+export async function signInWithEmail(email: string, pass: string): Promise<User> {
+  try {
+    const res = await signInWithEmailAndPassword(auth, email.trim(), pass);
+    await upsertUserProfile(res.user);
+    return res.user;
+  } catch (error: any) {
+    console.error('Sign In Error:', error);
+    throw error;
+  }
+}
+
+/**
+ * Reset Password Email
+ */
+export async function resetUserPassword(email: string): Promise<void> {
+  try {
+    await sendPasswordResetEmail(auth, email.trim());
+  } catch (error: any) {
+    console.error('Password Reset Error:', error);
+    throw error;
+  }
+}
+
+/**
  * Sign in with Google Popup
  */
-export async function signInWithGoogle(): Promise<User | null> {
+export async function signInWithGoogle(planTier?: 'free' | 'pro' | 'business' | 'agency' | 'enterprise'): Promise<User | null> {
   try {
     const result = await signInWithPopup(auth, googleProvider);
+    if (result.user) {
+      await upsertUserProfile(result.user, planTier ? { plan: planTier } : undefined);
+    }
     return result.user;
   } catch (error: any) {
     console.error('Google Sign In Error:', error);
