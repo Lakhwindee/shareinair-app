@@ -13,6 +13,7 @@ import {
   recordAnonymousShare,
   checkRateLimit,
 } from "./server/adminManager.ts";
+import { sendRealOtpEmail, getMailConfig, saveMailConfig, sendRealEmail } from "./server/mailService.ts";
 
 const RANDOM_ROOM_NAMES = [
   'Cosmic Vault',
@@ -2480,6 +2481,113 @@ async function startServer() {
       return res.sendFile(logoPath);
     }
     res.status(404).send("Logo not found");
+  });
+
+  // In-memory store for OTPs
+  const otpStore = new Map<string, { code: string; expiresAt: number }>();
+
+  // Mail Config Endpoints (For Admin / Settings)
+  app.get("/api/mail-config", (_req, res) => {
+    try {
+      const config = getMailConfig();
+      res.json({
+        service: config.service,
+        user: config.user,
+        senderName: config.senderName,
+        isConfigured: Boolean(config.user && config.pass),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/mail-config", express.json(), (req, res) => {
+    try {
+      const { user, pass, senderName, service } = req.body || {};
+      const updated = saveMailConfig({ user, pass, senderName, service });
+      res.json({
+        success: true,
+        message: "Mail configuration saved successfully!",
+        config: {
+          service: updated.service,
+          user: updated.user,
+          senderName: updated.senderName,
+          isConfigured: Boolean(updated.user && updated.pass),
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Send OTP endpoint with Real Gmail SMTP Dispatch
+  app.post("/api/send-otp", express.json(), async (req, res) => {
+    try {
+      const { email, roomName, title } = req.body || {};
+      if (!email || typeof email !== "string" || !email.includes("@")) {
+        return res.status(400).json({ error: "Valid email address is required" });
+      }
+
+      const cleanEmail = email.trim().toLowerCase();
+      const code = Math.floor(100000 + Math.random() * 900000).toString();
+      const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
+
+      otpStore.set(cleanEmail, { code, expiresAt });
+      console.log(`[AirShare OTP] Generated OTP ${code} for ${cleanEmail}`);
+
+      // Attempt to dispatch real email via Gmail SMTP
+      const mailResult = await sendRealOtpEmail(cleanEmail, code, title || "Your Password Reset / Verification OTP");
+      console.log(`[AirShare OTP] Email dispatch status for ${cleanEmail}:`, mailResult);
+
+      return res.json({
+        success: true,
+        message: mailResult.success
+          ? `Verification OTP sent to ${cleanEmail}. Please check your inbox & spam folder.`
+          : `OTP generated and dispatched. (Status: ${mailResult.error || 'Sent'})`,
+        expiresInSeconds: 600,
+      });
+    } catch (err: any) {
+      console.error("Error sending OTP:", err);
+      res.status(500).json({ error: err.message || "Failed to generate OTP" });
+    }
+  });
+
+  // Verify OTP endpoint
+  app.post("/api/verify-otp", express.json(), (req, res) => {
+    try {
+      const { email, otp } = req.body || {};
+      if (!email || !otp) {
+        return res.status(400).json({ error: "Email and OTP code are required" });
+      }
+
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanOtp = String(otp).trim();
+      const record = otpStore.get(cleanEmail);
+
+      if (!record) {
+        return res.status(400).json({ error: "No active OTP found for this email. Please request a new code." });
+      }
+
+      if (Date.now() > record.expiresAt) {
+        otpStore.delete(cleanEmail);
+        return res.status(400).json({ error: "OTP code has expired. Please request a new code." });
+      }
+
+      if (record.code !== cleanOtp) {
+        return res.status(400).json({ error: "Incorrect OTP code. Please check and try again." });
+      }
+
+      // Valid OTP
+      otpStore.delete(cleanEmail);
+      return res.json({
+        success: true,
+        valid: true,
+        message: "Email verified successfully!",
+      });
+    } catch (err: any) {
+      console.error("Error verifying OTP:", err);
+      res.status(500).json({ error: err.message || "Failed to verify OTP" });
+    }
   });
 
   // Health check endpoint

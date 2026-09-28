@@ -67,6 +67,7 @@ import { AuthModal } from './components/AuthModal';
 import { UserAccountDashboardModal } from './components/UserAccountDashboardModal';
 import { PricingModal } from './components/MarketingModals';
 import { CashfreePaymentModal } from './components/CashfreePaymentModal';
+import { GmailShareModal } from './components/GmailShareModal';
 import { MemberFolderSetupModal } from './components/MemberFolderSetupModal';
 import { RoomSettingsModal } from './components/RoomSettingsModal';
 import { ShareInAirLogo } from './components/ShareInAirLogo';
@@ -108,6 +109,7 @@ export default function App() {
   const [showCashfreeModal, setShowCashfreeModal] = useState<boolean>(false);
   const [cashfreePlanId, setCashfreePlanId] = useState<string>('pro');
   const [cashfreeCycle, setCashfreeCycle] = useState<'monthly' | 'yearly'>('monthly');
+  const [showGmailModal, setShowGmailModal] = useState<boolean>(false);
 
   useEffect(() => {
     let unsubProfile: (() => void) | null = null;
@@ -4409,6 +4411,21 @@ export default function App() {
             isOpen={showQrModal}
             roomCode={activeRoom.code}
             onClose={() => setShowQrModal(false)}
+            onShowToast={addToast}
+            onOpenGmailShare={() => setShowGmailModal(true)}
+          />
+        )}
+
+        {/* Gmail Share & OTP Modal */}
+        {activeRoom && (
+          <GmailShareModal
+            isOpen={showGmailModal}
+            onClose={() => setShowGmailModal(false)}
+            roomCode={activeRoom.code}
+            roomName={activeRoom.roomName}
+            fileCount={activeRoom.files?.length || 0}
+            expiryHours={(activeRoom.sessionDurationDays || 1) * 24}
+            currentUserEmail={currentUser?.email}
             onShowToast={addToast}
           />
         )}

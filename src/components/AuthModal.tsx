@@ -24,8 +24,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
 
   const formatAuthError = (err: any): string => {
     const code = err?.code || '';
+    if (code === 'auth/operation-not-allowed') {
+      return "Email/Password sign-in is not enabled in Firebase Console. Please use 'Continue with Google' to sign in instantly.";
+    }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-      return 'Invalid email or password. Please check your credentials or create a new account.';
+      return 'Invalid email or password. Please check your credentials or reset your password.';
     }
     if (code === 'auth/email-already-in-use') {
       return 'An account with this email already exists. Please sign in instead.';
@@ -57,27 +60,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     }
   };
 
+  // Forgot Password: Send Real Firebase Password Reset Email
+  const handleSendResetEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || !email.includes('@')) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      setErrorMsg('');
+      setSuccessMsg('');
+
+      // Send official Firebase Password Reset Email
+      await resetUserPassword(email.trim());
+
+      setSuccessMsg(
+        `✅ Password reset email has been sent to ${email.trim()}! Please check your inbox and spam folder for the secure reset link.`
+      );
+    } catch (err: any) {
+      console.error('Password reset error:', err);
+      const code = err?.code || '';
+      if (code === 'auth/user-not-found') {
+        setErrorMsg('No account found with this email address. Please check or sign up.');
+      } else if (code === 'auth/invalid-email') {
+        setErrorMsg('Please enter a valid email address.');
+      } else {
+        setErrorMsg(formatAuthError(err));
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Standard Login / Sign Up Submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
-
-    if (isResetMode) {
-      if (!email.trim()) {
-        setErrorMsg('Please enter your email address to reset password.');
-        return;
-      }
-      try {
-        setIsLoading(true);
-        await resetUserPassword(email.trim());
-        setSuccessMsg('Password reset link sent to your email! Please check your inbox.');
-      } catch (err: any) {
-        setErrorMsg(formatAuthError(err));
-      } finally {
-        setIsLoading(false);
-      }
-      return;
-    }
 
     if (!email.trim() || !password) {
       setErrorMsg('Please enter both email and password.');
@@ -114,6 +135,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     setErrorMsg('');
     setSuccessMsg('');
     setIsResetMode(false);
+    setResetOtpSent(false);
+    setPreviewOtp(null);
   };
 
   return (
@@ -142,7 +165,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             <div className="p-8 sm:p-10">
               <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight mb-1">
                 {isResetMode
-                  ? 'Reset Password'
+                  ? 'Reset Password via OTP'
                   : isLogin
                   ? 'Welcome back'
                   : 'Create an account'}
@@ -166,7 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
 
               <p className="text-slate-500 text-sm mb-6">
                 {isResetMode
-                  ? 'Enter your registered email address to receive password reset instructions.'
+                  ? 'Enter your registered email address to receive a 6-digit Reset OTP.'
                   : isLogin
                   ? 'Sign in to access your file transfers, active rooms, and storage dashboard.'
                   : 'Create an account to manage your rooms, storage, and transfers.'}
@@ -226,52 +249,91 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                     </div>
                     <div className="relative flex justify-center text-xs">
                       <span className="px-3 bg-white text-slate-500 font-semibold uppercase tracking-wider">
-                        Or continue with email
+                        Or with email & password
                       </span>
                     </div>
                   </div>
                 </>
               )}
 
-              {/* Email/Password Form */}
-              <form className="space-y-3.5" onSubmit={handleSubmit}>
-                {!isLogin && !isResetMode && (
+              {/* FORGOT PASSWORD FORM (Official Firebase Password Reset Email) */}
+              {isResetMode ? (
+                <form onSubmit={handleSendResetEmail} className="space-y-4">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Full Name
+                      Your Registered Email Address
                     </label>
                     <div className="relative">
-                      <User className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
+                      <Mail className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
                       <input
-                        type="text"
+                        type="email"
                         required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-2.5 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all text-slate-900 text-sm"
-                        placeholder="John Doe"
+                        placeholder="you@example.com"
                       />
                     </div>
                   </div>
-                )}
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Email Address
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-2.5 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all text-slate-900 text-sm"
-                      placeholder="you@example.com"
-                    />
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    We will send a secure password reset link directly to your email. Click the link in your email to choose a new password.
+                  </p>
+
+                  <button
+                    type="submit"
+                    disabled={isLoading || !email.trim()}
+                    className="w-full bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold py-3 px-4 rounded-xl transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {isLoading ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <>
+                        <KeyRound className="w-4 h-4" />
+                        <span>Send Password Reset Email</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              ) : (
+                /* REGULAR LOGIN / SIGNUP FORM */
+                <form className="space-y-3.5" onSubmit={handleSubmit}>
+                  {!isLogin && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                        Full Name
+                      </label>
+                      <div className="relative">
+                        <User className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
+                        <input
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-2.5 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all text-slate-900 text-sm"
+                          placeholder="John Doe"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Email Address
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-2.5 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition-all text-slate-900 text-sm"
+                        placeholder="you@example.com"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                {!isResetMode && (
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
@@ -303,37 +365,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                       />
                     </div>
                   </div>
-                )}
 
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white font-bold py-3 px-4 rounded-xl transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    {isLoading ? (
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                    ) : isResetMode ? (
-                      <>
-                        <KeyRound className="w-4 h-4" />
-                        <span>Send Reset Link</span>
-                      </>
-                    ) : isLogin ? (
-                      <>
-                        <span>Sign In</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    ) : (
-                      <>
-                        <span>Create Account</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
+                  <div className="pt-2">
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="w-full bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white font-bold py-3 px-4 rounded-xl transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {isLoading ? (
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                      ) : isLogin ? (
+                        <>
+                          <span>Sign In</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </>
+                      ) : (
+                        <>
+                          <span>Create Account</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )}
 
-              {/* Mode Switching */}
+              {/* Mode Switching Footer */}
               <div className="mt-6 text-center">
                 {isResetMode ? (
                   <button
@@ -359,10 +416,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
               </div>
             </div>
 
-            <div className="bg-slate-50 p-5 flex items-start gap-3 border-t border-slate-100">
+            <div className="bg-slate-50 p-4 flex items-start gap-3 border-t border-slate-100">
               <AlertCircle className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
               <p className="text-xs text-slate-600 leading-relaxed">
-                By using ShareInAir, you agree to our Terms of Service & Privacy Policy. Uploaded files expire automatically after your chosen room session duration.
+                By using ShareInAir, you agree to our Terms of Service & Privacy Policy.
               </p>
             </div>
           </motion.div>
@@ -371,4 +428,3 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     </AnimatePresence>
   );
 };
-
