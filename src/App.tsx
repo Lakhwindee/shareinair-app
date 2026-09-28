@@ -70,6 +70,7 @@ import { CashfreePaymentModal } from './components/CashfreePaymentModal';
 import { GmailShareModal } from './components/GmailShareModal';
 import { MemberFolderSetupModal } from './components/MemberFolderSetupModal';
 import { RoomSettingsModal } from './components/RoomSettingsModal';
+import { KnowledgeBaseModal } from './components/KnowledgeBaseModal';
 import { ShareInAirLogo } from './components/ShareInAirLogo';
 import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } from './utils/memberUtils';
 import { generateRoomCode } from './utils/codeUtils';
@@ -255,6 +256,7 @@ export default function App() {
   });
   const [showTermsModal, setShowTermsModal] = useState<boolean>(false);
   const [showHowItWorksModal, setShowHowItWorksModal] = useState<boolean>(false);
+  const [showKnowledgeBaseModal, setShowKnowledgeBaseModal] = useState<boolean>(false);
   const [generatedCode, setGeneratedCode] = useState<string>('');
   const [isGeneratingCode, setIsGeneratingCode] = useState<boolean>(false);
   const [showRoomSettingsModal, setShowRoomSettingsModal] = useState<boolean>(false);
@@ -4180,8 +4182,15 @@ export default function App() {
                 </div>
 
                 {/* Footer Legal & Policy Bar for Google AdSense Compliance */}
-                <footer className="w-full shrink-0 py-2.5 px-4 flex items-center justify-center gap-3 sm:gap-6 text-[11px] text-white/50 border-t border-white/10 bg-black/20 backdrop-blur-md">
+                <footer className="w-full shrink-0 py-2.5 px-4 flex items-center justify-center flex-wrap gap-3 sm:gap-6 text-[11px] text-white/50 border-t border-white/10 bg-black/20 backdrop-blur-md">
                   <span>&copy; {new Date().getFullYear()} ShareInAir</span>
+                  <span>&bull;</span>
+                  <button
+                    onClick={() => setShowKnowledgeBaseModal(true)}
+                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2 font-medium text-indigo-300"
+                  >
+                    Knowledge Base & Guides
+                  </button>
                   <span>&bull;</span>
                   <button
                     onClick={() => setShowTermsModal(true)}
@@ -4544,6 +4553,12 @@ export default function App() {
             setGeneratedCode('');
             setStep('code');
           }}
+        />
+
+        {/* Knowledge Base & Guides Modal for AdSense Publisher Content */}
+        <KnowledgeBaseModal
+          isOpen={showKnowledgeBaseModal}
+          onClose={() => setShowKnowledgeBaseModal(false)}
         />
 
         {/* Room Settings / Duration Modal */}
