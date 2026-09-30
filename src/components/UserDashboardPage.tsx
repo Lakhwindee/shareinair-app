@@ -222,6 +222,35 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
       .toUpperCase();
   };
 
+  // Unified, deduplicated list of active hosted rooms
+  const allRoomsMap = new Map<string, HostedRoomSummary>();
+  (hostedRooms || []).forEach((r) => {
+    if (r && r.code) {
+      allRoomsMap.set(r.code.toUpperCase(), r);
+    }
+  });
+
+  if (activeRoom && activeRoom.code) {
+    const cleanCode = activeRoom.code.toUpperCase();
+    const existing = allRoomsMap.get(cleanCode);
+    const totalBytes = (activeRoom.files || []).reduce((sum, f) => sum + (f.size || 0), 0);
+    allRoomsMap.set(cleanCode, {
+      code: cleanCode,
+      roomName: activeRoom.roomName || existing?.roomName || `Room #${cleanCode}`,
+      createdAt: activeRoom.createdAt || existing?.createdAt || Date.now(),
+      updatedAt: activeRoom.updatedAt || existing?.updatedAt || Date.now(),
+      fileCount: (activeRoom.files || []).length,
+      totalBytes,
+      isPaused: Boolean(activeRoom.isPaused),
+      allowMemberUploads: Boolean(activeRoom.allowMemberUploads),
+      memberCount: activeRoom.members?.length || existing?.memberCount || 1,
+      hostName: activeRoom.hostName || existing?.hostName || 'Host',
+    });
+  }
+
+  const uniqueActiveRooms = Array.from(allRoomsMap.values());
+  const activeRoomsCount = uniqueActiveRooms.length;
+
   // Collect all files from active/hosted rooms
   const allCurrentFiles: { file: FileItem; roomCode: string; roomName?: string }[] = [];
   if (activeRoom && activeRoom.files) {
@@ -366,7 +395,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                 <span>My Active Rooms</span>
               </div>
               <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${activeNav === 'rooms' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                {hostedRooms.length + (activeRoom ? 1 : 0)}
+                {activeRoomsCount}
               </span>
             </button>
 
@@ -446,7 +475,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
               onClick={() => setActiveNav('rooms')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition-colors ${activeNav === 'rooms' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white text-slate-700 border border-slate-200'}`}
             >
-              Rooms ({hostedRooms.length + (activeRoom ? 1 : 0)})
+              Rooms ({activeRoomsCount})
             </button>
             <button
               onClick={() => setActiveNav('files')}
@@ -523,7 +552,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   </div>
                   <div className="mt-4">
                     <div className="text-3xl font-black text-slate-900">
-                      {hostedRooms.length + (activeRoom ? 1 : 0)}
+                      {activeRoomsCount}
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">Live transfer sessions</p>
                   </div>
@@ -663,7 +692,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                 </button>
               </div>
 
-              {hostedRooms.length === 0 && !activeRoom ? (
+              {uniqueActiveRooms.length === 0 ? (
                 <div className="text-center py-16 bg-white rounded-3xl border border-slate-200/90 shadow-sm">
                   <Folder className="w-14 h-14 text-slate-300 mx-auto mb-3" />
                   <h3 className="text-lg font-bold text-slate-800">No active transfer rooms</h3>
@@ -683,126 +712,77 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Current Active Room */}
-                  {activeRoom && (
-                    <div className="p-5 rounded-3xl bg-white border-2 border-emerald-500/50 shadow-sm flex flex-col justify-between gap-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-100">
-                            <Folder className="w-6 h-6" />
-                          </div>
-                          <div>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                              Live Now
-                            </span>
-                            <h4 className="text-base font-extrabold text-slate-900 mt-1">
-                              {activeRoom.roomName || `Room #${activeRoom.code}`}
-                            </h4>
-                            <span className="text-xs font-mono text-sky-700 font-bold">
-                              Code: #{activeRoom.code}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between text-xs text-slate-500 py-2 border-y border-slate-100">
-                        <span>{activeRoom.files?.length || 0} Files</span>
-                        <span>{activeRoom.members?.length || 1} Connected</span>
-                        <span>Multi-Device Sync</span>
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          onClick={() => handleCopyCode(activeRoom.code)}
-                          className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          {copiedCode === activeRoom.code ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                          <span>{copiedCode === activeRoom.code ? 'Copied' : 'Copy Code'}</span>
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            onBackToTransfer();
-                            onResumeRoom(activeRoom.code);
-                          }}
-                          className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                        >
-                          <span>Enter</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-
-                        <button
-                          onClick={() => onEndRoom(activeRoom.code)}
-                          className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
-                          title="End Session"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Other Hosted Rooms */}
-                  {hostedRooms.map((r) => (
-                    <div
-                      key={r.code}
-                      className="p-5 rounded-3xl bg-white border border-slate-200/90 hover:border-slate-300 shadow-sm flex flex-col justify-between gap-4 transition-all"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0 border border-sky-100">
-                            <Folder className="w-6 h-6" />
-                          </div>
-                          <div>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                              Active Room
-                            </span>
-                            <h4 className="text-base font-extrabold text-slate-900 mt-1">
-                              {r.roomName || `Room #${r.code}`}
-                            </h4>
-                            <span className="text-xs font-mono text-sky-700 font-bold">
-                              Code: #{r.code}
-                            </span>
+                  {uniqueActiveRooms.map((r) => {
+                    const isCurrentLive = activeRoom && r.code === activeRoom.code;
+                    return (
+                      <div
+                        key={r.code}
+                        className={`p-5 rounded-3xl bg-white shadow-sm flex flex-col justify-between gap-4 transition-all ${
+                          isCurrentLive ? 'border-2 border-emerald-500/50' : 'border border-slate-200/90 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border ${
+                              isCurrentLive ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-sky-50 text-sky-700 border-sky-100'
+                            }`}>
+                              <Folder className="w-6 h-6" />
+                            </div>
+                            <div>
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                isCurrentLive ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                {isCurrentLive ? 'Live Now' : 'Active Room'}
+                              </span>
+                              <h4 className="text-base font-extrabold text-slate-900 mt-1">
+                                {r.roomName || `Room #${r.code}`}
+                              </h4>
+                              <span className="text-xs font-mono text-sky-700 font-bold">
+                                Code: #{r.code}
+                              </span>
+                            </div>
                           </div>
                         </div>
+
+                        <div className="flex items-center justify-between text-xs text-slate-500 py-2 border-y border-slate-100">
+                          <span>{r.fileCount} Files</span>
+                          <span>{formatFileSize(r.totalBytes)}</span>
+                          <span>{isCurrentLive ? 'Current Session' : 'Cloud Active'}</span>
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            onClick={() => handleCopyCode(r.code)}
+                            className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedCode === r.code ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                            <span>{copiedCode === r.code ? 'Copied' : 'Copy Code'}</span>
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              onBackToTransfer();
+                              onResumeRoom(r.code);
+                            }}
+                            className={`flex-1 py-2 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs ${
+                              isCurrentLive ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-900 hover:bg-slate-800'
+                            }`}
+                          >
+                            <span>{isCurrentLive ? 'Enter' : 'Resume'}</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            onClick={() => onEndRoom(r.code)}
+                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                            title="End Session"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
-
-                      <div className="flex items-center justify-between text-xs text-slate-500 py-2 border-y border-slate-100">
-                        <span>{r.fileCount} Files</span>
-                        <span>{formatFileSize(r.totalBytes)}</span>
-                        <span>Cloud Active</span>
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          onClick={() => handleCopyCode(r.code)}
-                          className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          {copiedCode === r.code ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                          <span>{copiedCode === r.code ? 'Copied' : 'Copy Code'}</span>
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            onBackToTransfer();
-                            onResumeRoom(r.code);
-                          }}
-                          className="flex-1 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                        >
-                          <span>Resume</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-
-                        <button
-                          onClick={() => onEndRoom(r.code)}
-                          className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
-                          title="Delete Session"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

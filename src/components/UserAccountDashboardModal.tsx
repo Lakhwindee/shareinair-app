@@ -183,6 +183,35 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
       .toUpperCase();
   };
 
+  // Unified, deduplicated list of active hosted rooms
+  const allRoomsMap = new Map<string, HostedRoomSummary>();
+  (hostedRooms || []).forEach((r) => {
+    if (r && r.code) {
+      allRoomsMap.set(r.code.toUpperCase(), r);
+    }
+  });
+
+  if (activeRoom && activeRoom.code) {
+    const cleanCode = activeRoom.code.toUpperCase();
+    const existing = allRoomsMap.get(cleanCode);
+    const totalBytes = (activeRoom.files || []).reduce((sum, f) => sum + (f.size || 0), 0);
+    allRoomsMap.set(cleanCode, {
+      code: cleanCode,
+      roomName: activeRoom.roomName || existing?.roomName || `Room #${cleanCode}`,
+      createdAt: activeRoom.createdAt || existing?.createdAt || Date.now(),
+      updatedAt: activeRoom.updatedAt || existing?.updatedAt || Date.now(),
+      fileCount: (activeRoom.files || []).length,
+      totalBytes,
+      isPaused: Boolean(activeRoom.isPaused),
+      allowMemberUploads: Boolean(activeRoom.allowMemberUploads),
+      memberCount: activeRoom.members?.length || existing?.memberCount || 1,
+      hostName: activeRoom.hostName || existing?.hostName || 'Host',
+    });
+  }
+
+  const uniqueActiveRooms = Array.from(allRoomsMap.values());
+  const activeRoomsCount = uniqueActiveRooms.length;
+
   // Collect files across rooms
   const allCurrentFiles: { file: FileItem; roomCode: string; roomName?: string }[] = [];
   if (activeRoom && activeRoom.files) {
@@ -381,7 +410,7 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                 <div className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center gap-2">
                   <Folder className="w-3.5 h-3.5 text-sky-400" />
                   <span className="text-slate-400 font-medium">Rooms:</span>
-                  <span className="font-bold text-white">{hostedRooms.length + (activeRoom ? 1 : 0)}</span>
+                  <span className="font-bold text-white">{activeRoomsCount}</span>
                 </div>
 
                 <div className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center gap-2">
@@ -425,7 +454,7 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                 <Folder className="w-4 h-4" />
                 <span>My Active Rooms</span>
                 <span className="text-[10px] font-extrabold px-1.5 py-0.2 bg-slate-800 text-slate-300 rounded-full">
-                  {hostedRooms.length + (activeRoom ? 1 : 0)}
+                  {activeRoomsCount}
                 </span>
               </button>
 
@@ -491,7 +520,7 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                       </div>
                       <div className="mt-3">
                         <span className="text-2xl sm:text-3xl font-black text-white">
-                          {hostedRooms.length + (activeRoom ? 1 : 0)}
+                          {activeRoomsCount}
                         </span>
                         <p className="text-[11px] text-slate-400 mt-0.5">Live sessions hosted</p>
                       </div>
@@ -687,7 +716,7 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                     </button>
                   </div>
 
-                  {hostedRooms.length === 0 && !activeRoom ? (
+                  {uniqueActiveRooms.length === 0 ? (
                     <div className="text-center py-12 bg-slate-800/30 rounded-2xl border border-slate-800">
                       <Folder className="w-12 h-12 text-slate-600 mx-auto mb-3" />
                       <h4 className="text-base font-bold text-slate-300">No active rooms right now</h4>
@@ -707,116 +736,85 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {/* Current Active Room */}
-                      {activeRoom && (
-                        <div className="p-4 rounded-2xl bg-slate-800/80 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
-                          <div className="flex items-center gap-3.5">
-                            <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-                              <Folder className="w-5 h-5" />
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-white text-sm">
-                                  {activeRoom.roomName || `Room #${activeRoom.code}`}
-                                </span>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                                  Live Room
-                                </span>
+                      {uniqueActiveRooms.map((r) => {
+                        const isCurrentLive = Boolean(
+                          activeRoom && activeRoom.code && r.code.toUpperCase() === activeRoom.code.toUpperCase()
+                        );
+                        return (
+                          <div
+                            key={r.code}
+                            className={`p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                              isCurrentLive
+                                ? 'bg-slate-800/90 border border-emerald-500/40 shadow-md'
+                                : 'bg-slate-800/40 border border-slate-700/60 hover:border-slate-600'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3.5">
+                              <div
+                                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
+                                  isCurrentLive
+                                    ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                                    : 'bg-sky-500/10 border-sky-400/30 text-sky-300'
+                                }`}
+                              >
+                                <Folder className="w-5 h-5" />
                               </div>
-                              <div className="flex items-center gap-3 text-xs text-slate-400 mt-0.5">
-                                <span className="font-mono font-bold text-sky-400">Code: #{activeRoom.code}</span>
-                                <span>&bull;</span>
-                                <span>{activeRoom.files?.length || 0} Files</span>
-                                <span>&bull;</span>
-                                <span>{activeRoom.members?.length || 1} Connected</span>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-white text-sm">
+                                    {r.roomName || `Room #${r.code}`}
+                                  </span>
+                                  {isCurrentLive ? (
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                      Live Room
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/30">
+                                      {r.fileCount} {r.fileCount === 1 ? 'file' : 'files'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-3 text-xs text-slate-400 mt-0.5">
+                                  <span className="font-mono font-bold text-sky-400">Code: #{r.code}</span>
+                                  <span>&bull;</span>
+                                  <span>{r.fileCount} Files</span>
+                                  <span>&bull;</span>
+                                  <span>{formatFileSize(r.totalBytes)}</span>
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          <div className="flex items-center gap-2 self-end sm:self-center">
-                            <button
-                              onClick={() => handleCopyCode(activeRoom.code)}
-                              className="p-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600 transition-colors cursor-pointer"
-                              title="Copy Room Code"
-                            >
-                              {copiedCode === activeRoom.code ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                            </button>
-                            <button
-                              onClick={() => {
-                                onClose();
-                                onResumeRoom(activeRoom.code);
-                              }}
-                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
-                            >
-                              <span>Enter</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => onEndRoom(activeRoom.code)}
-                              className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition-colors cursor-pointer"
-                              title="End Session"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Other Hosted Rooms */}
-                      {hostedRooms.map((r) => (
-                        <div
-                          key={r.code}
-                          className="p-4 rounded-2xl bg-slate-800/40 border border-slate-700/60 hover:border-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
-                        >
-                          <div className="flex items-center gap-3.5">
-                            <div className="w-11 h-11 rounded-2xl bg-sky-500/10 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
-                              <Folder className="w-5 h-5" />
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-white text-sm">
-                                  {r.roomName || `Room #${r.code}`}
-                                </span>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/30">
-                                  {r.fileCount} {r.fileCount === 1 ? 'file' : 'files'}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-3 text-xs text-slate-400 mt-0.5">
-                                <span className="font-mono font-bold text-sky-400">Code: #{r.code}</span>
-                                <span>&bull;</span>
-                                <span>{formatFileSize(r.totalBytes)}</span>
-                              </div>
+                            <div className="flex items-center gap-2 self-end sm:self-center">
+                              <button
+                                onClick={() => handleCopyCode(r.code)}
+                                className="p-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600 transition-colors cursor-pointer"
+                                title="Copy Room Code"
+                              >
+                                {copiedCode === r.code ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                              </button>
+                              <button
+                                onClick={() => {
+                                  onClose();
+                                  onResumeRoom(r.code);
+                                }}
+                                className={`px-3.5 py-2 rounded-xl text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm ${
+                                  isCurrentLive ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-slate-700 hover:bg-slate-600'
+                                }`}
+                              >
+                                <span>{isCurrentLive ? 'Enter' : 'Resume'}</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => onEndRoom(r.code)}
+                                className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition-colors cursor-pointer"
+                                title="End Session"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                             </div>
                           </div>
-
-                          <div className="flex items-center gap-2 self-end sm:self-center">
-                            <button
-                              onClick={() => handleCopyCode(r.code)}
-                              className="p-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-600 transition-colors cursor-pointer"
-                              title="Copy Room Code"
-                            >
-                              {copiedCode === r.code ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                            </button>
-                            <button
-                              onClick={() => {
-                                onClose();
-                                onResumeRoom(r.code);
-                              }}
-                              className="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <span>Resume</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => onEndRoom(r.code)}
-                              className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition-colors cursor-pointer"
-                              title="Delete Session"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
