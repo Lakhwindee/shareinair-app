@@ -2616,6 +2616,13 @@ async function startServer() {
     res.json({ status: "ok", timestamp: Date.now() });
   });
 
+  // Mount Cashfree Payment Gateway Router
+  app.use("/api/payments/cashfree", createCashfreeRouter());
+  app.use("/api/cashfree", createCashfreeRouter());
+
+  // Mount Admin API Router
+  app.use("/api/admin", createAdminRouter(rooms, saveRoomsToDisk, broadcastToRoom, uploadsDir));
+
   // API 404 catch-all (prevents unmatched API routes from returning HTML)
   app.all("/api/*", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found" });
