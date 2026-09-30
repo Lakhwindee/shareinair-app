@@ -405,7 +405,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             <div className="flex items-center gap-3 min-w-0 pr-4">
               <div className="p-2 bg-slate-800/80 rounded-xl shrink-0">
                 {file.category === 'image' && <ImageIcon className="w-4 h-4 text-purple-400" />}
-                {file.category === 'video' && <Video className="w-4 h-4 text-rose-400" />}
+                {(file.category as string) === 'video' && <Video className="w-4 h-4 text-rose-400" />}
                 {file.category === 'code' && <Code className="w-4 h-4 text-emerald-400" />}
                 {file.category === 'document' && <FileText className="w-4 h-4 text-blue-400" />}
                 {file.category === 'archive' && <Archive className="w-4 h-4 text-amber-400" />}

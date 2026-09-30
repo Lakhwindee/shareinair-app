@@ -1,24 +1,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // User profiles
-    match /users/{userId} {
-      allow read: if true;
-      allow create, update: if request.auth != null && request.auth.uid == userId;
-      allow delete: if request.auth != null && request.auth.uid == userId;
-    }
-
-    // Transfer rooms
-    match /rooms/{roomId} {
-      allow read: if true;
-      allow create, update: if true;
-      allow delete: if true;
-    }
-
-    // Health check
-    match /rooms/health_check {
-      allow read: if true;
+    // Allow read and write for rooms, users, and all subcollections
+    match /{document=**} {
+      allow read, write: if true;
     }
   }
 }
+

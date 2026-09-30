@@ -43,7 +43,8 @@ import {
   auth,
   db,
   getUserProfile,
-  upsertUserProfile
+  upsertUserProfile,
+  updateUserProfileDoc
 } from './services/firebase';
 import { P2PTransferManager, P2PStatus } from './services/p2pTransfer';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -126,23 +127,44 @@ export default function App() {
 
       if (user) {
         const userDocRef = doc(db, 'users', user.uid);
-        unsubProfile = onSnapshot(userDocRef, (snap) => {
-          if (snap.exists()) {
-            const prof = snap.data() as UserProfile;
-            setUserProfile(prof);
-            if (prof.plan && prof.plan !== 'free') {
-              setIsPro(true);
+        unsubProfile = onSnapshot(
+          userDocRef,
+          (snap) => {
+            if (snap.exists()) {
+              const prof = snap.data() as UserProfile;
+              setUserProfile(prof);
+              const isPaid = Boolean(prof.plan && prof.plan !== 'free');
+              setIsPro(isPaid);
               try {
-                localStorage.setItem('airshare_is_pro', 'true');
-                localStorage.setItem('airshare_plan', prof.plan);
+                if (isPaid) {
+                  localStorage.setItem('airshare_is_pro', 'true');
+                  localStorage.setItem('airshare_plan', prof.plan);
+                } else {
+                  localStorage.removeItem('airshare_is_pro');
+                  localStorage.setItem('airshare_plan', 'free');
+                }
               } catch {}
+            } else {
+              setIsPro(false);
+              try {
+                localStorage.removeItem('airshare_is_pro');
+                localStorage.setItem('airshare_plan', 'free');
+              } catch {}
+              upsertUserProfile(user).then((p) => setUserProfile(p)).catch(() => {});
             }
-          } else {
-            upsertUserProfile(user).then((p) => setUserProfile(p));
+          },
+          (err) => {
+            // Gracefully catch and ignore permission/network errors
+            console.warn('Profile snapshot listener:', err?.message || err);
           }
-        });
+        );
       } else {
         setUserProfile(null);
+        setIsPro(false);
+        try {
+          localStorage.removeItem('airshare_is_pro');
+          localStorage.setItem('airshare_plan', 'free');
+        } catch {}
       }
     });
 
@@ -263,6 +285,11 @@ export default function App() {
 
   const handleUpdateRoomDuration = async (days: number) => {
     if (!activeRoom) return;
+    if (!isPro && days > 7) {
+      setShowPricingModal(true);
+      addToast('Pro Plan Required', 'Rooms lasting longer than 7 days require a Pro plan.', 'warning');
+      return;
+    }
     try {
       const res = await fetch(`/api/rooms/${activeRoom.code}/settings`, {
         method: 'PATCH',
@@ -283,6 +310,11 @@ export default function App() {
     storageGb = 5,
     customRoomName?: string
   ) => {
+    if (!isPro && durationDays > 7) {
+      setShowPricingModal(true);
+      addToast('Pro Plan Required', 'Rooms longer than 7 days require a paid Pro or Studio plan.', 'warning');
+      return;
+    }
     const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
     if (!isPro && hasActiveRoom) {
       setShowPricingModal(true);
@@ -477,7 +509,9 @@ export default function App() {
   const [hostedRooms, setHostedRooms] = useState<HostedRoomSummary[]>(() => getHostedRooms());
   const [isPro, setIsPro] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('airshare_is_pro') === 'true';
+      const plan = localStorage.getItem('airshare_plan');
+      const isProFlag = localStorage.getItem('airshare_is_pro') === 'true';
+      return isProFlag && Boolean(plan && plan !== 'free');
     } catch {
       return false;
     }
@@ -2438,12 +2472,14 @@ export default function App() {
                 ? prevLocalFile.blobUrl
                 : undefined;
 
+            processedIds.add(prevLocalFile.id);
+            if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
+            if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
+
             if (fsFile) {
-              processedIds.add(fsFile.id);
               if (fsFile.downloadUrl) processedIds.add(fsFile.downloadUrl);
               if (fsFile.storagePath) processedIds.add(fsFile.storagePath);
-              processedIds.add(prevLocalFile.id);
-              if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
+              processedIds.add(fsFile.id);
 
               mergedFiles.push({
                 ...prevLocalFile,
@@ -2470,18 +2506,15 @@ export default function App() {
                 uploaderName: prevLocalFile.uploaderName || fsFile.uploaderName,
                 uploaderColor: prevLocalFile.uploaderColor || fsFile.uploaderColor,
               });
-            } else if (
-              (isActivelyUploading ||
-              !prevLocalFile.downloadUrl ||
-              (prevLocalFile.blobUrl && prevLocalFile.blobUrl.startsWith('blob:')) ||
-              (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)) &&
-              (finalAllowUploads || isHostFile(prevLocalFile, prev))
-            ) {
-              // Maintain local file while uploading or recently uploaded - NEVER drop unless explicitly deleted
-              processedIds.add(prevLocalFile.id);
-              if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
-              if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
-              mergedFiles.push(prevLocalFile);
+            } else {
+              mergedFiles.push({
+                ...prevLocalFile,
+                isUploading: isActivelyUploading,
+                uploadProgress: isActivelyUploading
+                  ? (activeUpload?.progress ?? prevLocalFile?.uploadProgress ?? 0)
+                  : prevLocalFile.uploadProgress,
+                blobUrl: validBlob,
+              });
             }
           }
 

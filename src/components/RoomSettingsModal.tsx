@@ -21,11 +21,11 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
 
   const options = [
     { days: 1, label: '1 Day (Default)', desc: 'Standard 24-hour transfer session' },
-    { days: 4, label: '4 Days', desc: 'Extended Free room duration' },
-    { days: 5, label: '5 Days', desc: 'Mid-week Free room retention' },
-    { days: 7, label: '7 Days', desc: 'Max Free room (Up to 10 GB)' },
-    { days: 15, label: '15 Days', desc: 'Pro Plan (15-day retention)', pro: true },
-    { days: 30, label: '30 Days', desc: 'Ultimate Plan (30-day retention)', pro: true },
+    { days: 3, label: '3 Days', desc: 'Extended 3-day Free room retention' },
+    { days: 7, label: '7 Days', desc: 'Full Week Free room retention' },
+    { days: 14, label: '14 Days', desc: 'Pro Creator (14-day retention)', pro: true },
+    { days: 30, label: '30 Days', desc: 'Studio Plan (30-day retention)', pro: true },
+    { days: 90, label: '90 Days', desc: 'Enterprise (3-month retention)', pro: true },
   ];
 
   return (

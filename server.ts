@@ -551,7 +551,7 @@ async function startServer() {
   app.use("/api/payments/cashfree", createCashfreeRouter());
 
   // Dedicated download endpoint with Content-Disposition
-  app.get("/api/rooms/:code/files/:fileId/download", (req, res) => {
+  app.get("/api/rooms/:code/files/:fileId/download", async (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const fileId = req.params.fileId;
     const room = getOrLoadRoom(code);
@@ -568,23 +568,40 @@ async function startServer() {
     }
 
     if (file?.storagePath && fs.existsSync(file.storagePath)) {
-      trackFileDownload(file.id, file.size || 0);
-      return res.download(file.storagePath, file.name);
+      trackFileDownload(file.id || fileId, file.size || 0);
+      return res.download(file.storagePath, file.name || 'download');
+    }
+
+    if (file?.downloadUrl && file.downloadUrl.startsWith("http")) {
+      try {
+        const response = await fetch(file.downloadUrl);
+        if (response.ok) {
+          res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(file.name || 'download')}"`);
+          const contentType = response.headers.get('content-type') || 'application/octet-stream';
+          res.setHeader('Content-Type', contentType);
+          const buffer = Buffer.from(await response.arrayBuffer());
+          trackFileDownload(file.id || fileId, file.size || buffer.length);
+          return res.send(buffer);
+        }
+      } catch (e) {
+        console.warn("Proxy download from external URL failed, redirecting:", e);
+        return res.redirect(file.downloadUrl);
+      }
     }
 
     if (file?.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
       const filename = path.basename(file.downloadUrl.split('?')[0]);
       const diskPath = path.join(uploadsDir, filename);
       if (fs.existsSync(diskPath)) {
-        trackFileDownload(file.id, file.size || 0);
-        return res.download(diskPath, file.name);
+        trackFileDownload(file.id || fileId, file.size || 0);
+        return res.download(diskPath, file.name || 'download');
       }
     }
 
-    // Disk search fallback: find file on disk containing fileId
+    // Disk search fallback: find file on disk containing fileId or filename
     try {
       const diskFiles = fs.readdirSync(uploadsDir);
-      const matched = diskFiles.find((f) => f.includes(fileId));
+      const matched = diskFiles.find((f) => f.includes(fileId) || (file?.name && f.includes(file.name)));
       if (matched) {
         const diskPath = path.join(uploadsDir, matched);
         const originalName = file?.name || matched.split('-').slice(2).join('-') || matched;
@@ -592,6 +609,10 @@ async function startServer() {
         return res.download(diskPath, originalName);
       }
     } catch {}
+
+    if (file?.downloadUrl) {
+      return res.redirect(file.downloadUrl);
+    }
 
     res.status(404).json({ error: "Binary file not found on server disk" });
   });

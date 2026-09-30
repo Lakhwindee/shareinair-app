@@ -183,11 +183,17 @@ export class P2PTransferManager {
         // Real-time Firestore signal listener (zero latency for static deployments)
         try {
           const signalRef = doc(db, 'rooms', this.roomCode, 'signals', 'webrtc');
-          this.unsubscribeFirestoreSignal = onSnapshot(signalRef, (snap) => {
-            if (snap.exists() && !this.isDestroyed) {
-              this.handleIncomingSignal(snap.data());
+          this.unsubscribeFirestoreSignal = onSnapshot(
+            signalRef,
+            (snap) => {
+              if (snap.exists() && !this.isDestroyed) {
+                this.handleIncomingSignal(snap.data());
+              }
+            },
+            (err) => {
+              console.warn('P2P Firestore offer signal error:', err?.message || err);
             }
-          });
+          );
         } catch {}
 
         // Fast poll fallback for receiver's answer and candidates
@@ -220,11 +226,17 @@ export class P2PTransferManager {
         // Real-time Firestore signal listener (zero latency for static deployments)
         try {
           const signalRef = doc(db, 'rooms', this.roomCode, 'signals', 'webrtc');
-          this.unsubscribeFirestoreSignal = onSnapshot(signalRef, (snap) => {
-            if (snap.exists() && !this.isDestroyed) {
-              this.handleIncomingSignal(snap.data());
+          this.unsubscribeFirestoreSignal = onSnapshot(
+            signalRef,
+            (snap) => {
+              if (snap.exists() && !this.isDestroyed) {
+                this.handleIncomingSignal(snap.data());
+              }
+            },
+            (err) => {
+              console.warn('P2P Firestore receiver signal error:', err?.message || err);
             }
-          });
+          );
         } catch {}
 
         // Fast poll fallback for sender's offer and candidates

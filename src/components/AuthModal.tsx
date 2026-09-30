@@ -21,6 +21,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [resetOtpSent, setResetOtpSent] = useState(false);
+  const [previewOtp, setPreviewOtp] = useState<string | null>(null);
 
   const formatAuthError = (err: any): string => {
     const code = err?.code || '';

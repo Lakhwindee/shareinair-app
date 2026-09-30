@@ -39,15 +39,16 @@ import { FileCategory, FileItem, Room, UserProfile } from '../types';
 import { getFileCategory } from '../utils/fileUtils';
 import { isStaticDeployment, setStaticDeploymentDetected } from '../utils/apiUtils';
 import firebaseConfigJson from '../../firebase-applet-config.json';
+const cfg = firebaseConfigJson as any;
 export const firebaseConfig = {
-  projectId: firebaseConfigJson.projectId || 'gen-lang-client-0314158911',
-  appId: firebaseConfigJson.appId || '1:862101975871:web:4f9e1537b45b0efc52d98a',
-  apiKey: firebaseConfigJson.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA',
-  authDomain: firebaseConfigJson.authDomain || 'gen-lang-client-0314158911.firebaseapp.com',
-  firestoreDatabaseId: firebaseConfigJson.firestoreDatabaseId || 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82',
-  storageBucket: firebaseConfigJson.storageBucket || 'gen-lang-client-0314158911.firebasestorage.app',
-  messagingSenderId: firebaseConfigJson.messagingSenderId || '862101975871',
-  oAuthClientId: firebaseConfigJson.oAuthClientId || '862101975871-j9rucpduqc41ao68l10f9skl3i7uqphl.apps.googleusercontent.com',
+  projectId: cfg.projectId || 'gen-lang-client-0314158911',
+  appId: cfg.appId || '1:862101975871:web:4f9e1537b45b0efc52d98a',
+  apiKey: cfg.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA',
+  authDomain: cfg.authDomain || 'gen-lang-client-0314158911.firebaseapp.com',
+  firestoreDatabaseId: cfg.firestoreDatabaseId || 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82',
+  storageBucket: cfg.storageBucket || 'gen-lang-client-0314158911.firebasestorage.app',
+  messagingSenderId: cfg.messagingSenderId || '862101975871',
+  oAuthClientId: cfg.oAuthClientId || '862101975871-j9rucpduqc41ao68l10f9skl3i7uqphl.apps.googleusercontent.com',
 };
 
 export function getStoredAnonymousUserId(): string {

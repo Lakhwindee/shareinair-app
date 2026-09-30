@@ -86,6 +86,10 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
   };
 
   const handleTriggerGenerate = () => {
+    if (!isPro && selectedDuration > 7) {
+      onOpenPricing?.();
+      return;
+    }
     const cleanRoomName = roomNameInput.trim() || undefined;
     onGenerateCode(false, selectedDuration, 5, cleanRoomName);
   };
@@ -280,21 +284,22 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                 Room Duration / Expiry
               </span>
               <span className="text-[10px] font-extrabold text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                Up to 90 Days (3 Months)
+                Up to 90 Days (3m)
               </span>
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-1 w-full">
               {[
                 { days: 1, label: '1 Day', isFree: true },
-                { days: 3, label: '3 Days', isFree: false },
-                { days: 7, label: '7 Days', isFree: false },
+                { days: 3, label: '3 Days', isFree: true },
+                { days: 7, label: '7 Days', isFree: true },
                 { days: 14, label: '14 Days', isFree: false },
-                { days: 30, label: '30 Days (1 Mo)', isFree: false },
-                { days: 60, label: '60 Days (2 Mos)', isFree: false },
-                { days: 90, label: '90 Days (3 Mos / 200TB)', isFree: false, highlight: true },
+                { days: 30, label: '30 Days (1m)', isFree: false },
+                { days: 60, label: '60 Days (2m)', isFree: false },
+                { days: 90, label: '90 Days (3m)', isFree: false, highlight: true },
               ].map((opt) => {
                 const isSelected = selectedDuration === opt.days;
-                const requiresUpgrade = !isPro && !opt.isFree;
+                const isPaid = !opt.isFree;
+                const requiresUpgrade = !isPro && isPaid;
 
                 return (
                   <button
@@ -307,18 +312,18 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                         setSelectedDuration(opt.days);
                       }
                     }}
-                    className={`py-1 px-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer backdrop-blur-md flex items-center justify-center gap-1 ${
+                    className={`py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all cursor-pointer backdrop-blur-md flex items-center justify-center gap-1 ${
                       isSelected
                         ? opt.highlight
                           ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md border border-amber-300 shadow-amber-500/30'
                           : 'bg-sky-500 text-white shadow-md border border-sky-300 shadow-sky-500/30'
-                        : opt.highlight
-                        ? 'bg-amber-950/40 hover:bg-amber-900/60 text-amber-300 border border-amber-500/30 col-span-3 sm:col-span-2'
+                        : isPaid
+                        ? 'bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-500/40 shadow-xs'
                         : 'bg-black/25 hover:bg-black/45 text-white/80 border border-white/15'
-                    }`}
+                    } ${opt.highlight ? 'col-span-3 sm:col-span-2' : ''}`}
                   >
                     <span>{opt.label}</span>
-                    {requiresUpgrade && (
+                    {isPaid && (
                       <Lock className="w-2.5 h-2.5 text-amber-300 shrink-0" />
                     )}
                   </button>
