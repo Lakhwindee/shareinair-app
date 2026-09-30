@@ -201,7 +201,8 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto bg-black/80 backdrop-blur-md"
+          data-google-anno-skip="true"
+          className="google-anno-skip fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto bg-black/80 backdrop-blur-md"
           onClick={onClose}
         >
           <motion.div

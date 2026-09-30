@@ -163,21 +163,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     setActiveSubFolder(null);
   }, [selectedMemberFilter]);
 
-  useEffect(() => {
-    if (!room.allowMemberUploads) {
-      setSelectedMemberFilter('all');
-      setActiveSubFolder(null);
-    }
-  }, [room.allowMemberUploads]);
-
-  // When files are uploading, if member uploads is ON and at 'all' root view, automatically open the uploader's folder
-  useEffect(() => {
-    if (isUploading && room.allowMemberUploads && selectedMemberFilter === 'all') {
-      const myFolderId = isReceiver && currentMember?.id ? currentMember.id : 'host';
-      setSelectedMemberFilter(myFolderId);
-    }
-  }, [isUploading, room.allowMemberUploads, selectedMemberFilter, isReceiver, currentMember?.id]);
-
   const isCurrentMemberUploadAllowed = () => {
     if (!isReceiver) return true; // host can always upload
     if (room.allowMemberUploads === false) return false;
@@ -206,18 +191,12 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     }
     const files = await getAllFileEntries(e.dataTransfer.items);
     if (files.length > 0) {
-      if (room.allowMemberUploads && selectedMemberFilter === 'all') {
-        setSelectedMemberFilter(isReceiver && currentMember?.id ? currentMember.id : 'host');
-      }
       onFilesSelected(files);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      if (room.allowMemberUploads && selectedMemberFilter === 'all') {
-        setSelectedMemberFilter(isReceiver && currentMember?.id ? currentMember.id : 'host');
-      }
       onFilesSelected(e.target.files);
       e.target.value = '';
     }
@@ -404,13 +383,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     });
   }, [room.allowMemberUploads, membersSignature, filesSignature, room.hostId, room.hostName, isReceiver, currentMember?.id, currentMember?.name, currentMember?.color]);
 
-  // When member uploads is turned OFF, immediately reset any folder selection back to 'all'
-  useEffect(() => {
-    if (!room.allowMemberUploads && selectedMemberFilter !== 'all') {
-      setSelectedMemberFilter('all');
-    }
-  }, [room.allowMemberUploads]);
-
   // If viewing a member folder that was genuinely removed from the room, revert cleanly
   useEffect(() => {
     if (!room.allowMemberUploads) {
@@ -486,10 +458,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
           );
 
       let matchesMember = true;
-      if (!room.allowMemberUploads) {
-        // When group is OFF, strictly ONLY host files can ever be shown!
-        matchesMember = isHostFile;
-      } else if (selectedMemberFilter === 'all') {
+      if (selectedMemberFilter === 'all') {
         matchesMember = true;
       } else if (selectedMemberFilter === 'host') {
         matchesMember = isHostFile;
@@ -501,7 +470,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
       return matchesSearch && matchesCat && matchesMember;
     });
-  }, [room.files, searchQuery, selectedCategory, selectedMemberFilter, room.hostId, room.hostName, room.allowMemberUploads, currentFolder]);
+  }, [room.files, searchQuery, selectedCategory, selectedMemberFilter, room.hostId, room.hostName, currentFolder]);
 
   const totalSize = useMemo(() => {
     const filesToCount = !room.allowMemberUploads
@@ -625,7 +594,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   return (
     <div
       id="upload-room-step-container"
-      className="w-full max-w-7xl mx-auto px-3 sm:px-6 pt-0 pb-1 h-full flex-1 min-h-0 flex flex-col overflow-hidden gap-2 bg-transparent"
+      data-google-anno-skip="true"
+      className="google-anno-skip w-full max-w-7xl mx-auto px-3 sm:px-6 pt-0 pb-1 h-full flex-1 min-h-0 flex flex-col overflow-hidden gap-2 bg-transparent"
       onDragOver={(e) => {
         e.preventDefault();
         if (canUpload) setIsDragOver(true);
@@ -782,8 +752,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         - When a folder is clicked (or member uploads is OFF, or search is active): Show Folder Detail view with its files.
       */}
       <div id="room-main-canvas" className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-0.5">
-        {/* If Member uploads is ON and "All Folders" is selected without search, show Member Folders Grid ONLY (No files outside) */}
-        {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && !searchQuery.trim() ? (
+        {/* If Member uploads is ON and "All Folders" is selected without search and no files have been uploaded yet, show Member Folders Grid */}
+        {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && !searchQuery.trim() && room.files.length === 0 ? (
           <div className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-1 px-1">
             <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
               <div className="flex items-center gap-2">
@@ -874,6 +844,44 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         ) : (
           /* FILES SECTION (When inside a specific folder, in search mode, or flat mode when member uploads is OFF) */
           <div id="folder-files-section" className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-0.5">
+          {/* Member Folders Filter Strip when viewing All files in a Group Room */}
+          {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && (
+            <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none px-1">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5">Folders:</span>
+              <button
+                type="button"
+                onClick={() => setSelectedMemberFilter('all')}
+                className="px-2.5 py-1 text-xs font-bold rounded-xl bg-sky-500 text-white shadow-xs shrink-0 cursor-pointer"
+              >
+                All Files ({room.files.length})
+              </button>
+              {allFolders.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSelectedMemberFilter(f.id)}
+                  className="px-2.5 py-1 text-xs font-bold rounded-xl bg-black/40 hover:bg-black/60 text-slate-200 border border-white/15 hover:border-white/30 backdrop-blur-sm shadow-xs shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-all"
+                >
+                  <span className={`w-2 h-2 rounded-full ${getColorById(f.color).dot}`} />
+                  {f.isHost && <Crown className="w-3 h-3 text-amber-400" />}
+                  <span>{f.name}</span>
+                  <span className="text-[10px] text-slate-400">({f.count})</span>
+                </button>
+              ))}
+              {isReceiver && onOpenFolderSetup && (
+                <button
+                  type="button"
+                  onClick={onOpenFolderSetup}
+                  className="px-2 py-1 text-[11px] font-bold rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/30 shrink-0 cursor-pointer inline-flex items-center gap-1 transition-all"
+                  title="Customize your folder"
+                >
+                  <FolderPlus className="w-3 h-3" />
+                  <span>My Folder</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Breadcrumb Header when inside a specific folder */}
           {Boolean(room.allowMemberUploads) && currentFolder && (
             <div className="shrink-0 flex items-center justify-between gap-2 mb-2 px-1 py-1 flex-wrap">

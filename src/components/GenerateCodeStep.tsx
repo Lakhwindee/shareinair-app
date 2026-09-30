@@ -97,7 +97,8 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
   return (
     <div
       id="generate-code-step-container"
-      className="w-full max-w-[360px] sm:max-w-[420px] mx-auto px-3 pt-1 sm:pt-2 pb-4 flex flex-col items-center justify-start relative max-h-[88vh] overflow-y-auto"
+      data-google-anno-skip="true"
+      className="google-anno-skip w-full max-w-[360px] sm:max-w-[420px] mx-auto px-3 pt-1 sm:pt-2 pb-4 flex flex-col items-center justify-start relative max-h-[88vh] overflow-y-auto"
     >
       {/* Smooth Transparent Room Entry Transition Overlay */}
       <AnimatePresence>

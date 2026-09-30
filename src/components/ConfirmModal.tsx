@@ -54,7 +54,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
     <AnimatePresence>
       <div
         id="confirm-modal-backdrop"
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-md"
+        data-google-anno-skip="true"
+        className="google-anno-skip fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-md"
         onClick={onCancel}
       >
         <motion.div

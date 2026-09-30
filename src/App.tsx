@@ -52,6 +52,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { TermsStep } from './components/TermsStep';
 import { TermsModal } from './components/TermsModal';
 import { HowItWorksModal } from './components/HowItWorksModal';
+import { ContentPages, ContentTab } from './components/ContentPages';
 import { SharingRoomFolderStep } from './components/SharingRoomFolderStep';
 import { GenerateCodeStep } from './components/GenerateCodeStep';
 import { UploadRoomStep } from './components/UploadRoomStep';
@@ -174,8 +175,19 @@ export default function App() {
     };
   }, []);
 
-  // 0. Dedicated View Mode: 'transfer' | 'advertiser-studio' | 'admin' | 'dashboard'
-  const [viewMode, setViewMode] = useState<'transfer' | 'advertiser-studio' | 'admin' | 'dashboard'>(() => {
+  // 0. Dedicated View Mode: 'transfer' | 'advertiser-studio' | 'admin' | 'dashboard' | 'content'
+  const [contentTab, setContentTab] = useState<ContentTab>(() => {
+    if (typeof window !== 'undefined') {
+      const pathname = window.location.pathname.toLowerCase();
+      if (pathname.includes('about')) return 'about';
+      if (pathname.includes('privacy')) return 'privacy';
+      if (pathname.includes('terms')) return 'terms';
+      if (pathname.includes('faq')) return 'faq';
+    }
+    return 'how-it-works';
+  });
+
+  const [viewMode, setViewMode] = useState<'transfer' | 'advertiser-studio' | 'admin' | 'dashboard' | 'content'>(() => {
     if (typeof window !== 'undefined') {
       const pathname = window.location.pathname.toLowerCase();
       const params = new URLSearchParams(window.location.search);
@@ -207,6 +219,16 @@ export default function App() {
         window.location.hash === '#account'
       ) {
         return 'dashboard';
+      }
+      if (
+        pathname === '/how-it-works' ||
+        pathname === '/guide' ||
+        pathname === '/about' ||
+        pathname === '/privacy' ||
+        pathname === '/terms' ||
+        pathname === '/faq'
+      ) {
+        return 'content';
       }
     }
     return 'transfer';
@@ -243,6 +265,20 @@ export default function App() {
         window.location.hash === '#account'
       ) {
         setViewMode('dashboard');
+      } else if (
+        pathname === '/how-it-works' ||
+        pathname === '/guide' ||
+        pathname === '/about' ||
+        pathname === '/privacy' ||
+        pathname === '/terms' ||
+        pathname === '/faq'
+      ) {
+        if (pathname.includes('about')) setContentTab('about');
+        else if (pathname.includes('privacy')) setContentTab('privacy');
+        else if (pathname.includes('terms')) setContentTab('terms');
+        else if (pathname.includes('faq')) setContentTab('faq');
+        else setContentTab('how-it-works');
+        setViewMode('content');
       } else {
         setViewMode('transfer');
       }
@@ -772,22 +808,15 @@ export default function App() {
   }, []);
 
   const isHostFile = (f: any, currentRoom?: Room) => {
+    if (!f) return false;
     const room = currentRoom || activeRoom;
-    if (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room?.hostId || f.uploaderId !== room.hostId)) {
-      return false;
+    if (f.uploaderId === 'host' || f.uploaderId === 'host_default' || f.uploaderName === 'Host' || f.uploaderName === 'Admin') {
+      return true;
     }
-    if (f.uploaderName && f.uploaderName !== 'Host' && f.uploaderName !== 'Admin' && (!room?.hostName || f.uploaderName !== room.hostName)) {
-      return false;
-    }
-    return (
-      !f.uploaderId ||
-      f.uploaderId === 'host' ||
-      f.uploaderId === 'host_default' ||
-      f.uploaderName === 'Host' ||
-      f.uploaderName === 'Admin' ||
-      (room?.hostId && f.uploaderId === room.hostId) ||
-      (room?.hostName && f.uploaderName === room.hostName)
-    );
+    if (room?.hostId && f.uploaderId && f.uploaderId === room.hostId) return true;
+    if (room?.hostName && f.uploaderName && f.uploaderName.toLowerCase() === room.hostName.toLowerCase()) return true;
+    if (!f.uploaderId && !f.uploaderName) return true;
+    return false;
   };
 
   const handleSaveMemberFolder = async (nickname: string, color: string) => {
@@ -2608,10 +2637,9 @@ export default function App() {
             } catch {}
           }
 
-          let resultFiles = mergedFiles;
-          if (!finalAllowUploads) {
-            resultFiles = resultFiles.filter((f) => isHostFile(f, prev) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
-          }
+          const resultFiles = mergedFiles.filter(
+            (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
+          );
 
           return {
             ...firestoreRoom,
@@ -2811,11 +2839,10 @@ export default function App() {
               uploaderColor: prevLocalFile.uploaderColor || sFile.uploaderColor || '',
             });
           } else if (
-            (isActivelyUploading ||
+            isActivelyUploading ||
             !prevLocalFile.downloadUrl ||
             (prevLocalFile.blobUrl && prevLocalFile.blobUrl.startsWith('blob:')) ||
-            (Date.now() - (prevLocalFile.uploadedAt || 0) < 180000)) &&
-            (newAllowUploads || isHostFile(prevLocalFile, prev))
+            (Date.now() - (prevLocalFile.uploadedAt || 0) < 300000)
           ) {
             // Maintain local file while uploading or recently uploaded - NEVER drop unless explicitly deleted
             processedIds.add(prevLocalFile.id);
@@ -2913,10 +2940,9 @@ export default function App() {
 
         const finalMembers = mergedMembers;
 
-        let resultFiles = mergedFiles;
-        if (!newAllowUploads) {
-          resultFiles = resultFiles.filter((f) => isHostFile(f, prev) && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
-        }
+        const resultFiles = mergedFiles.filter(
+          (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
+        );
 
         return {
           ...prev,
@@ -4002,6 +4028,23 @@ export default function App() {
     );
   }
 
+  if (viewMode === 'content') {
+    return (
+      <div className="min-h-screen w-full bg-slate-950">
+        <ContentPages
+          initialTab={contentTab}
+          onBackToHome={() => {
+            try {
+              window.history.pushState(null, '', '/');
+            } catch {}
+            setViewMode('transfer');
+          }}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
+
   return (
     <WeTransferBackground
       activeCampaignIndex={activeCampaignIndex}
@@ -4161,7 +4204,11 @@ export default function App() {
 
                 <button
                   id="btn-nav-guide"
-                  onClick={() => setShowHowItWorksModal(true)}
+                  onClick={() => {
+                    setContentTab('how-it-works');
+                    window.history.pushState(null, '', '/how-it-works');
+                    setViewMode('content');
+                  }}
                   className="text-[11px] font-semibold text-white/90 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/35 hover:bg-black/50 border border-white/20 shadow-sm backdrop-blur-sm cursor-pointer"
                   title="How ShareInAir Works (Guide)"
                 >
@@ -4223,33 +4270,70 @@ export default function App() {
                 <footer className="w-full shrink-0 py-2.5 px-4 flex items-center justify-center flex-wrap gap-3 sm:gap-6 text-[11px] text-white/50 border-t border-white/10 bg-black/20 backdrop-blur-md">
                   <span>&copy; {new Date().getFullYear()} ShareInAir</span>
                   <span>&bull;</span>
-                  <button
-                    onClick={() => setShowKnowledgeBaseModal(true)}
+                  <a
+                    href="/how-it-works"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setContentTab('how-it-works');
+                      window.history.pushState(null, '', '/how-it-works');
+                      setViewMode('content');
+                    }}
                     className="hover:text-white transition-colors cursor-pointer underline underline-offset-2 font-medium text-indigo-300"
                   >
-                    Knowledge Base & Guides
-                  </button>
+                    How It Works
+                  </a>
                   <span>&bull;</span>
-                  <button
-                    onClick={() => setShowTermsModal(true)}
+                  <a
+                    href="/about"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setContentTab('about');
+                      window.history.pushState(null, '', '/about');
+                      setViewMode('content');
+                    }}
+                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
+                  >
+                    About Us
+                  </a>
+                  <span>&bull;</span>
+                  <a
+                    href="/privacy"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setContentTab('privacy');
+                      window.history.pushState(null, '', '/privacy');
+                      setViewMode('content');
+                    }}
                     className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
                   >
                     Privacy Policy
-                  </button>
+                  </a>
                   <span>&bull;</span>
-                  <button
-                    onClick={() => setShowTermsModal(true)}
+                  <a
+                    href="/terms"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setContentTab('terms');
+                      window.history.pushState(null, '', '/terms');
+                      setViewMode('content');
+                    }}
                     className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
                   >
                     Terms of Service
-                  </button>
+                  </a>
                   <span>&bull;</span>
-                  <button
-                    onClick={() => setShowTermsModal(true)}
+                  <a
+                    href="/faq"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setContentTab('faq');
+                      window.history.pushState(null, '', '/faq');
+                      setViewMode('content');
+                    }}
                     className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
                   >
-                    Cookies & Ads
-                  </button>
+                    FAQ
+                  </a>
                   <span>&bull;</span>
                   <a
                     href="mailto:support@shareinair.com"
@@ -4260,14 +4344,15 @@ export default function App() {
                 </footer>
               </motion.div>
             ) : step === 'code' ? (
-              /* STEP 3: Jab uspe click kro to fir code wala aye */
+              /* STEP 3: Jab uspe click kro to fir code wala aye - Skip auto ads on pure navigation/behavioral input screens */
               <motion.div
                 key="code-step"
                 variants={stepTransitionVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="w-full h-full flex flex-col items-center justify-start min-h-0 overflow-hidden pt-1 sm:pt-2"
+                data-google-anno-skip="true"
+                className="google-anno-skip w-full h-full flex flex-col items-center justify-start min-h-0 overflow-hidden pt-1 sm:pt-2"
               >
                 <GenerateCodeStep
                   onGenerateCode={(allowUploads, durationDays, storageGb, roomName) => {
@@ -4293,14 +4378,15 @@ export default function App() {
                 />
               </motion.div>
             ) : activeRoom ? (
-              /* STEP 4: Active room upload & file management */
+              /* STEP 4: Active room upload & file management - Skip auto ads on functional dropzones */
               <motion.div
                 key="upload-step"
                 variants={stepTransitionVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden"
+                data-google-anno-skip="true"
+                className="google-anno-skip w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden"
               >
                 <UploadRoomStep
                   room={activeRoom}
@@ -4329,7 +4415,8 @@ export default function App() {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="w-full h-full flex flex-col items-center justify-center min-h-0 p-6"
+                data-google-anno-skip="true"
+                className="google-anno-skip w-full h-full flex flex-col items-center justify-center min-h-0 p-6"
               >
                 <div className="flex flex-col items-center gap-4 p-8 rounded-3xl bg-slate-900/80 border border-white/10 backdrop-blur-xl shadow-2xl text-center max-w-sm">
                   <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
