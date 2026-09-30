@@ -20,6 +20,8 @@ import {
   Check,
   QrCode,
   Layers,
+  Send,
+  HelpCircle,
 } from 'lucide-react';
 import {
   createCashfreeOrder,
@@ -40,7 +42,8 @@ interface CashfreePaymentModalProps {
   onShowToast: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
-type PaymentMethodType = 'card' | 'upi' | 'netbanking' | 'wallet';
+type USDMethodType = 'card' | 'paypal' | 'wire';
+type INRMethodType = 'upi' | 'card' | 'netbanking' | 'wallet';
 
 interface PlanDetail {
   id: string;
@@ -101,7 +104,7 @@ const PLANS: Record<string, PlanDetail> = {
   },
 };
 
-const POPULAR_BANKS = [
+const POPULAR_INDIAN_BANKS = [
   { code: 'HDFC', name: 'HDFC Bank' },
   { code: 'ICICI', name: 'ICICI Bank' },
   { code: 'SBI', name: 'State Bank of India' },
@@ -110,7 +113,7 @@ const POPULAR_BANKS = [
   { code: 'PNB', name: 'Punjab National Bank' },
 ];
 
-const POPULAR_WALLETS = [
+const POPULAR_INDIAN_WALLETS = [
   { id: 'paytm', name: 'Paytm Wallet' },
   { id: 'amazonpay', name: 'Amazon Pay' },
   { id: 'phonepe', name: 'PhonePe' },
@@ -130,9 +133,12 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   const [activePlan, setActivePlan] = useState<string>(selectedPlanId || 'pro');
   const [activeCycle, setActiveCycle] = useState<'monthly' | 'yearly'>(billingCycle || 'monthly');
   const [currency, setCurrency] = useState<'USD' | 'INR'>('USD');
-  const [activeMethod, setActiveMethod] = useState<PaymentMethodType>('card');
 
-  // Customer Details
+  // Selected Method (changes dynamically based on Currency)
+  const [usdMethod, setUsdMethod] = useState<USDMethodType>('card');
+  const [inrMethod, setInrMethod] = useState<INRMethodType>('upi');
+
+  // Customer Contact Details
   const [customerName, setCustomerName] = useState<string>('');
   const [customerEmail, setCustomerEmail] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
@@ -228,8 +234,10 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       setProcessingStage('Connecting to 256-Bit Secure Gateway...');
 
       if (!customerEmail || !customerEmail.includes('@')) {
-        throw new Error('Please enter a valid billing email address.');
+        throw new Error('Please enter a valid email address for receipt and invoice.');
       }
+
+      const activeMethod = isUSD ? usdMethod : inrMethod;
 
       if (activeMethod === 'card') {
         const rawCard = cardNumber.replace(/\s/g, '');
@@ -237,14 +245,14 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           throw new Error('Please enter a valid card number.');
         }
         if (cardExpiry.length < 4 || !cardExpiry.includes('/')) {
-          throw new Error('Please enter card expiry date (MM/YY).');
+          throw new Error('Please enter a valid expiry date (MM/YY).');
         }
         if (cardCvv.length < 3) {
-          throw new Error('Please enter card CVV/CVC.');
+          throw new Error('Please enter a valid 3-4 digit CVV/CVC.');
         }
       } else if (activeMethod === 'upi' && upiMode === 'id') {
         if (!upiId || !upiId.includes('@')) {
-          throw new Error('Please enter a valid UPI ID (e.g., yourname@okhdfcbank).');
+          throw new Error('Please enter a valid UPI ID (e.g., username@okhdfcbank).');
         }
       }
 
@@ -260,6 +268,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           plan_name: currentPlan.name,
           storage: currentPlan.storage,
           payment_method: activeMethod,
+          currency: currency,
           bank: selectedBank,
           wallet: selectedWallet,
         },
@@ -301,7 +310,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           onPaymentSuccess(activePlan, orderId);
         }
       } else {
-        setErrorMessage(`Transaction status: ${verification.status || 'Pending'}. If amount was deducted, click Verify.`);
+        setErrorMessage(`Transaction status: ${verification.status || 'Pending'}. If funds were deducted, click 'Check Status'.`);
       }
     } catch (err: any) {
       console.error('Payment error:', err);
@@ -317,11 +326,11 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     if (!activeOrderId) return;
     try {
       setIsProcessing(true);
-      setProcessingStage('Checking with payment network...');
+      setProcessingStage('Checking payment status...');
       const verification = await verifyCashfreeOrder(activeOrderId);
       if (verification.isPaid || verification.status === 'PAID') {
         setIsSuccess(true);
-        onShowToast('Payment Verified!', `${currentPlan.name} is now active!`, 'success');
+        onShowToast('Payment Verified!', `${currentPlan.name} is active!`, 'success');
         if (currentUser?.uid) {
           const storageLimit = getPlanStorageLimitBytes(activePlan as any);
           await updateUserProfileDoc(currentUser.uid, {
@@ -346,15 +355,15 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   return (
     <div
       data-google-anno-skip="true"
-      className="google-anno-skip fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto bg-slate-950/80 backdrop-blur-xl animate-in fade-in duration-200"
+      className="google-anno-skip fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto bg-slate-950/80 backdrop-blur-xl animate-in fade-in duration-200"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+        initial={{ opacity: 0, scale: 0.97, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 10 }}
-        className="bg-white rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden text-slate-900 border border-slate-200 flex flex-col relative my-auto max-h-[94vh]"
+        exit={{ opacity: 0, scale: 0.97, y: 10 }}
+        className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden text-slate-900 border border-slate-200 flex flex-col relative my-auto max-h-[92vh]"
       >
-        {/* Close Modal */}
+        {/* Close Button */}
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-2 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900 transition-colors z-20 cursor-pointer"
@@ -366,26 +375,26 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           /* ========================================================================= */
           /* SUCCESS SCREEN */
           /* ========================================================================= */
-          <div className="p-8 sm:p-10 text-center flex flex-col items-center justify-center space-y-5">
-            <div className="w-20 h-20 rounded-3xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 shadow-sm animate-bounce">
-              <CheckCircle2 className="w-10 h-10" />
+          <div className="p-6 sm:p-8 text-center flex flex-col items-center justify-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 shadow-sm animate-bounce">
+              <CheckCircle2 className="w-8 h-8" />
             </div>
 
             <div>
-              <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">
                 Transaction Verified & Approved
               </span>
-              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+              <h2 className="text-2xl font-black text-slate-900 mt-0.5">
                 Welcome to {currentPlan.name}!
               </h2>
-              <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
-                Your high-speed storage quota of <strong className="text-slate-900">{currentPlan.storage}</strong> has been instantly unlocked.
+              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                Your high-speed storage quota of <strong className="text-slate-900">{currentPlan.storage}</strong> has been instantly activated.
               </p>
             </div>
 
-            <div className="w-full bg-slate-50 rounded-2xl p-4 border border-slate-200 text-left space-y-2 text-xs">
+            <div className="w-full bg-slate-50 rounded-2xl p-3.5 border border-slate-200 text-left space-y-2 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>Order Reference:</span>
+                <span>Order ID:</span>
                 <span className="font-mono font-bold text-slate-900">{activeOrderId}</span>
               </div>
               <div className="flex justify-between text-slate-600">
@@ -404,7 +413,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
             <button
               onClick={onClose}
-              className="w-full py-3.5 px-6 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-3.5 px-6 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               <span>Go to Dashboard & Transfer Files</span>
               <ArrowRight className="w-4 h-4" />
@@ -412,25 +421,25 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           </div>
         ) : (
           /* ========================================================================= */
-          /* PRODUCTION CHECKOUT FORM */
+          /* CHECKOUT FORM */
           /* ========================================================================= */
-          <div className="p-6 sm:p-8 flex flex-col space-y-5 overflow-y-auto">
+          <div className="p-5 sm:p-6 flex flex-col space-y-4 overflow-y-auto">
             {/* Header with Security Badge & Currency Toggle */}
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start justify-between gap-3 pr-8">
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 uppercase tracking-wider mb-1">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 uppercase tracking-wider mb-0.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
                   <span>256-Bit SSL Encrypted Checkout</span>
                 </div>
-                <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
                   Upgrade Subscription
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500">
                   Instant activation with zero downtime.
                 </p>
               </div>
 
-              {/* Currency Selector (USD $ / INR ₹) */}
+              {/* Currency Selector */}
               <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 text-xs font-bold">
                 <button
                   type="button"
@@ -463,7 +472,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     key={pid}
                     type="button"
                     onClick={() => setActivePlan(pid)}
-                    className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                    className={`p-2 rounded-2xl border text-left transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -478,9 +487,9 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
               })}
             </div>
 
-            {/* Billing Interval (Monthly / Yearly) */}
-            <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
-              <span className="text-xs font-bold text-slate-700">Billing Cycle:</span>
+            {/* Billing Cycle Switcher */}
+            <div className="flex items-center justify-between bg-slate-50 p-2 rounded-2xl border border-slate-200">
+              <span className="text-xs font-bold text-slate-700">Billing Interval:</span>
               <div className="inline-flex bg-white p-0.5 rounded-xl border border-slate-200 text-xs font-bold">
                 <button
                   type="button"
@@ -507,112 +516,161 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
             </div>
 
             {/* Selected Plan Summary Banner */}
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-md relative overflow-hidden">
+            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-md relative overflow-hidden">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                  <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">
                     Selected Tier
                   </span>
-                  <h3 className="text-lg font-black text-white mt-1">{currentPlan.name}</h3>
-                  <p className="text-xs text-slate-300 mt-0.5">{currentPlan.tag}</p>
+                  <h3 className="text-base font-black text-white mt-1">{currentPlan.name}</h3>
+                  <p className="text-[11px] text-slate-300">{currentPlan.tag}</p>
                 </div>
 
                 <div className="text-right">
-                  <div className="text-2xl font-black text-white">{formattedPrice}</div>
+                  <div className="text-xl font-black text-white">{formattedPrice}</div>
                   <span className="text-[10px] text-slate-400">/ {activeCycle}</span>
                 </div>
               </div>
 
-              <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-slate-300">
+              <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between text-xs text-slate-300">
                 <span>Storage: <strong className="text-sky-300 font-bold">{currentPlan.storage}</strong></span>
                 <span>Retention: <strong className="text-emerald-300 font-bold">{currentPlan.retention}</strong></span>
               </div>
             </div>
 
-            {/* Professional Payment Method Tabs */}
+            {/* Smart Payment Method Selector: Dynamically tailored to USD vs INR */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Payment Method
+                  Select Payment Method
                 </span>
-                <span className="text-[11px] text-slate-400">Select preferred method</span>
+                <span className="text-[11px] text-slate-400">
+                  {isUSD ? 'International Gateway' : 'Indian Payment Gateway'}
+                </span>
               </div>
 
-              {/* 4 Clean Payment Option Tabs */}
-              <div className="grid grid-cols-4 gap-2">
-                {/* 1. Cards */}
-                <button
-                  type="button"
-                  onClick={() => setActiveMethod('card')}
-                  className={`p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                    activeMethod === 'card'
-                      ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
-                  }`}
-                >
-                  <CreditCard className={`w-4 h-4 ${activeMethod === 'card' ? 'text-sky-600' : 'text-slate-500'}`} />
-                  <span className="text-[11px]">Cards</span>
-                </button>
+              {/* USD ($) INTERNATIONAL METHODS */}
+              {isUSD ? (
+                <div className="grid grid-cols-3 gap-2">
+                  {/* 1. Cards */}
+                  <button
+                    type="button"
+                    onClick={() => setUsdMethod('card')}
+                    className={`p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                      usdMethod === 'card'
+                        ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <CreditCard className={`w-4 h-4 ${usdMethod === 'card' ? 'text-sky-600' : 'text-slate-500'}`} />
+                    <span className="text-[11px] truncate">Credit / Debit Card</span>
+                  </button>
 
-                {/* 2. UPI */}
-                <button
-                  type="button"
-                  onClick={() => setActiveMethod('upi')}
-                  className={`p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                    activeMethod === 'upi'
-                      ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
-                  }`}
-                >
-                  <Smartphone className={`w-4 h-4 ${activeMethod === 'upi' ? 'text-indigo-600' : 'text-slate-500'}`} />
-                  <span className="text-[11px]">UPI</span>
-                </button>
+                  {/* 2. PayPal / Global */}
+                  <button
+                    type="button"
+                    onClick={() => setUsdMethod('paypal')}
+                    className={`p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                      usdMethod === 'paypal'
+                        ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <Globe className={`w-4 h-4 ${usdMethod === 'paypal' ? 'text-indigo-600' : 'text-slate-500'}`} />
+                    <span className="text-[11px] truncate">PayPal / Express</span>
+                  </button>
 
-                {/* 3. NetBanking */}
-                <button
-                  type="button"
-                  onClick={() => setActiveMethod('netbanking')}
-                  className={`p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                    activeMethod === 'netbanking'
-                      ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
-                  }`}
-                >
-                  <Building className={`w-4 h-4 ${activeMethod === 'netbanking' ? 'text-amber-600' : 'text-slate-500'}`} />
-                  <span className="text-[11px] truncate">NetBanking</span>
-                </button>
+                  {/* 3. International Wire Transfer */}
+                  <button
+                    type="button"
+                    onClick={() => setUsdMethod('wire')}
+                    className={`p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                      usdMethod === 'wire'
+                        ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <Send className={`w-4 h-4 ${usdMethod === 'wire' ? 'text-emerald-600' : 'text-slate-500'}`} />
+                    <span className="text-[11px] truncate">Wire Transfer / SWIFT</span>
+                  </button>
+                </div>
+              ) : (
+                /* INR (₹) DOMESTIC METHODS */
+                <div className="grid grid-cols-4 gap-2">
+                  {/* 1. UPI */}
+                  <button
+                    type="button"
+                    onClick={() => setInrMethod('upi')}
+                    className={`p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                      inrMethod === 'upi'
+                        ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <Smartphone className={`w-4 h-4 ${inrMethod === 'upi' ? 'text-indigo-600' : 'text-slate-500'}`} />
+                    <span className="text-[11px]">UPI</span>
+                  </button>
 
-                {/* 4. Wallets */}
-                <button
-                  type="button"
-                  onClick={() => setActiveMethod('wallet')}
-                  className={`p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                    activeMethod === 'wallet'
-                      ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
-                  }`}
-                >
-                  <Wallet className={`w-4 h-4 ${activeMethod === 'wallet' ? 'text-emerald-600' : 'text-slate-500'}`} />
-                  <span className="text-[11px]">Wallets</span>
-                </button>
-              </div>
+                  {/* 2. Cards */}
+                  <button
+                    type="button"
+                    onClick={() => setInrMethod('card')}
+                    className={`p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                      inrMethod === 'card'
+                        ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <CreditCard className={`w-4 h-4 ${inrMethod === 'card' ? 'text-sky-600' : 'text-slate-500'}`} />
+                    <span className="text-[11px]">Cards</span>
+                  </button>
+
+                  {/* 3. NetBanking */}
+                  <button
+                    type="button"
+                    onClick={() => setInrMethod('netbanking')}
+                    className={`p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                      inrMethod === 'netbanking'
+                        ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <Building className={`w-4 h-4 ${inrMethod === 'netbanking' ? 'text-amber-600' : 'text-slate-500'}`} />
+                    <span className="text-[11px] truncate">NetBanking</span>
+                  </button>
+
+                  {/* 4. Wallets */}
+                  <button
+                    type="button"
+                    onClick={() => setInrMethod('wallet')}
+                    className={`p-2 rounded-2xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                      inrMethod === 'wallet'
+                        ? 'bg-sky-50/70 border-sky-500 ring-2 ring-sky-500/20 text-slate-900 font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                    }`}
+                  >
+                    <Wallet className={`w-4 h-4 ${inrMethod === 'wallet' ? 'text-emerald-600' : 'text-slate-500'}`} />
+                    <span className="text-[11px]">Wallets</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Dynamic Method Form Body */}
-            <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-200/90 space-y-3">
-              {/* ------------------- CARD FORM ------------------- */}
-              {activeMethod === 'card' && (
-                <div className="space-y-3">
+            {/* Dynamic Form Content */}
+            <div className="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/90 space-y-3">
+              {/* ------------------- CARD FORM (USD or INR) ------------------- */}
+              {((isUSD && usdMethod === 'card') || (!isUSD && inrMethod === 'card')) && (
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <CreditCard className="w-3.5 h-3.5 text-sky-600" />
-                      <span>Credit or Debit Card</span>
+                      <span>{isUSD ? 'International Credit / Debit Card' : 'Credit / Debit Card'}</span>
                     </span>
                     <div className="flex items-center gap-1 text-[10px] text-slate-400 font-semibold">
                       {cardBrand ? (
                         <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-bold">{cardBrand}</span>
                       ) : (
-                        <span>Visa &bull; Mastercard &bull; AMEX &bull; RuPay</span>
+                        <span>Visa &bull; MC &bull; AMEX &bull; Discover</span>
                       )}
                     </div>
                   </div>
@@ -625,20 +683,20 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                       onChange={handleCardNumberChange}
                       placeholder="4000 1234 5678 9010"
                       maxLength={19}
-                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono font-bold text-slate-900 outline-none focus:border-slate-900"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono font-bold text-slate-900 outline-none focus:border-slate-900"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Expiry Date</label>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Expiry (MM/YY)</label>
                       <input
                         type="text"
                         value={cardExpiry}
                         onChange={handleExpiryChange}
                         placeholder="MM/YY"
                         maxLength={5}
-                        className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-900 outline-none focus:border-slate-900"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-900 outline-none focus:border-slate-900"
                       />
                     </div>
                     <div>
@@ -649,7 +707,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').substring(0, 4))}
                         placeholder="123"
                         maxLength={4}
-                        className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-900 outline-none focus:border-slate-900"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-900 outline-none focus:border-slate-900"
                       />
                     </div>
                     <div className="col-span-2 sm:col-span-1">
@@ -659,16 +717,69 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         value={cardHolder}
                         onChange={(e) => setCardHolder(e.target.value)}
                         placeholder="Name on card"
-                        className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 outline-none focus:border-slate-900"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 outline-none focus:border-slate-900"
                       />
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* ------------------- UPI FORM ------------------- */}
-              {activeMethod === 'upi' && (
-                <div className="space-y-3">
+              {/* ------------------- PAYPAL / GLOBAL EXPRESS (USD) ------------------- */}
+              {isUSD && usdMethod === 'paypal' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>PayPal & Express Checkout</span>
+                    </span>
+                    <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">
+                      Global 1-Click
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-500">
+                    Clicking below will securely authorize your PayPal account or Global Express Wallet in USD.
+                  </p>
+                </div>
+              )}
+
+              {/* ------------------- INTERNATIONAL WIRE / SWIFT (USD) ------------------- */}
+              {isUSD && usdMethod === 'wire' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Send className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>International Bank Wire / SWIFT</span>
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                      B2B Invoicing
+                    </span>
+                  </div>
+
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs space-y-1.5 text-slate-700">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">SWIFT / BIC Code:</span>
+                      <span className="font-mono font-bold text-slate-900">AIRSUS33XXX</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Beneficiary:</span>
+                      <span className="font-bold text-slate-900">ShareInAir Global Cloud Ltd.</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Currency:</span>
+                      <span className="font-bold text-slate-900">USD ($)</span>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-500">
+                    A formal proforma invoice with transfer instructions will be dispatched to your billing email instantly.
+                  </p>
+                </div>
+              )}
+
+              {/* ------------------- INDIA UPI FORM (INR) ------------------- */}
+              {!isUSD && inrMethod === 'upi' && (
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <Smartphone className="w-3.5 h-3.5 text-indigo-600" />
@@ -700,7 +811,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         value={upiId}
                         onChange={(e) => setUpiId(e.target.value)}
                         placeholder="username@okhdfcbank or 9876543210@paytm"
-                        className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-900 outline-none focus:border-slate-900"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-900 outline-none focus:border-slate-900"
                       />
                       <div className="flex items-center gap-1.5 mt-2 text-[10px] text-slate-500">
                         <span>Popular handles:</span>
@@ -717,34 +828,34 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col items-center text-center">
-                      <div className="w-28 h-28 bg-slate-900 rounded-xl flex items-center justify-center text-white mb-2">
-                        <QrCode className="w-16 h-16 text-sky-400" />
+                    <div className="p-3 rounded-xl bg-white border border-slate-200 flex flex-col items-center text-center">
+                      <div className="w-24 h-24 bg-slate-900 rounded-xl flex items-center justify-center text-white mb-2">
+                        <QrCode className="w-14 h-14 text-sky-400" />
                       </div>
                       <span className="text-xs font-bold text-slate-800">Dynamic Payment QR</span>
                       <p className="text-[10px] text-slate-500 mt-0.5">
-                        Clicking Pay will generate an instant QR code to scan with any UPI App (GPay, PhonePe, Paytm).
+                        Instant QR code will be presented for GPay, PhonePe, and Paytm.
                       </p>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* ------------------- NETBANKING FORM ------------------- */}
-              {activeMethod === 'netbanking' && (
-                <div className="space-y-3">
+              {/* ------------------- INDIA NETBANKING FORM (INR) ------------------- */}
+              {!isUSD && inrMethod === 'netbanking' && (
+                <div className="space-y-2.5">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <Building className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Select Bank for Direct Transfer</span>
+                    <span>Select Indian Bank</span>
                   </span>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {POPULAR_BANKS.map((b) => (
+                    {POPULAR_INDIAN_BANKS.map((b) => (
                       <button
                         key={b.code}
                         type="button"
                         onClick={() => setSelectedBank(b.code)}
-                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
                           selectedBank === b.code
                             ? 'bg-amber-50/70 border-amber-500 ring-2 ring-amber-500/20 text-slate-900 font-bold'
                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -757,21 +868,21 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 </div>
               )}
 
-              {/* ------------------- WALLET FORM ------------------- */}
-              {activeMethod === 'wallet' && (
-                <div className="space-y-3">
+              {/* ------------------- INDIA WALLET FORM (INR) ------------------- */}
+              {!isUSD && inrMethod === 'wallet' && (
+                <div className="space-y-2.5">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <Wallet className="w-3.5 h-3.5 text-emerald-600" />
                     <span>Select Digital Wallet</span>
                   </span>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-2 gap-2">
-                    {POPULAR_WALLETS.map((w) => (
+                  <div className="grid grid-cols-2 gap-2">
+                    {POPULAR_INDIAN_WALLETS.map((w) => (
                       <button
                         key={w.id}
                         type="button"
                         onClick={() => setSelectedWallet(w.id)}
-                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
                           selectedWallet === w.id
                             ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-500/20 text-slate-900 font-bold'
                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -785,7 +896,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 </div>
               )}
 
-              {/* Billing Email Input (Common for all methods for invoice receipt) */}
+              {/* Billing Email Input (Universal) */}
               <div className="pt-2 border-t border-slate-200">
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
                   Billing Email (for receipt & invoice)
@@ -794,8 +905,8 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                   type="email"
                   value={customerEmail}
                   onChange={(e) => setCustomerEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 outline-none focus:border-slate-900"
+                  placeholder="client@company.com"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 outline-none focus:border-slate-900"
                 />
               </div>
             </div>
@@ -840,10 +951,10 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 )}
               </button>
 
-              <div className="flex items-center justify-center gap-3 text-[10px] text-slate-400 pt-1">
+              <div className="flex items-center justify-center gap-2 text-[10px] text-slate-400 pt-0.5">
                 <span>🔒 PCI-DSS Certified</span>
                 <span>&bull;</span>
-                <span>🛡️ 256-Bit SSL Encryption</span>
+                <span>🛡️ 256-Bit SSL</span>
                 <span>&bull;</span>
                 <span>⚡ Instant Quota Activation</span>
               </div>
