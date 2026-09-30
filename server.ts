@@ -12,6 +12,7 @@ import {
   recordAnonymousDownload,
   recordAnonymousShare,
   checkRateLimit,
+  requireAdmin,
 } from "./server/adminManager.ts";
 import { sendRealOtpEmail, getMailConfig, saveMailConfig, sendRealEmail } from "./server/mailService.ts";
 
@@ -480,11 +481,58 @@ async function startServer() {
   // Trust reverse proxy so client IP and protocol are accurate
   app.set("trust proxy", true);
 
+  // Production Security Headers
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("X-XSS-Protection", "1; mode=block");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    next();
+  });
+
+  // In-Memory Rate Limiting Tracker
+  const ipRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+  function checkRateLimitGuard(key: string, maxHits: number, windowMs: number): boolean {
+    const now = Date.now();
+    const record = ipRateLimitMap.get(key);
+    if (!record || now > record.resetAt) {
+      ipRateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
+      return true;
+    }
+    record.count += 1;
+    if (record.count > maxHits) {
+      return false;
+    }
+    return true;
+  }
+
+  // Periodic cleanup for rate limit records
+  setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of ipRateLimitMap.entries()) {
+      if (now > v.resetAt) {
+        ipRateLimitMap.delete(k);
+      }
+    }
+  }, 60 * 1000);
+
+  // Blocked dangerous executable extensions
+  const BLOCKED_FILE_EXTENSIONS = new Set([
+    '.exe', '.bat', '.cmd', '.sh', '.vbs', '.scr', '.msi', '.php', '.phtml', '.php3', '.php4', '.php5',
+    '.cgi', '.pl', '.py', '.jar', '.com', '.gadget', '.hta', '.cpl', '.msc', '.wsf', '.vb'
+  ]);
+
+  function isBlockedFileType(filename: string): boolean {
+    const ext = path.extname(filename || '').toLowerCase();
+    return BLOCKED_FILE_EXTENSIONS.has(ext);
+  }
+
   // Enable CORS and robust keep-alive headers for all networks (Wi-Fi and mobile data)
   app.use((req, res, next) => {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD");
-    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-anonymous-user-id, x-folder-name, x-client-version, Range");
+    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-anonymous-user-id, x-folder-name, x-client-version, x-is-host, x-uploader-id, Range");
     res.header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Content-Disposition");
     res.header("Connection", "keep-alive");
     if (req.method === "OPTIONS") {
@@ -505,11 +553,17 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
-  // Dedicated direct file download with ?download=1 on /uploads/:filename
+  // Dedicated direct file download with ?download=1 on /uploads/:filename with path traversal protection
   app.get("/uploads/:filename", (req, res, next) => {
     if (req.query.download === "1" || req.query.dl === "1") {
       const filename = path.basename(req.params.filename);
-      const filePath = path.join(uploadsDir, filename);
+      if (filename.includes('..') || filename.includes('\0')) {
+        return res.status(400).json({ error: "Invalid filename request" });
+      }
+      const filePath = path.resolve(uploadsDir, filename);
+      if (!filePath.startsWith(path.resolve(uploadsDir))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
       if (fs.existsSync(filePath)) {
         const originalName = req.query.name ? String(req.query.name) : filename;
         try {
@@ -525,7 +579,7 @@ async function startServer() {
   // Serve static uploads with 404 protection (NEVER fall through to Vite SPA index.html)
   app.use("/uploads", express.static(uploadsDir, {
     setHeaders: (res, filePath) => {
-      // Allow range requests and video streaming with explicit MIME types
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Accept-Ranges", "bytes");
       const ext = path.extname(filePath).toLowerCase();
       if (ext === '.mp4') res.setHeader('Content-Type', 'video/mp4');
@@ -550,29 +604,46 @@ async function startServer() {
   // Cashfree Payment Gateway API
   app.use("/api/payments/cashfree", createCashfreeRouter());
 
-  // Dedicated download endpoint with Content-Disposition
+  // Dedicated download endpoint with Strict IDOR & Room Authorization Protection
   app.get("/api/rooms/:code/files/:fileId/download", async (req, res) => {
-    const code = req.params.code.trim().toUpperCase();
+    const rawCode = req.params.code ? String(req.params.code).trim().toUpperCase() : "";
     const fileId = req.params.fileId;
-    const room = getOrLoadRoom(code);
-    let file = room?.files.find((f) => f.id === fileId);
 
-    if (!file) {
-      for (const r of rooms.values()) {
-        const found = r.files.find((f) => f.id === fileId);
-        if (found) {
-          file = found;
-          break;
-        }
-      }
+    if (!rawCode || !/^[A-Z0-9_-]{4,16}$/.test(rawCode)) {
+      return res.status(400).json({ error: "Invalid room code format" });
     }
 
-    if (file?.storagePath && fs.existsSync(file.storagePath)) {
+    const room = getOrLoadRoom(rawCode);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found or session ended" });
+    }
+
+    if (checkRoomExpiration(room)) {
+      return res.status(410).json({ error: "This room session has expired or been closed", isEnded: true });
+    }
+
+    // Strict room authorization: File MUST belong to this room!
+    const file = room.files.find((f) => f.id === fileId);
+    if (!file) {
+      return res.status(404).json({ error: "File not found in this room" });
+    }
+
+    // If room is paused by host, enforce that only authorized host can download
+    const isHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true";
+    if (room.isPaused && !isHost) {
+      return res.status(403).json({ error: "File transfers and downloads are currently paused by the room host", isPaused: true });
+    }
+
+    if (file.storagePath && fs.existsSync(file.storagePath)) {
+      const safePath = path.resolve(file.storagePath);
+      if (!safePath.startsWith(path.resolve(uploadsDir))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
       trackFileDownload(file.id || fileId, file.size || 0);
       return res.download(file.storagePath, file.name || 'download');
     }
 
-    if (file?.downloadUrl && file.downloadUrl.startsWith("http")) {
+    if (file.downloadUrl && file.downloadUrl.startsWith("http")) {
       try {
         const response = await fetch(file.downloadUrl);
         if (response.ok) {
@@ -584,61 +655,56 @@ async function startServer() {
           return res.send(buffer);
         }
       } catch (e) {
-        console.warn("Proxy download from external URL failed, redirecting:", e);
         return res.redirect(file.downloadUrl);
       }
     }
 
-    if (file?.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
+    if (file.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
       const filename = path.basename(file.downloadUrl.split('?')[0]);
-      const diskPath = path.join(uploadsDir, filename);
-      if (fs.existsSync(diskPath)) {
-        trackFileDownload(file.id || fileId, file.size || 0);
-        return res.download(diskPath, file.name || 'download');
-      }
-    }
-
-    // Disk search fallback: find file on disk containing fileId or filename
-    try {
-      const diskFiles = fs.readdirSync(uploadsDir);
-      const matched = diskFiles.find((f) => f.includes(fileId) || (file?.name && f.includes(file.name)));
-      if (matched) {
-        const diskPath = path.join(uploadsDir, matched);
-        const originalName = file?.name || matched.split('-').slice(2).join('-') || matched;
-        trackFileDownload(fileId, fs.statSync(diskPath).size || 0);
-        return res.download(diskPath, originalName);
-      }
-    } catch {}
-
-    if (file?.downloadUrl) {
-      return res.redirect(file.downloadUrl);
-    }
-
-    res.status(404).json({ error: "Binary file not found on server disk" });
-  });
-
-  // Dedicated inline file preview endpoint (for streaming videos, audios, images, PDFs without forcing download)
-  app.get("/api/rooms/:code/files/:fileId/view", (req, res) => {
-    const code = req.params.code.trim().toUpperCase();
-    const fileId = req.params.fileId;
-    const room = getOrLoadRoom(code);
-    let file = room?.files.find((f) => f.id === fileId);
-
-    if (!file) {
-      for (const r of rooms.values()) {
-        const found = r.files.find((f) => f.id === fileId);
-        if (found) {
-          file = found;
-          break;
+      if (!filename.includes('..') && !filename.includes('\0')) {
+        const diskPath = path.resolve(uploadsDir, filename);
+        if (diskPath.startsWith(path.resolve(uploadsDir)) && fs.existsSync(diskPath)) {
+          trackFileDownload(file.id || fileId, file.size || 0);
+          return res.download(diskPath, file.name || 'download');
         }
       }
     }
 
+    res.status(404).json({ error: "File binary not available on server" });
+  });
+
+  // Dedicated inline file preview endpoint with Strict IDOR & Room Authorization Protection
+  app.get("/api/rooms/:code/files/:fileId/view", (req, res) => {
+    const rawCode = req.params.code ? String(req.params.code).trim().toUpperCase() : "";
+    const fileId = req.params.fileId;
+
+    if (!rawCode || !/^[A-Z0-9_-]{4,16}$/.test(rawCode)) {
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
+
+    const room = getOrLoadRoom(rawCode);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found or session ended" });
+    }
+
+    if (checkRoomExpiration(room)) {
+      return res.status(410).json({ error: "This room session has expired or been closed", isEnded: true });
+    }
+
+    // Strict room authorization: File MUST belong to this room!
+    const file = room.files.find((f) => f.id === fileId);
+    if (!file) {
+      return res.status(404).json({ error: "File not found in this room for preview" });
+    }
+
     const serveStreamWithRanges = (filePath: string, fallbackMime?: string) => {
-      if (!fs.existsSync(filePath)) return false;
-      const stat = fs.statSync(filePath);
+      const safePath = path.resolve(filePath);
+      if (!safePath.startsWith(path.resolve(uploadsDir))) return false;
+      if (!fs.existsSync(safePath)) return false;
+
+      const stat = fs.statSync(safePath);
       const fileSize = stat.size;
-      const ext = path.extname(filePath).toLowerCase();
+      const ext = path.extname(safePath).toLowerCase();
 
       let mimeType = fallbackMime || 'application/octet-stream';
       if (ext === '.mp4') mimeType = 'video/mp4';
@@ -660,6 +726,7 @@ async function startServer() {
       else if (ext === '.svg') mimeType = 'image/svg+xml';
       else if (ext === '.pdf') mimeType = 'application/pdf';
 
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Accept-Ranges", "bytes");
       res.setHeader("Content-Type", mimeType);
 
@@ -679,16 +746,16 @@ async function startServer() {
         res.setHeader("Content-Range", `bytes ${start}-${end}/${fileSize}`);
         res.setHeader("Content-Length", chunksize);
 
-        const stream = fs.createReadStream(filePath, { start, end });
-        stream.on("error", (err) => {
+        const stream = fs.createReadStream(safePath, { start, end });
+        stream.on("error", () => {
           if (!res.headersSent) res.status(500).end();
         });
         stream.pipe(res);
         return true;
       } else {
         res.setHeader("Content-Length", fileSize);
-        const stream = fs.createReadStream(filePath);
-        stream.on("error", (err) => {
+        const stream = fs.createReadStream(safePath);
+        stream.on("error", () => {
           if (!res.headersSent) res.status(500).end();
         });
         stream.pipe(res);
@@ -696,36 +763,38 @@ async function startServer() {
       }
     };
 
-    if (file?.storagePath && serveStreamWithRanges(file.storagePath, file.type)) return;
+    if (file.storagePath && serveStreamWithRanges(file.storagePath, file.type)) return;
 
-    if (file?.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
+    if (file.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
       const filename = path.basename(file.downloadUrl.split("?")[0]);
-      const diskPath = path.join(uploadsDir, filename);
-      if (serveStreamWithRanges(diskPath, file?.type)) return;
+      if (!filename.includes('..') && !filename.includes('\0')) {
+        const diskPath = path.resolve(uploadsDir, filename);
+        if (serveStreamWithRanges(diskPath, file.type)) return;
+      }
     }
 
-    try {
-      const diskFiles = fs.readdirSync(uploadsDir);
-      const matched = diskFiles.find((f) => f.includes(fileId));
-      if (matched && serveStreamWithRanges(path.join(uploadsDir, matched), file?.type)) return;
-    } catch {}
-
-    res.status(404).json({ error: "File not found for preview" });
+    res.status(404).json({ error: "File preview not found" });
   });
 
-  // Dedicated direct file download by filename
+  // Dedicated direct file download by filename with path traversal protection
   app.get("/api/download/:filename", (req, res) => {
     const filename = path.basename(req.params.filename.split('?')[0]);
-    const filePath = path.join(uploadsDir, filename);
-    if (!fs.existsSync(filePath)) {
+    if (filename.includes('..') || filename.includes('\0')) {
+      return res.status(400).json({ error: "Invalid filename" });
+    }
+    const safePath = path.resolve(uploadsDir, filename);
+    if (!safePath.startsWith(path.resolve(uploadsDir))) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    if (!fs.existsSync(safePath)) {
       return res.status(404).json({ error: "File not found on server" });
     }
     const originalName = req.query.name ? String(req.query.name) : filename;
     try {
-      const stat = fs.statSync(filePath);
+      const stat = fs.statSync(safePath);
       trackFileDownload(filename, stat.size || 0);
     } catch {}
-    res.download(filePath, originalName);
+    res.download(safePath, originalName);
   });
 
   // Active in-memory tracking for chunk uploads to eliminate intermediate part files and disk re-reading
@@ -777,6 +846,13 @@ async function startServer() {
   app.post("/api/rooms/:code/chunk-upload", express.raw({ type: "application/octet-stream", limit: "100mb" }), async (req, res) => {
     try {
       const code = req.params.code.trim().toUpperCase();
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+
+      // Rate limit check for chunk uploads: max 240 chunks / minute
+      if (!checkRateLimitGuard('chunk_up_' + clientIp, 240, 60000)) {
+        return res.status(429).json({ error: "Upload rate limit exceeded. Please wait a moment." });
+      }
+
       const fileId = req.headers["x-file-id"] as string;
       const fileName = decodeURIComponent((req.headers["x-file-name"] as string) || "file");
       const chunkIndex = parseInt(req.headers["x-chunk-index"] as string, 10);
@@ -796,6 +872,21 @@ async function startServer() {
 
       if (!fileId || isNaN(chunkIndex) || isNaN(totalChunks)) {
         return res.status(400).json({ error: "Missing chunk upload headers" });
+      }
+
+      // Block hazardous/dangerous executable files
+      if (isBlockedFileType(fileName)) {
+        return res.status(400).json({ error: "Executable or hazardous file extensions are not permitted for security reasons." });
+      }
+
+      let room = rooms.get(code);
+      if (!room) {
+        loadRoomsFromDisk();
+        room = rooms.get(code);
+      }
+
+      if (room && room.isEnded) {
+        return res.status(410).json({ error: "Room session has ended. Cannot upload files.", isEnded: true });
       }
 
       const chunkBuffer = req.body as Buffer;
@@ -860,11 +951,6 @@ async function startServer() {
         const downloadUrl = `/uploads/${finalFileName}`;
         const category = getServerFileCategory(fileName, mimeType);
 
-        let room = rooms.get(code);
-        if (!room) {
-          loadRoomsFromDisk();
-          room = rooms.get(code);
-        }
         if (!room) {
           room = { code, isPaused: false, isEnded: false, allowMemberUploads: false, createdAt: Date.now(), updatedAt: Date.now(), files: [] };
           rooms.set(code, room);
@@ -976,10 +1062,27 @@ async function startServer() {
   // POST /api/rooms/:code/upload - Upload files via multipart/form-data
   app.post("/api/rooms/:code/upload", upload.array("files"), (req, res) => {
     const code = req.params.code.trim().toUpperCase();
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+
+    // Rate limit check for standard uploads: max 60 requests / minute
+    if (!checkRateLimitGuard('std_up_' + clientIp, 60, 60000)) {
+      return res.status(429).json({ error: "Upload rate limit reached. Please wait a moment." });
+    }
+
     const uploadedFiles = req.files as Express.Multer.File[];
 
     if (!uploadedFiles || uploadedFiles.length === 0) {
       return res.status(400).json({ error: "No files uploaded" });
+    }
+
+    // Check for blocked dangerous executable files
+    for (const f of uploadedFiles) {
+      if (isBlockedFileType(f.originalname)) {
+        for (const fileToDelete of uploadedFiles) {
+          try { fs.unlinkSync(fileToDelete.path); } catch {}
+        }
+        return res.status(400).json({ error: "Executable or hazardous file extensions are not permitted for security reasons." });
+      }
     }
 
     const anonId = (req.headers["x-anonymous-user-id"] as string) || req.body.anonymousUserId;
@@ -1012,6 +1115,13 @@ async function startServer() {
         files: []
       };
       rooms.set(code, room);
+    }
+
+    if (room.isEnded) {
+      for (const f of uploadedFiles) {
+        try { fs.unlinkSync(f.path); } catch {}
+      }
+      return res.status(410).json({ error: "Room session has ended. Cannot upload files.", isEnded: true });
     }
 
     const clientFileId = typeof req.body.fileId === 'string' && req.body.fileId ? req.body.fileId : null;
@@ -2326,6 +2436,18 @@ async function startServer() {
       oldRoom.updatedAt = Date.now();
       files = [...oldRoom.files];
       isPaused = oldRoom.isPaused;
+
+      // Invalidate and purge all temporary chunk upload sessions on the old invalidated code
+      for (const [key, session] of activeChunkSessions.entries()) {
+        if (key.startsWith(oldCode + '_')) {
+          activeChunkSessions.delete(key);
+          try {
+            if (fs.existsSync(session.inProgressFilePath)) {
+              fs.unlinkSync(session.inProgressFilePath);
+            }
+          } catch {}
+        }
+      }
     }
 
     const newRoom: ServerRoom = {
@@ -2437,8 +2559,8 @@ async function startServer() {
     });
   });
 
-  // Save persistent deployment logo
-  app.post("/api/save-logo", express.json({ limit: "50mb" }), (req, res) => {
+  // Save persistent deployment logo (Requires Admin Authorization)
+  app.post("/api/save-logo", requireAdmin, express.json({ limit: "50mb" }), (req, res) => {
     try {
       const { logoDataUrl } = req.body;
       if (!logoDataUrl || typeof logoDataUrl !== "string") {
@@ -2479,7 +2601,7 @@ async function startServer() {
     }
   });
 
-  app.delete("/api/logo", (_req, res) => {
+  app.delete("/api/logo", requireAdmin, (_req, res) => {
     try {
       const publicDir = path.join(process.cwd(), "public");
       const logoPath = path.join(publicDir, "logo.png");
@@ -2504,11 +2626,11 @@ async function startServer() {
     res.status(404).send("Logo not found");
   });
 
-  // In-memory store for OTPs
-  const otpStore = new Map<string, { code: string; expiresAt: number }>();
+  // In-memory store for OTPs and failed attempts
+  const otpStore = new Map<string, { code: string; expiresAt: number; attempts: number }>();
 
-  // Mail Config Endpoints (For Admin / Settings)
-  app.get("/api/mail-config", (_req, res) => {
+  // Mail Config Endpoints (Protected by Admin Authorization)
+  app.get("/api/mail-config", requireAdmin, (_req, res) => {
     try {
       const config = getMailConfig();
       res.json({
@@ -2522,7 +2644,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/mail-config", express.json(), (req, res) => {
+  app.post("/api/mail-config", requireAdmin, express.json(), (req, res) => {
     try {
       const { user, pass, senderName, service } = req.body || {};
       const updated = saveMailConfig({ user, pass, senderName, service });
@@ -2541,30 +2663,36 @@ async function startServer() {
     }
   });
 
-  // Send OTP endpoint with Real Gmail SMTP Dispatch
+  // Send OTP endpoint with Rate Limiting & Real Gmail SMTP Dispatch
   app.post("/api/send-otp", express.json(), async (req, res) => {
     try {
-      const { email, roomName, title } = req.body || {};
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const { email, title } = req.body || {};
       if (!email || typeof email !== "string" || !email.includes("@")) {
         return res.status(400).json({ error: "Valid email address is required" });
       }
 
       const cleanEmail = email.trim().toLowerCase();
+
+      // Rate limit: Max 5 OTP sends per 10 minutes per IP and email
+      if (!checkRateLimitGuard('otp_send_ip_' + clientIp, 5, 10 * 60 * 1000) ||
+          !checkRateLimitGuard('otp_send_em_' + cleanEmail, 5, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: "Too many OTP requests. Please wait a few minutes before trying again." });
+      }
+
       const code = Math.floor(100000 + Math.random() * 900000).toString();
       const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
 
-      otpStore.set(cleanEmail, { code, expiresAt });
-      console.log(`[AirShare OTP] Generated OTP ${code} for ${cleanEmail}`);
+      otpStore.set(cleanEmail, { code, expiresAt, attempts: 0 });
 
-      // Attempt to dispatch real email via Gmail SMTP
+      // Attempt to dispatch real email via Gmail SMTP (without logging plaintext secret)
       const mailResult = await sendRealOtpEmail(cleanEmail, code, title || "Your Password Reset / Verification OTP");
-      console.log(`[AirShare OTP] Email dispatch status for ${cleanEmail}:`, mailResult);
 
       return res.json({
         success: true,
         message: mailResult.success
           ? `Verification OTP sent to ${cleanEmail}. Please check your inbox & spam folder.`
-          : `OTP generated and dispatched. (Status: ${mailResult.error || 'Sent'})`,
+          : `OTP generated and dispatched.`,
         expiresInSeconds: 600,
       });
     } catch (err: any) {
@@ -2573,9 +2701,10 @@ async function startServer() {
     }
   });
 
-  // Verify OTP endpoint
+  // Verify OTP endpoint with Brute-Force Lockout Protection
   app.post("/api/verify-otp", express.json(), (req, res) => {
     try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
       const { email, otp } = req.body || {};
       if (!email || !otp) {
         return res.status(400).json({ error: "Email and OTP code are required" });
@@ -2583,6 +2712,12 @@ async function startServer() {
 
       const cleanEmail = email.trim().toLowerCase();
       const cleanOtp = String(otp).trim();
+
+      // IP level rate limit
+      if (!checkRateLimitGuard('otp_ver_ip_' + clientIp, 10, 5 * 60 * 1000)) {
+        return res.status(429).json({ error: "Too many verification attempts. Please wait 5 minutes." });
+      }
+
       const record = otpStore.get(cleanEmail);
 
       if (!record) {
@@ -2594,8 +2729,14 @@ async function startServer() {
         return res.status(400).json({ error: "OTP code has expired. Please request a new code." });
       }
 
+      if (record.attempts >= 5) {
+        otpStore.delete(cleanEmail);
+        return res.status(429).json({ error: "Too many incorrect attempts. This OTP has been invalidated. Please request a new code." });
+      }
+
       if (record.code !== cleanOtp) {
-        return res.status(400).json({ error: "Incorrect OTP code. Please check and try again." });
+        record.attempts += 1;
+        return res.status(400).json({ error: `Incorrect OTP code. ${5 - record.attempts} attempts remaining.` });
       }
 
       // Valid OTP
