@@ -12,6 +12,8 @@ import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFile
 import {
   getHostedRooms,
   saveHostedRoom,
+  mergeHostedRooms,
+  claimHostedRooms,
   removeHostedRoom,
   clearAllHostedRooms,
   calculateTotalStorageUsed,
@@ -21,6 +23,7 @@ import {
 import {
   subscribeToRoom,
   createOrUpdateRoomInFirestore,
+  claimRoomsForUser,
   uploadFileUniversally,
   uploadFileToFirebaseStorageAndFirestore,
   deleteFileFromFirebaseRoom,
@@ -30,6 +33,7 @@ import {
   clearRoomFilesInFirestore,
   deleteRoomFromFirestore,
   getRoomFromFirestore,
+  getUserActiveRooms,
   joinMemberInFirestore,
   leaveMemberInFirestore,
   toggleMemberUploadsInFirestore,
@@ -159,6 +163,76 @@ export default function App() {
             console.warn('Profile snapshot listener:', err?.message || err);
           }
         );
+
+        // 1. Seamlessly claim and migrate any local/anonymous rooms created before signing in
+        const localRooms = getHostedRooms();
+        const localCodesToClaim = new Set<string>();
+
+        localRooms.forEach((r) => {
+          if (r && r.code) localCodesToClaim.add(r.code.trim().toUpperCase());
+        });
+
+        if (activeRoomRef.current && !activeRoomRef.current.isEnded && activeRoomRef.current.code) {
+          const currentCode = activeRoomRef.current.code.trim().toUpperCase();
+          localCodesToClaim.add(currentCode);
+
+          // Update active room in-memory state with signed-in user credentials
+          const updatedActive: Room = {
+            ...activeRoomRef.current,
+            hostUserId: user.uid,
+            hostEmail: user.email || activeRoomRef.current.hostEmail || undefined,
+            updatedAt: Date.now(),
+          };
+          activeRoomRef.current = updatedActive;
+          setActiveRoom(updatedActive);
+          saveHostedRoom(updatedActive);
+          createOrUpdateRoomInFirestore(updatedActive).catch(() => {});
+        }
+
+        // Claim all local rooms for this user account in storage & server/Firestore
+        if (localCodesToClaim.size > 0) {
+          claimHostedRooms(user.uid, user.email || undefined);
+          claimRoomsForUser(user.uid, user.email || undefined, Array.from(localCodesToClaim)).catch(() => {});
+        }
+
+        // 2. Fetch user's persistent active rooms from server & Firestore
+        getUserActiveRooms(user.uid, user.email || '').then((userRooms) => {
+          if (userRooms && userRooms.length > 0) {
+            const summaries: HostedRoomSummary[] = userRooms.map((r) => ({
+              code: r.code,
+              roomName: r.roomName || `Room #${r.code}`,
+              createdAt: r.createdAt || Date.now(),
+              updatedAt: r.updatedAt || Date.now(),
+              fileCount: Array.isArray(r.files) ? r.files.length : 0,
+              totalBytes: (r.files || []).reduce((sum, f) => sum + (f.size || 0), 0),
+              isPaused: Boolean(r.isPaused),
+              allowMemberUploads: Boolean(r.allowMemberUploads),
+              memberCount: (r.members || []).length || 1,
+              hostName: r.hostName || 'Host',
+              hostUserId: r.hostUserId || user.uid,
+              hostEmail: r.hostEmail || user.email || undefined,
+            }));
+            const merged = mergeHostedRooms(summaries);
+            setHostedRooms(merged);
+
+            // If no room is active in current state, or current room was ended, restore the user's latest active room
+            if (!activeRoomRef.current || activeRoomRef.current.isEnded) {
+              const latestRoom = userRooms[0];
+              if (latestRoom && !latestRoom.isEnded) {
+                setActiveRoom(latestRoom);
+                setUserRole('sender');
+                setStep('upload');
+                try {
+                  localStorage.setItem('airshare_active_room_code', latestRoom.code);
+                  localStorage.setItem('airshare_is_host_' + latestRoom.code, 'true');
+                  sessionStorage.setItem('airshare_is_host_' + latestRoom.code, 'true');
+                  localStorage.setItem('airshare_user_role_' + latestRoom.code, 'sender');
+                  localStorage.setItem('airshare_cached_room_' + latestRoom.code, JSON.stringify(latestRoom));
+                } catch {}
+              }
+            }
+          }
+        }).catch((err) => console.warn('Could not sync user rooms on auth:', err));
       } else {
         setUserProfile(null);
         setIsPro(false);
@@ -383,6 +457,8 @@ export default function App() {
         allowMemberUploads: allowUploads,
         hostId: profile.id,
         hostName: profile.name,
+        hostUserId: currentUser?.uid || auth.currentUser?.uid,
+        hostEmail: currentUser?.email || auth.currentUser?.email || undefined,
         members: [
           {
             id: profile.id,
@@ -415,6 +491,8 @@ export default function App() {
               hostId: profile.id,
               hostName: profile.name,
               hostColor: profile.color,
+              hostUserId: currentUser?.uid || auth.currentUser?.uid,
+              hostEmail: currentUser?.email || auth.currentUser?.email || undefined,
               sessionDurationDays: durationDays,
               storageLimitGb: storageGb,
               roomName: cleanRoomName,
@@ -1437,7 +1515,9 @@ export default function App() {
       localStorage.removeItem('airshare_ended_' + targetCode);
     } catch {}
 
+    const hostSummary = hostedRooms.find((r) => r.code === targetCode);
     const isHostOnThisDevice =
+      Boolean(currentUser && (hostSummary?.hostUserId === currentUser.uid || (currentUser.email && hostSummary?.hostEmail === currentUser.email))) ||
       sessionStorage.getItem('airshare_is_host_' + targetCode) === 'true' ||
       localStorage.getItem('airshare_user_role_' + targetCode) === 'sender' ||
       hostedRooms.some((r) => r.code === targetCode) ||
@@ -1450,13 +1530,13 @@ export default function App() {
     try {
       if (isHostOnThisDevice) {
         sessionStorage.setItem('airshare_is_host_' + targetCode, 'true');
+        localStorage.setItem('airshare_is_host_' + targetCode, 'true');
       }
       sessionStorage.setItem('airshare_user_role_' + targetCode, role);
       localStorage.setItem('airshare_user_role_' + targetCode, role);
       localStorage.setItem('airshare_active_room_code', targetCode);
     } catch {}
 
-    const hostSummary = hostedRooms.find((r) => r.code === targetCode);
     const cached = getInitialCachedRoom(targetCode);
     const fallback: Room = {
       code: targetCode,
@@ -1464,9 +1544,11 @@ export default function App() {
       isPaused: false,
       isEnded: false,
       allowMemberUploads: hostSummary ? true : false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      createdAt: hostSummary?.createdAt || Date.now(),
+      updatedAt: hostSummary?.updatedAt || Date.now(),
       files: [],
+      hostUserId: hostSummary?.hostUserId || currentUser?.uid,
+      hostEmail: hostSummary?.hostEmail || currentUser?.email || undefined,
       members: isHostOnThisDevice
         ? [{ id: currentMember.id, name: currentMember.name, color: currentMember.color, isHost: true, joinedAt: Date.now(), canUpload: true }]
         : [{ id: 'host', name: 'Host', color: 'sky', isHost: true, joinedAt: Date.now() }],
@@ -1489,6 +1571,8 @@ export default function App() {
         allowMemberUploads: initialRoom.allowMemberUploads,
         hostId: isHostOnThisDevice ? currentMember.id : undefined,
         hostName: isHostOnThisDevice ? currentMember.name : undefined,
+        hostUserId: currentUser?.uid || auth.currentUser?.uid,
+        hostEmail: currentUser?.email || auth.currentUser?.email || undefined,
       }),
     }).catch(() => {});
 
@@ -1630,6 +1714,8 @@ export default function App() {
               hostId: isReceiverJoin ? undefined : myMemberProfile.id,
               hostName: isReceiverJoin ? undefined : myMemberProfile.name,
               hostColor: isReceiverJoin ? undefined : myMemberProfile.color,
+              hostUserId: isReceiverJoin ? undefined : (currentUser?.uid || auth.currentUser?.uid),
+              hostEmail: isReceiverJoin ? undefined : (currentUser?.email || auth.currentUser?.email || undefined),
               roomName: isReceiverJoin ? undefined : cleanRoomName,
               files: existingFilesToSend,
             }),
@@ -1836,6 +1922,8 @@ export default function App() {
         roomName: assignedRoomName,
         hostId: isReceiverJoin ? (firestoreRoom?.hostId || room.hostId) : myMemberProfile.id,
         hostName: isReceiverJoin ? (firestoreRoom?.hostName || room.hostName) : myMemberProfile.name,
+        hostUserId: isReceiverJoin ? (firestoreRoom?.hostUserId || room.hostUserId) : (currentUser?.uid || auth.currentUser?.uid),
+        hostEmail: isReceiverJoin ? (firestoreRoom?.hostEmail || room.hostEmail) : (currentUser?.email || auth.currentUser?.email || undefined),
         allowMemberUploads: isMemberUploadsOn,
         members: initialMembers,
         files: enrichedFiles,

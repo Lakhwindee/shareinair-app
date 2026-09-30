@@ -597,6 +597,9 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
       if (raw) deletedIds = JSON.parse(raw);
     } catch {}
 
+    const hostUserId = auth.currentUser?.uid || room.hostUserId;
+    const hostEmail = auth.currentUser?.email || room.hostEmail;
+
     await fetch(`/api/rooms`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -609,6 +612,8 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
         allowMemberUploads: room.allowMemberUploads,
         hostId: room.hostId,
         hostName: room.hostName,
+        hostUserId,
+        hostEmail,
         members: room.members,
         files: room.files,
       }),
@@ -638,6 +643,8 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
       isEnded: Boolean(room.isEnded),
       hostId: room.hostId || '',
       hostName: room.hostName || '',
+      hostUserId: auth.currentUser?.uid || room.hostUserId || '',
+      hostEmail: auth.currentUser?.email || room.hostEmail || '',
       members: finalMembers,
       createdAt: room.createdAt || Date.now(),
       updatedAt: Date.now(),
@@ -669,6 +676,83 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
   } catch (error: any) {
     handleFirestoreError(error, OperationType.WRITE, `rooms/${cleanCode}`);
   }
+}
+
+/**
+ * Claims local/anonymous rooms for a signed-in user across Server and Firestore
+ */
+export async function claimRoomsForUser(userId: string, email?: string, roomCodes?: string[]): Promise<void> {
+  if (!userId) return;
+  const codes = (roomCodes || []).map((c) => c.trim().toUpperCase()).filter(Boolean);
+  if (codes.length === 0) return;
+
+  // 1. Claim on Express Server
+  try {
+    await fetch('/api/rooms/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostUserId: userId,
+        hostEmail: email,
+        roomCodes: codes,
+      }),
+    });
+  } catch (err) {
+    console.warn('Could not claim rooms on Express server:', err);
+  }
+
+  // 2. Claim in Firestore
+  for (const code of codes) {
+    try {
+      const roomDocRef = doc(db, 'rooms', code);
+      await setDoc(
+        roomDocRef,
+        {
+          hostUserId: userId,
+          hostEmail: email || '',
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn(`Could not update hostUserId in Firestore for room ${code}:`, err);
+    }
+  }
+}
+
+/**
+ * Retrieves all active rooms created by a user from Firestore and Express server
+ */
+export async function getUserActiveRooms(userId?: string, email?: string): Promise<Room[]> {
+  const currentUserId = userId || auth.currentUser?.uid;
+  const currentEmail = email || auth.currentUser?.email;
+  if (!currentUserId && !currentEmail) return [];
+
+  const roomMap = new Map<string, Room>();
+
+  // 1. Fetch from Express server backend
+  try {
+    const params = new URLSearchParams();
+    if (currentUserId) params.set('userId', currentUserId);
+    if (currentEmail) params.set('email', currentEmail);
+    const res = await fetch(`/api/user/rooms?${params.toString()}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && Array.isArray(data.rooms)) {
+        for (const r of data.rooms) {
+          if (r && r.code) {
+            roomMap.set(r.code.trim().toUpperCase(), r);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not fetch user rooms from server API:', err);
+  }
+
+  return Array.from(roomMap.values()).sort(
+    (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+  );
 }
 
 /**

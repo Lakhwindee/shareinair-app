@@ -50,6 +50,8 @@ export interface Room {
   members?: RoomMember[];
   hostId?: string;
   hostName?: string;
+  hostUserId?: string; // User UID when authenticated
+  hostEmail?: string;  // User Email when authenticated
   sessionDurationDays?: number;
   storageLimitGb?: number;
 }
@@ -65,6 +67,8 @@ export interface HostedRoomSummary {
   allowMemberUploads?: boolean;
   memberCount?: number;
   hostName?: string;
+  hostUserId?: string;
+  hostEmail?: string;
 }
 
 export interface RecentRoom {

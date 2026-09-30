@@ -212,13 +212,37 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
   const uniqueActiveRooms = Array.from(allRoomsMap.values());
   const activeRoomsCount = uniqueActiveRooms.length;
 
-  // Collect files across rooms
+  // Collect files across all active hosted rooms
   const allCurrentFiles: { file: FileItem; roomCode: string; roomName?: string }[] = [];
+  const seenFileIds = new Set<string>();
+
   if (activeRoom && activeRoom.files) {
     activeRoom.files.forEach((f) => {
-      allCurrentFiles.push({ file: f, roomCode: activeRoom.code, roomName: activeRoom.roomName });
+      if (f && f.id) {
+        seenFileIds.add(f.id);
+        allCurrentFiles.push({ file: f, roomCode: activeRoom.code, roomName: activeRoom.roomName });
+      }
     });
   }
+
+  // Also read from other cached hosted rooms
+  uniqueActiveRooms.forEach((hr) => {
+    if (activeRoom && activeRoom.code === hr.code) return;
+    try {
+      const raw = localStorage.getItem('airshare_cached_room_' + hr.code);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && Array.isArray(cached.files)) {
+          cached.files.forEach((f: FileItem) => {
+            if (f && f.id && !seenFileIds.has(f.id)) {
+              seenFileIds.add(f.id);
+              allCurrentFiles.push({ file: f, roomCode: hr.code, roomName: hr.roomName });
+            }
+          });
+        }
+      }
+    } catch {}
+  });
 
   const filteredFiles = allCurrentFiles.filter(
     (item) =>

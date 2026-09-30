@@ -70,6 +70,8 @@ export function saveHostedRoom(room: Room): HostedRoomSummary[] {
       allowMemberUploads: Boolean(room.allowMemberUploads),
       memberCount,
       hostName: room.hostName || 'Host',
+      hostUserId: room.hostUserId,
+      hostEmail: room.hostEmail,
     };
 
     const existingIdx = current.findIndex((r) => r.code === cleanCode);
@@ -87,6 +89,72 @@ export function saveHostedRoom(room: Room): HostedRoomSummary[] {
     return updated;
   } catch (err) {
     console.warn('Failed to save hosted room', err);
+    return getHostedRooms();
+  }
+}
+
+/**
+ * Merges server/Firestore fetched rooms into local hosted rooms storage
+ */
+export function mergeHostedRooms(newRooms: HostedRoomSummary[]): HostedRoomSummary[] {
+  try {
+    const current = getHostedRooms();
+    const map = new Map<string, HostedRoomSummary>();
+    
+    // Add existing
+    current.forEach((r) => {
+      if (r && r.code) map.set(r.code.trim().toUpperCase(), r);
+    });
+
+    // Merge incoming
+    newRooms.forEach((r) => {
+      if (!r || !r.code) return;
+      const code = r.code.trim().toUpperCase();
+      const existing = map.get(code);
+      if (existing) {
+        map.set(code, {
+          ...existing,
+          ...r,
+          fileCount: r.fileCount !== undefined ? r.fileCount : existing.fileCount,
+          totalBytes: r.totalBytes !== undefined ? r.totalBytes : existing.totalBytes,
+          updatedAt: Math.max(existing.updatedAt || 0, r.updatedAt || 0),
+        });
+      } else {
+        map.set(code, r);
+      }
+      localStorage.setItem('airshare_is_host_' + code, 'true');
+      sessionStorage.setItem('airshare_is_host_' + code, 'true');
+    });
+
+    const merged = Array.from(map.values()).sort(
+      (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+    );
+
+    localStorage.setItem(HOSTED_ROOMS_KEY, JSON.stringify(merged));
+    return merged;
+  } catch (err) {
+    console.warn('Failed to merge hosted rooms', err);
+    return getHostedRooms();
+  }
+}
+
+/**
+ * Claims all currently locally-hosted rooms for a logged-in user, assigning hostUserId and hostEmail.
+ */
+export function claimHostedRooms(userId: string, email?: string): HostedRoomSummary[] {
+  try {
+    if (!userId) return getHostedRooms();
+    const current = getHostedRooms();
+    const updated = current.map((r) => ({
+      ...r,
+      hostUserId: userId,
+      hostEmail: email || r.hostEmail,
+      updatedAt: Date.now(),
+    }));
+    localStorage.setItem(HOSTED_ROOMS_KEY, JSON.stringify(updated));
+    return updated;
+  } catch (err) {
+    console.warn('Failed to claim hosted rooms', err);
     return getHostedRooms();
   }
 }

@@ -100,6 +100,8 @@ interface ServerRoom {
   allowMemberUploads?: boolean;
   hostId?: string;
   hostName?: string;
+  hostUserId?: string;
+  hostEmail?: string;
   members?: ServerMember[];
   createdAt: number;
   updatedAt: number;
@@ -1296,6 +1298,61 @@ async function startServer() {
     });
   });
 
+  // GET /api/user/rooms - Fetch all active rooms belonging to a user by userId or email
+  app.get("/api/user/rooms", (req, res) => {
+    loadRoomsFromDisk();
+    const userId = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+    const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+
+    if (!userId && !email) {
+      return res.status(400).json({ error: "userId or email is required", rooms: [] });
+    }
+
+    const matchedRooms: any[] = [];
+    for (const room of rooms.values()) {
+      if (!room || room.isEnded) continue;
+      if (checkRoomExpiration(room)) continue;
+
+      const matchesUser = (userId && room.hostUserId === userId) || (email && room.hostEmail && room.hostEmail.toLowerCase() === email);
+      if (matchesUser) {
+        ensureHostInRoom(room);
+        if (room.deletedFileIds && room.deletedFileIds.length > 0) {
+          const deletedSet = new Set(room.deletedFileIds);
+          room.files = (room.files || []).filter((f) => !deletedSet.has(f.id));
+        }
+        room.files = cleanFileDuplicates(room.files || []);
+        matchedRooms.push({
+          code: room.code,
+          roomName: room.roomName || `Room #${room.code}`,
+          isPaused: room.isPaused,
+          isEnded: room.isEnded,
+          allowMemberUploads: room.allowMemberUploads === true,
+          sessionDurationDays: room.sessionDurationDays || 1,
+          hostId: room.hostId,
+          hostName: room.hostName,
+          hostUserId: room.hostUserId,
+          hostEmail: room.hostEmail,
+          members: room.members || [],
+          createdAt: room.createdAt,
+          updatedAt: room.updatedAt,
+          files: room.files,
+          fileCount: room.files.length,
+          totalBytes: room.files.reduce((sum, f) => sum + (f.size || 0), 0),
+          memberCount: (room.members || []).length || 1,
+        });
+      }
+    }
+
+    // Sort by latest updatedAt descending
+    matchedRooms.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.json({
+      success: true,
+      rooms: matchedRooms,
+    });
+  });
+
   // GET /api/rooms/:code - Fetch room details & files
   app.get("/api/rooms/:code", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
@@ -1344,6 +1401,8 @@ async function startServer() {
       allowMemberUploads: room.allowMemberUploads === true,
       hostId: room.hostId,
       hostName: room.hostName,
+      hostUserId: room.hostUserId,
+      hostEmail: room.hostEmail,
       members: room.members || [],
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
@@ -1356,6 +1415,8 @@ async function startServer() {
     const isJoin = req.body.isJoin === true;
     const rawCode = req.body.code ? String(req.body.code).trim().toUpperCase() : "";
     const allowMemberUploads = req.body.allowMemberUploads === true;
+    const hostUserId = typeof req.body.hostUserId === 'string' && req.body.hostUserId.trim() ? req.body.hostUserId.trim() : undefined;
+    const hostEmail = typeof req.body.hostEmail === 'string' && req.body.hostEmail.trim() ? req.body.hostEmail.trim().toLowerCase() : undefined;
 
     // If receiver is joining with a code
     if (isJoin) {
@@ -1398,6 +1459,8 @@ async function startServer() {
           allowMemberUploads: room.allowMemberUploads === true,
           hostId: room.hostId,
           hostName: room.hostName,
+          hostUserId: room.hostUserId,
+          hostEmail: room.hostEmail,
           members: room.members || [],
           createdAt: room.createdAt,
           updatedAt: room.updatedAt,
@@ -1442,6 +1505,8 @@ async function startServer() {
       if (req.body.sessionDurationDays !== undefined) {
         room.sessionDurationDays = sessionDurationDays;
       }
+      if (hostUserId) room.hostUserId = hostUserId;
+      if (hostEmail) room.hostEmail = hostEmail;
 
       if (req.body.deletedFileIds && Array.isArray(req.body.deletedFileIds)) {
         if (!room.deletedFileIds) room.deletedFileIds = [];
@@ -1481,6 +1546,8 @@ async function startServer() {
           sessionDurationDays: room.sessionDurationDays || 1,
           hostId: room.hostId,
           hostName: room.hostName,
+          hostUserId: room.hostUserId,
+          hostEmail: room.hostEmail,
           members: room.members || [],
           createdAt: room.createdAt,
           updatedAt: room.updatedAt,
@@ -1497,6 +1564,8 @@ async function startServer() {
       isEnded: false,
       allowMemberUploads,
       sessionDurationDays,
+      hostUserId,
+      hostEmail,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       files: cleanFileDuplicates(incomingFiles),
@@ -1519,11 +1588,82 @@ async function startServer() {
         sessionDurationDays: room.sessionDurationDays || 1,
         hostId: room.hostId,
         hostName: room.hostName,
+        hostUserId: room.hostUserId,
+        hostEmail: room.hostEmail,
         members: room.members || [],
         createdAt: room.createdAt,
         updatedAt: room.updatedAt,
         files: room.files
       }
+    });
+  });
+
+  // POST /api/rooms/claim - Claim multiple rooms for a signed-in user (migrating anonymous session to user account)
+  app.post("/api/rooms/claim", (req, res) => {
+    loadRoomsFromDisk();
+    const hostUserId = typeof req.body.hostUserId === 'string' ? req.body.hostUserId.trim() : '';
+    const hostEmail = typeof req.body.hostEmail === 'string' ? req.body.hostEmail.trim().toLowerCase() : undefined;
+    const roomCodes: string[] = Array.isArray(req.body.roomCodes) ? req.body.roomCodes : [];
+
+    if (!hostUserId) {
+      return res.status(400).json({ error: "hostUserId is required to claim rooms" });
+    }
+
+    const claimed: string[] = [];
+    for (const rawCode of roomCodes) {
+      if (!rawCode || typeof rawCode !== 'string') continue;
+      const code = rawCode.trim().toUpperCase();
+      const room = getOrLoadRoom(code);
+      if (room && !room.isEnded) {
+        room.hostUserId = hostUserId;
+        if (hostEmail) room.hostEmail = hostEmail;
+        room.updatedAt = Date.now();
+        claimed.push(code);
+      }
+    }
+
+    if (claimed.length > 0) {
+      saveRoomsToDisk();
+    }
+
+    res.json({
+      success: true,
+      claimedCount: claimed.length,
+      claimedCodes: claimed,
+    });
+  });
+
+  // POST /api/rooms/:code/claim - Claim a single room for a signed-in user
+  app.post("/api/rooms/:code/claim", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const hostUserId = typeof req.body.hostUserId === 'string' ? req.body.hostUserId.trim() : '';
+    const hostEmail = typeof req.body.hostEmail === 'string' ? req.body.hostEmail.trim().toLowerCase() : undefined;
+
+    if (!hostUserId) {
+      return res.status(400).json({ error: "hostUserId is required to claim room" });
+    }
+
+    const room = getOrLoadRoom(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found", code });
+    }
+
+    room.hostUserId = hostUserId;
+    if (hostEmail) room.hostEmail = hostEmail;
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    res.json({
+      success: true,
+      room: {
+        code: room.code,
+        roomName: room.roomName || `Room #${room.code}`,
+        hostUserId: room.hostUserId,
+        hostEmail: room.hostEmail,
+        filesCount: room.files.length,
+        sessionDurationDays: room.sessionDurationDays || 1,
+        createdAt: room.createdAt,
+      },
     });
   });
 
