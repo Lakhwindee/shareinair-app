@@ -976,10 +976,10 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-950/40 to-slate-800 border border-sky-500/20 flex items-center justify-between gap-4">
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-950/40 to-slate-800 border border-sky-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <h4 className="text-sm font-bold text-white">Upgrade or Change Plan</h4>
-                      <p className="text-xs text-slate-400">Activate instantly with zero downtime and unlimited file transfers.</p>
+                      <p className="text-xs text-slate-400">Activate instantly with zero downtime and unlimited high-speed file transfers.</p>
                     </div>
                     <button
                       onClick={() => {

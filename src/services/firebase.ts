@@ -274,7 +274,7 @@ export async function signUpWithEmail(
     }
     await upsertUserProfile(res.user, {
       displayName: displayName.trim() || email.split('@')[0],
-      plan: planTier || 'free',
+      plan: 'free',
     });
     return res.user;
   } catch (error: any) {
@@ -320,7 +320,7 @@ export async function signInWithGoogle(planTier?: 'free' | 'pro' | 'business' | 
       setGmailAccessToken(credential.accessToken);
     }
     if (result.user) {
-      await upsertUserProfile(result.user, planTier ? { plan: planTier } : undefined);
+      await upsertUserProfile(result.user);
     }
     return result.user;
   } catch (error: any) {

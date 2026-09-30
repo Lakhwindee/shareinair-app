@@ -3981,27 +3981,40 @@ export default function App() {
         <PricingModal 
           isOpen={showPricingModal} 
           onClose={() => setShowPricingModal(false)} 
-          onSelectPlan={(tier) => {
+          onSelectPlan={(tier, cycle) => {
             setShowPricingModal(false);
-            setIsPro(true);
-            try {
-              localStorage.setItem('airshare_is_pro', 'true');
-              localStorage.setItem('airshare_plan', tier);
-            } catch {}
-            if (currentUser) {
-              updateUserProfileDoc(currentUser.uid, { plan: tier });
-            }
-            const planName = tier === 'enterprise' ? 'Enterprise Ultra (200TB)' : tier === 'agency' ? 'Agency (50TB)' : tier === 'business' ? 'Studio / Business (10TB)' : 'Pro Creator (2TB)';
-            addToast('Plan Activated!', `Welcome to ${planName}! Your storage tier is now active.`, 'success');
+            setCashfreePlanId(tier);
+            if (cycle) setCashfreeCycle(cycle);
+            setShowCashfreeModal(true);
           }}
           onUpgrade={() => {
             setShowPricingModal(false);
-            setIsPro(true);
-            if (currentUser) {
-              updateUserProfileDoc(currentUser.uid, { plan: 'pro' });
-            }
-            addToast('Plan Activated!', 'Welcome to Pro Creator (2TB)!', 'success');
+            setCashfreePlanId('pro');
+            setShowCashfreeModal(true);
           }}
+        />
+
+        {/* Cashfree Payment Gateway Modal for Dashboard */}
+        <CashfreePaymentModal
+          isOpen={showCashfreeModal}
+          onClose={() => setShowCashfreeModal(false)}
+          selectedPlanId={cashfreePlanId}
+          billingCycle={cashfreeCycle}
+          currentUser={currentUser}
+          userProfile={userProfile}
+          onPaymentSuccess={(planId) => {
+            setIsPro(true);
+            try {
+              localStorage.setItem('airshare_is_pro', 'true');
+              localStorage.setItem('airshare_plan', planId);
+            } catch {}
+            addToast(
+              'Payment Verified & Plan Active!',
+              `Welcome to ${planId.toUpperCase()}! Your high-speed cloud capacity is unlocked.`,
+              'success'
+            );
+          }}
+          onShowToast={addToast}
         />
       </div>
     );
@@ -4590,16 +4603,9 @@ export default function App() {
             if (pendingPlan) {
               const planToActivate = pendingPlan;
               setPendingPlan(null);
-              setIsPro(true);
-              try {
-                localStorage.setItem('airshare_is_pro', 'true');
-                localStorage.setItem('airshare_plan', planToActivate);
-              } catch {}
-              addToast(
-                'Plan Activated!',
-                `Welcome to ${planToActivate === 'business' ? 'Studio / Business' : 'Pro'}! Your plan is now active.`,
-                'success'
-              );
+              setCashfreePlanId(planToActivate);
+              setShowCashfreeModal(true);
+              addToast('Signed In', `Please complete checkout to activate ${planToActivate.toUpperCase()}!`, 'info');
             } else {
               addToast('Signed In', 'Welcome to ShareInAir!', 'success');
             }

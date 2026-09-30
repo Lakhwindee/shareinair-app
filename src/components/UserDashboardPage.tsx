@@ -1028,7 +1028,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Upgrade Subscription Plan</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Activate any tier instantly with zero downtime.
+                    Activate high-capacity storage tiers with zero downtime.
                   </p>
                 </div>
                 <button

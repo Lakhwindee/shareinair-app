@@ -374,8 +374,6 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
           setShowPricing(false);
           if (onSelectPlan) {
             onSelectPlan(tier, cycle);
-          } else if (currentUser) {
-            // Already logged in
           } else {
             onRequestUpgrade?.();
           }
@@ -384,8 +382,6 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
           setShowPricing(false);
           if (onSelectPlan) {
             onSelectPlan('pro', 'monthly');
-          } else if (currentUser) {
-            // Already logged in
           } else {
             onRequestUpgrade?.();
           }
