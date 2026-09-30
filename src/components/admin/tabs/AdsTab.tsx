@@ -19,7 +19,7 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
   const [sponsor, setSponsor] = useState('');
   const [category, setCategory] = useState('Brand Takeover');
   const [description, setDescription] = useState('');
-  const [imageUrl, setImageUrl] = useState('https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=2000');
+  const [imageUrl, setImageUrl] = useState('https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop');
   const [ctaText, setCtaText] = useState('Learn More');
   const [ctaLink, setCtaLink] = useState('https://example.com');
   const [budget, setBudget] = useState('1500');
