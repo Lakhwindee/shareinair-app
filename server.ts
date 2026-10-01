@@ -2755,6 +2755,16 @@ async function startServer() {
     }
   });
 
+  app.get(["/api/download-s-logo", "/api/download-s"], (_req, res) => {
+    const publicDir = path.join(process.cwd(), "public");
+    const logoPath = path.join(publicDir, "logo_s.png");
+    if (fs.existsSync(logoPath)) {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.download(logoPath, "ShareInAir-S-Logo-512x512.png");
+    }
+    res.status(404).send("S-Logo not found");
+  });
+
   app.get("/api/download-logo", (_req, res) => {
     const publicDir = path.join(process.cwd(), "public");
     const logoPath = path.join(publicDir, "logo.png");
@@ -2771,6 +2781,52 @@ async function startServer() {
     if (fs.existsSync(logoPath)) {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       return res.download(logoPath, "ShareInAir-Full-Brand-Logo.png");
+    }
+    res.status(404).send("Logo not found");
+  });
+
+  app.get("/favicon.ico", (_req, res) => {
+    const filePath = path.join(process.cwd(), "public", "favicon.ico");
+    if (fs.existsSync(filePath)) {
+      res.setHeader("Content-Type", "image/x-icon");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.sendFile(filePath);
+    }
+    res.status(404).send("Not found");
+  });
+
+  app.get("/favicon.svg", (_req, res) => {
+    const filePath = path.join(process.cwd(), "public", "favicon.svg");
+    if (fs.existsSync(filePath)) {
+      res.setHeader("Content-Type", "image/svg+xml");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.sendFile(filePath);
+    }
+    res.status(404).send("Not found");
+  });
+
+  app.get(["/favicon.png", "/favicon-32x32.png", "/favicon-16x16.png", "/apple-touch-icon.png", "/safari-pinned-tab.svg"], (req, res) => {
+    const filename = path.basename(req.path);
+    const filePath = path.join(process.cwd(), "public", filename);
+    if (fs.existsSync(filePath)) {
+      if (filename.endsWith(".svg")) {
+        res.setHeader("Content-Type", "image/svg+xml");
+      } else {
+        res.setHeader("Content-Type", "image/png");
+      }
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.sendFile(filePath);
+    }
+    res.status(404).send("Not found");
+  });
+
+  app.get("/logo-s.png", (_req, res) => {
+    const publicDir = path.join(process.cwd(), "public");
+    const logoPath = path.join(publicDir, "logo_s.png");
+    if (fs.existsSync(logoPath)) {
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.sendFile(logoPath);
     }
     res.status(404).send("Logo not found");
   });

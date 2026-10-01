@@ -266,8 +266,44 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* 1. App Icon / 512x512 Emblem */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* 1. Only 'S' Emblem (Isolated Symbol) */}
+                <div className="p-4 rounded-xl bg-slate-950/70 border border-sky-500/30 flex flex-col items-center text-center gap-3 relative overflow-hidden">
+                  <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-bold border border-sky-400/30">
+                    Transparent
+                  </span>
+                  <div className="w-24 h-24 rounded-2xl bg-slate-900/90 p-2 flex items-center justify-center border border-white/10 shadow-lg">
+                    <img 
+                      src="/logo_s.png" 
+                      alt="ShareInAir Only S Emblem" 
+                      className="w-full h-full object-contain drop-shadow-md"
+                    />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-white">Only 'S' Emblem</h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">512×512 PNG • Transparent Background</p>
+                  </div>
+                  <div className="flex items-center gap-2 w-full mt-auto">
+                    <a
+                      href="/api/download-s-logo"
+                      download="ShareInAir-S-Logo-512x512.png"
+                      className="flex-1 py-2 px-3 bg-sky-500 hover:bg-sky-400 text-white rounded-lg text-xs font-bold transition-all shadow-md flex items-center justify-center gap-1.5"
+                    >
+                      Download PNG
+                    </a>
+                    <a
+                      href="/assets/logo_s_only.svg"
+                      download="ShareInAir-S-Logo.svg"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 px-3 bg-white/10 hover:bg-white/15 text-white/90 rounded-lg text-xs font-semibold transition-all border border-white/10"
+                    >
+                      SVG
+                    </a>
+                  </div>
+                </div>
+
+                {/* 2. App Icon / 512x512 Emblem */}
                 <div className="p-4 rounded-xl bg-slate-950/70 border border-white/10 flex flex-col items-center text-center gap-3">
                   <div className="w-24 h-24 rounded-2xl bg-slate-900/80 p-2 flex items-center justify-center border border-white/10 shadow-lg">
                     <img 
@@ -277,7 +313,7 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
                     />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">App Icon / Emblem</h4>
+                    <h4 className="text-sm font-bold text-white">App Icon / Squircle</h4>
                     <p className="text-[11px] text-slate-400 mt-0.5">512×512 PNG • Perfect for Google Cloud Console</p>
                   </div>
                   <div className="flex items-center gap-2 w-full mt-auto">
@@ -300,7 +336,7 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
                   </div>
                 </div>
 
-                {/* 2. Full Horizontal Brand Logo */}
+                {/* 3. Full Horizontal Brand Logo */}
                 <div className="p-4 rounded-xl bg-slate-950/70 border border-white/10 flex flex-col items-center text-center gap-3">
                   <div className="w-full h-24 rounded-2xl bg-slate-900/80 px-4 py-2 flex items-center justify-center border border-white/10 shadow-lg">
                     <img 
@@ -310,8 +346,8 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
                     />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">Full Brand Logo with Text</h4>
-                    <p className="text-[11px] text-slate-400 mt-0.5">1000×300 PNG • Icon + Typography + Tagline</p>
+                    <h4 className="text-sm font-bold text-white">Full Brand with Text</h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">1000×300 PNG • Icon + Typography</p>
                   </div>
                   <div className="flex items-center gap-2 w-full mt-auto">
                     <a
@@ -399,10 +435,56 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
                 </ul>
               </section>
 
+              <section className="space-y-4 p-5 rounded-2xl bg-sky-950/30 border border-sky-500/40 text-slate-200">
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-sky-400" />
+                  4. Google API Services User Data Policy & Limited Use Disclosure
+                </h2>
+                <p className="text-sm font-semibold text-sky-300">
+                  ShareInAir's use and transfer to any other app of information received from Google APIs will adhere to the{' '}
+                  <a 
+                    href="https://developers.google.com/terms/api-services-user-data-policy" 
+                    target="_blank" 
+                    rel="noopener noreferrer" 
+                    className="underline text-sky-400 hover:text-sky-300"
+                  >
+                    Google API Services User Data Policy
+                  </a>
+                  , including the Limited Use requirements.
+                </p>
+                <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
+                  <p>
+                    <strong>What Google Data We Access:</strong> When you choose to sign in with Google or authenticate Google Workspace integrations, ShareInAir accesses only essential OAuth scopes:
+                  </p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li><strong>Basic Profile & Email (openid, email, profile):</strong> Used exclusively to authenticate your identity, display your avatar/name, and manage your account storage quotas.</li>
+                    <li><strong>Google Workspace & Gmail Sharing (if initiated by you):</strong> Used strictly on-demand to compose and dispatch download link notifications directly to your designated email recipients.</li>
+                  </ul>
+                  <p>
+                    <strong>How We Protect & Retain Google Data:</strong> Google user data is securely transmitted over TLS 1.3 encryption and stored in secure Google Cloud Firestore databases with strict role-based access rules. We never store raw Google passwords.
+                  </p>
+                  <p>
+                    <strong>No Sale or Third-Party Sharing:</strong> We do NOT sell Google user data, share it with data brokers, or use Google user data to serve targeted advertisements or train artificial intelligence (AI/ML) models.
+                  </p>
+                  <p>
+                    <strong>How to Revoke Access or Delete Data:</strong> You can disconnect ShareInAir from your Google Account at any time by visiting{' '}
+                    <a 
+                      href="https://myaccount.google.com/permissions" 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      className="text-sky-400 underline"
+                    >
+                      Google Account Security Settings (Third-party apps with account access)
+                    </a>
+                    . You may also request complete account and data erasure by contacting <a href="mailto:support@shareinair.com" className="text-sky-400 underline">support@shareinair.com</a>.
+                  </p>
+                </div>
+              </section>
+
               <section className="space-y-2 p-5 rounded-2xl bg-white/[0.04] border border-white/10">
                 <h2 className="text-base font-bold text-white flex items-center gap-2">
                   <Clock className="w-5 h-5 text-amber-400" />
-                  4. Your Rights Under GDPR & CCPA
+                  5. Your Rights Under GDPR & CCPA
                 </h2>
                 <p>
                   You have the right to request access to, correction of, or permanent deletion of any personal data associated with your account. Because anonymous transfer rooms self-destruct automatically, no lingering data records exist after expiration.

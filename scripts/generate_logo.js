@@ -34,7 +34,20 @@ async function generate() {
     .png({ palette: false, quality: 100 })
     .toFile(outFavicon);
 
-  // 4. Generate Full Brand Logo with Text (Horizontal Lockup 1000x300)
+  // 4. Generate Standalone 'S' Emblem (512x512) with transparent background
+  const sSvgPath = path.join(assetsDir, 'logo_s_only.svg');
+  if (fs.existsSync(sSvgPath)) {
+    const sSvgBuffer = fs.readFileSync(sSvgPath);
+    const outSPng = path.join(publicDir, 'logo_s.png');
+    const outAssetsSPng = path.join(assetsDir, 'logo_s.png');
+    await sharp(sSvgBuffer)
+      .resize(512, 512)
+      .png({ palette: false, quality: 100 })
+      .toFile(outSPng);
+    fs.copyFileSync(outSPng, outAssetsSPng);
+  }
+
+  // 5. Generate Full Brand Logo with Text (Horizontal Lockup 1000x300)
   const fullSvgPath = path.join(assetsDir, 'logo_full_vector.svg');
   if (fs.existsSync(fullSvgPath)) {
     const fullSvgBuffer = fs.readFileSync(fullSvgPath);

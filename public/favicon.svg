@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <!-- Vibrant Electric Cyan / Sky Blue Gradient -->
+    <linearGradient id="favSGrad" x1="12" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00e5ff" />
+      <stop offset="45%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#0369a1" />
+    </linearGradient>
+  </defs>
+
+  <!-- Aerodynamic Speed Trails -->
+  <line x1="44" y1="18" x2="56" y2="18" stroke="#00e5ff" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="47" y1="23" x2="58" y2="23" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" />
+  <line x1="8" y1="41" x2="19" y2="41" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" />
+  <line x1="6" y1="46" x2="17" y2="46" stroke="#00e5ff" stroke-width="2.5" stroke-linecap="round" />
+
+  <!-- Bold, Iconic 'S' Main Body -->
+  <path 
+    d="M 44 21 C 43 14, 38 11, 32 11 C 22 11, 17 17, 17 24 C 17 32, 26 34, 32 36 C 39 38, 46 40, 46 48 C 46 55, 40 59, 32 59 C 23 59, 18 53, 17 46" 
+    stroke="url(#favSGrad)" 
+    stroke-width="7.5" 
+    stroke-linecap="round" 
+    stroke-linejoin="round" 
+    fill="none" 
+  />
+
+  <!-- Crisp Sunlight Highlight for 3D Contrast -->
+  <path 
+    d="M 42 19 C 41 15, 37 13, 32 13 C 24 13, 19 18, 19 24" 
+    stroke="#ffffff" 
+    stroke-width="2" 
+    stroke-linecap="round" 
+    fill="none" 
+    opacity="0.9"
+  />
+  <path 
+    d="M 30 36 C 36 38, 44 40, 44 48 C 44 53, 39 57, 32 57" 
+    stroke="#ffffff" 
+    stroke-width="1.5" 
+    stroke-linecap="round" 
+    fill="none" 
+    opacity="0.75"
+  />
+
+  <!-- Sparkle dot -->
+  <circle cx="53" cy="18" r="1.5" fill="#ffffff" />
+</svg>
