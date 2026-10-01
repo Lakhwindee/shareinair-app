@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Variants } from 'motion/react';
 import { Folder, Sparkles, Loader2, HelpCircle } from 'lucide-react';
 import { FileItem, Room, RoomMember, ToastMessage, HostedRoomSummary } from './types';
 import { safeFetchJson, isStaticDeployment } from './utils/apiUtils';
@@ -62,7 +62,6 @@ import { GenerateCodeStep } from './components/GenerateCodeStep';
 import { UploadRoomStep } from './components/UploadRoomStep';
 import { ActiveRoomHeader } from './components/ActiveRoomHeader';
 import { WeTransferBackground } from './components/WeTransferBackground';
-import type { Variants } from 'motion/react';
 import { ConfirmModal } from './components/ConfirmModal';
 import { QrCodeModal } from './components/QrCodeModal';
 import { ToastContainer } from './components/ToastContainer';
@@ -3999,127 +3998,153 @@ export default function App() {
     }
   };
 
-  if (viewMode === 'admin') {
-    return <AdminDashboard />;
-  }
-
-  if (viewMode === 'dashboard') {
-    return (
-      <div className="min-h-screen w-full bg-[#f8fafc] text-slate-900">
-        <UserDashboardPage
-          currentUser={currentUser}
-          userProfile={userProfile}
-          hostedRooms={hostedRooms}
-          activeRoom={activeRoom}
-          onBackToTransfer={() => {
-            try {
-              const url = new URL(window.location.href);
-              url.searchParams.delete('view');
-              const search = url.searchParams.toString();
-              const relativePath = window.location.pathname + (search ? `?${search}` : '');
-              window.history.replaceState(null, '', relativePath);
-            } catch {}
-            setViewMode('transfer');
-          }}
-          onResumeRoom={handleResumeRoom}
-          onEndRoom={handleTryEndSession}
-          onOpenPricing={() => setShowPricingModal(true)}
-          onCreateNewRoom={() => {
-            setGeneratedCode('');
-            setStep('code');
-            try {
-              const url = new URL(window.location.href);
-              url.searchParams.delete('view');
-              window.history.replaceState(null, '', window.location.pathname);
-            } catch {}
-            setViewMode('transfer');
-          }}
-          onShowToast={addToast}
-        />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-        {/* Pricing Modal */}
-        <PricingModal 
-          isOpen={showPricingModal} 
-          onClose={() => setShowPricingModal(false)} 
-          onSelectPlan={(tier, cycle) => {
-            setShowPricingModal(false);
-            setCashfreePlanId(tier);
-            if (cycle) setCashfreeCycle(cycle);
-            setShowCashfreeModal(true);
-          }}
-          onUpgrade={() => {
-            setShowPricingModal(false);
-            setCashfreePlanId('pro');
-            setShowCashfreeModal(true);
-          }}
-        />
-
-        {/* Cashfree Payment Gateway Modal for Dashboard */}
-        <CashfreePaymentModal
-          isOpen={showCashfreeModal}
-          onClose={() => setShowCashfreeModal(false)}
-          selectedPlanId={cashfreePlanId}
-          billingCycle={cashfreeCycle}
-          currentUser={currentUser}
-          userProfile={userProfile}
-          onPaymentSuccess={(planId) => {
-            setIsPro(true);
-            try {
-              localStorage.setItem('airshare_is_pro', 'true');
-              localStorage.setItem('airshare_plan', planId);
-            } catch {}
-            addToast(
-              'Payment Verified & Plan Active!',
-              `Welcome to ${planId.toUpperCase()}! Your high-speed cloud capacity is unlocked.`,
-              'success'
-            );
-          }}
-          onShowToast={addToast}
-        />
-      </div>
-    );
-  }
-
-  if (viewMode === 'advertiser-studio') {
-    return (
-      <div className="min-h-screen w-full bg-[#fbf9f5]">
-        <AdvertiserDashboardPage
-          onBackToTransfer={() => {
-            try {
-              const url = new URL(window.location.href);
-              url.searchParams.delete('view');
-              const search = url.searchParams.toString();
-              const relativePath = window.location.pathname + (search ? `?${search}` : '');
-              window.history.replaceState(null, '', relativePath);
-            } catch {}
-            setViewMode('transfer');
-          }}
-          onShowToast={addToast}
-        />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </div>
-    );
-  }
-
-  if (viewMode === 'content') {
-    return (
-      <div className="min-h-screen w-full bg-slate-950">
-        <ContentPages
-          initialTab={contentTab}
-          onBackToHome={() => {
-            try {
-              window.history.pushState(null, '', '/');
-            } catch {}
-            setViewMode('transfer');
-          }}
-        />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </div>
-    );
-  }
-
   return (
-    <WeTransferBackground
+    <AnimatePresence mode="wait">
+      {viewMode === 'admin' ? (
+        <motion.div
+          key="view-admin"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          className="min-h-screen w-full"
+        >
+          <AdminDashboard />
+        </motion.div>
+      ) : viewMode === 'dashboard' ? (
+        <motion.div
+          key="view-dashboard"
+          initial={{ opacity: 0, y: 14, scale: 0.995 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -14, scale: 0.995 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="min-h-screen w-full bg-[#f8fafc] text-slate-900"
+        >
+          <UserDashboardPage
+            currentUser={currentUser}
+            userProfile={userProfile}
+            hostedRooms={hostedRooms}
+            activeRoom={activeRoom}
+            onBackToTransfer={() => {
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('view');
+                const search = url.searchParams.toString();
+                const relativePath = window.location.pathname + (search ? `?${search}` : '');
+                window.history.replaceState(null, '', relativePath);
+              } catch {}
+              setViewMode('transfer');
+            }}
+            onResumeRoom={handleResumeRoom}
+            onEndRoom={handleTryEndSession}
+            onOpenPricing={() => setShowPricingModal(true)}
+            onCreateNewRoom={() => {
+              setGeneratedCode('');
+              setStep('code');
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('view');
+                window.history.replaceState(null, '', window.location.pathname);
+              } catch {}
+              setViewMode('transfer');
+            }}
+            onShowToast={addToast}
+          />
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+          {/* Pricing Modal */}
+          <PricingModal 
+            isOpen={showPricingModal} 
+            onClose={() => setShowPricingModal(false)} 
+            onSelectPlan={(tier, cycle) => {
+              setShowPricingModal(false);
+              setCashfreePlanId(tier);
+              if (cycle) setCashfreeCycle(cycle);
+              setShowCashfreeModal(true);
+            }}
+            onUpgrade={() => {
+              setShowPricingModal(false);
+              setCashfreePlanId('pro');
+              setShowCashfreeModal(true);
+            }}
+          />
+
+          {/* Cashfree Payment Gateway Modal for Dashboard */}
+          <CashfreePaymentModal
+            isOpen={showCashfreeModal}
+            onClose={() => setShowCashfreeModal(false)}
+            selectedPlanId={cashfreePlanId}
+            billingCycle={cashfreeCycle}
+            currentUser={currentUser}
+            userProfile={userProfile}
+            onPaymentSuccess={(planId) => {
+              setIsPro(true);
+              try {
+                localStorage.setItem('airshare_is_pro', 'true');
+                localStorage.setItem('airshare_plan', planId);
+              } catch {}
+              addToast(
+                'Payment Verified & Plan Active!',
+                `Welcome to ${planId.toUpperCase()}! Your high-speed cloud capacity is unlocked.`,
+                'success'
+              );
+            }}
+            onShowToast={addToast}
+          />
+        </motion.div>
+      ) : viewMode === 'advertiser-studio' ? (
+        <motion.div
+          key="view-advertiser"
+          initial={{ opacity: 0, y: 14, scale: 0.995 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -14, scale: 0.995 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="min-h-screen w-full bg-[#fbf9f5]"
+        >
+          <AdvertiserDashboardPage
+            onBackToTransfer={() => {
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('view');
+                const search = url.searchParams.toString();
+                const relativePath = window.location.pathname + (search ? `?${search}` : '');
+                window.history.replaceState(null, '', relativePath);
+              } catch {}
+              setViewMode('transfer');
+            }}
+            onShowToast={addToast}
+          />
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        </motion.div>
+      ) : viewMode === 'content' ? (
+        <motion.div
+          key="view-content"
+          initial={{ opacity: 0, y: 14, scale: 0.995 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -14, scale: 0.995 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="min-h-screen w-full bg-slate-950"
+        >
+          <ContentPages
+            initialTab={contentTab}
+            onBackToHome={() => {
+              try {
+                window.history.pushState(null, '', '/');
+              } catch {}
+              setViewMode('transfer');
+            }}
+          />
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="view-transfer"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="min-h-full w-full"
+        >
+          <WeTransferBackground
       activeCampaignIndex={activeCampaignIndex}
       onCampaignChange={setActiveCampaignIndex}
       isPausedCampaigns={isPausedCampaigns}
@@ -4771,5 +4796,8 @@ export default function App() {
         )}
       </div>
     </WeTransferBackground>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

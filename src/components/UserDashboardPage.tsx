@@ -580,12 +580,20 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
           </div>
 
           {/* ----------------------------------------------------------------- */}
-          {/* VIEW 1: OVERVIEW */}
+          {/* TAB VIEWS WITH SMOOTH FADE & SLIDE ANIMATIONS */}
           {/* ----------------------------------------------------------------- */}
-          {activeNav === 'overview' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              {/* Top Hero Banner - Crisp Light Gradient */}
-              <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200/90 shadow-sm relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <AnimatePresence mode="wait">
+            {activeNav === 'overview' && (
+              <motion.div
+                key="tab-overview"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="space-y-6"
+              >
+                {/* Top Hero Banner - Crisp Light Gradient */}
+                <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200/90 shadow-sm relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div className="relative z-10">
                   <div className="flex items-center gap-2 mb-2 text-xs font-bold text-slate-500 uppercase tracking-wider">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -749,14 +757,21 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   <span>Auto-expiring temporary cloud buffers</span>
                 </div>
               </div>
-            </div>
+            </motion.div>
           )}
 
           {/* ----------------------------------------------------------------- */}
           {/* VIEW 2: MY ACTIVE ROOMS */}
           {/* ----------------------------------------------------------------- */}
           {activeNav === 'rooms' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <motion.div
+              key="tab-rooms"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
+            >
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-xl font-black text-slate-900">Hosted Transfer Rooms</h2>
@@ -867,14 +882,21 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   })}
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
 
           {/* ----------------------------------------------------------------- */}
           {/* VIEW 3: CLOUD FILES VAULT */}
           {/* ----------------------------------------------------------------- */}
           {activeNav === 'files' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <motion.div
+              key="tab-files"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-black text-slate-900">Files in Active Sessions</h2>
@@ -960,14 +982,21 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   ))}
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
 
           {/* ----------------------------------------------------------------- */}
           {/* VIEW 4: PLANS & BILLING */}
           {/* ----------------------------------------------------------------- */}
           {activeNav === 'plans' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <motion.div
+              key="tab-plans"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
+            >
               <div>
                 <h2 className="text-xl font-black text-slate-900">Subscription & Cloud Tiers</h2>
                 <p className="text-xs text-slate-500">Upgrade your transfer capacity and multi-device active sessions.</p>
@@ -1101,14 +1130,21 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   <span>View Pricing & Upgrade</span>
                 </button>
               </div>
-            </div>
+            </motion.div>
           )}
 
           {/* ----------------------------------------------------------------- */}
           {/* VIEW 5: PROFILE SETTINGS */}
           {/* ----------------------------------------------------------------- */}
           {activeNav === 'settings' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <motion.div
+              key="tab-settings"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
+            >
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-xl font-black text-slate-900">Profile & Account Settings</h2>
@@ -1258,9 +1294,10 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   <span>{isLoggingOut ? 'Signing out...' : 'Sign Out'}</span>
                 </button>
               </div>
-            </div>
+            </motion.div>
           )}
-        </main>
+        </AnimatePresence>
+      </main>
       </div>
 
       {/* Cashfree Payment Gateway Modal */}
