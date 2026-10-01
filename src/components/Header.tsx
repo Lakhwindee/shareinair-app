@@ -118,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({
               title="Sign in or create an account"
             >
               <LogIn className="w-3.5 h-3.5 text-sky-400" />
-              <span>Sign In</span>
+              <span>Sign In / Sign Up</span>
             </button>
           )}
 

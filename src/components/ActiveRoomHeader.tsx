@@ -25,10 +25,10 @@ import {
   X,
   Share2,
 } from 'lucide-react';
-import { RoomMember, HostedRoomSummary } from '../types';
+import { RoomMember, HostedRoomSummary, UserProfile } from '../types';
 import { getColorById } from '../utils/memberUtils';
 import { formatFileSize } from '../utils/fileUtils';
-import { Layers, Plus } from 'lucide-react';
+import { Layers, Plus, User } from 'lucide-react';
 import { ShareInAirLogo } from './ShareInAirLogo';
 
 interface ActiveRoomHeaderProps {
@@ -61,6 +61,10 @@ interface ActiveRoomHeaderProps {
   sessionDurationDays?: number;
   onOpenSettings?: () => void;
   onShowToast?: (title: string, message?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  currentUser?: any | null;
+  userProfile?: UserProfile | null;
+  onOpenDashboard?: () => void;
+  onOpenAuth?: () => void;
 }
 
 export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
@@ -93,6 +97,10 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   sessionDurationDays = 1,
   onOpenSettings,
   onShowToast,
+  currentUser,
+  userProfile,
+  onOpenDashboard,
+  onOpenAuth,
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [showMembersPopover, setShowMembersPopover] = useState(false);
@@ -616,8 +624,36 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
           )}
         </div>
 
-        {/* RIGHT: End Session / Leave Room Circular Button */}
+        {/* RIGHT: User Account (if signed in) & End Session / Leave Room Circular Button */}
         <div className="flex items-center gap-2 shrink-0">
+          {currentUser && (
+            <button
+              id="btn-header-user-account"
+              type="button"
+              onClick={onOpenDashboard}
+              className="text-[11px] font-bold text-white hover:text-sky-300 transition-all flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/20 shadow-md backdrop-blur-md cursor-pointer group"
+              title="Open Account & Storage Dashboard"
+            >
+              {userProfile?.photoURL || currentUser.photoURL ? (
+                <img
+                  src={userProfile?.photoURL || currentUser.photoURL || ''}
+                  alt="User"
+                  className="w-5 h-5 rounded-full object-cover border border-sky-400/50 shrink-0"
+                />
+              ) : (
+                <div className="w-5 h-5 rounded-full bg-sky-500 text-slate-950 flex items-center justify-center text-[10px] font-black shrink-0">
+                  {((userProfile?.displayName || currentUser.displayName || currentUser.email || 'U')[0]).toUpperCase()}
+                </div>
+              )}
+              <span className="max-w-[70px] sm:max-w-[100px] md:max-w-[120px] truncate">
+                {userProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0]}
+              </span>
+              {userProfile?.plan && userProfile.plan !== 'free' && (
+                <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              )}
+            </button>
+          )}
+
           <button
             id="btn-header-end-session"
             onClick={() => onConfirmEndSession(roomCode)}
@@ -831,8 +867,30 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
             </AnimatePresence>
           </div>
 
-          {/* End session / leave button */}
+          {/* End session / leave button + User Account if signed in */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {currentUser && (
+              <button
+                id="btn-header-user-account-mobile"
+                type="button"
+                onClick={onOpenDashboard}
+                className="w-9 h-9 flex items-center justify-center rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/20 shadow-md backdrop-blur-md cursor-pointer text-white shrink-0 group"
+                title="Account Dashboard"
+              >
+                {userProfile?.photoURL || currentUser.photoURL ? (
+                  <img
+                    src={userProfile?.photoURL || currentUser.photoURL || ''}
+                    alt="User"
+                    className="w-5 h-5 rounded-full object-cover border border-sky-400/50"
+                  />
+                ) : (
+                  <div className="w-5 h-5 rounded-full bg-sky-500 text-slate-950 flex items-center justify-center text-[10px] font-black">
+                    {((userProfile?.displayName || currentUser.displayName || currentUser.email || 'U')[0]).toUpperCase()}
+                  </div>
+                )}
+              </button>
+            )}
+
             <button
               id="btn-header-end-session-mobile"
               onClick={() => onConfirmEndSession(roomCode)}

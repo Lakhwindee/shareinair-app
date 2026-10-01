@@ -4217,6 +4217,10 @@ export default function App() {
               sessionDurationDays={activeRoom.sessionDurationDays || 1}
               onOpenSettings={() => setShowRoomSettingsModal(true)}
               onShowToast={addToast}
+              currentUser={currentUser}
+              userProfile={userProfile}
+              onOpenDashboard={navigateToDashboard}
+              onOpenAuth={() => setShowAuthModal(true)}
             />
           </>
         ) : (
@@ -4271,7 +4275,7 @@ export default function App() {
                     title="Sign in or create account"
                   >
                     <LogIn className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Sign In</span>
+                    <span>Sign In / Sign Up</span>
                   </button>
                 )}
 

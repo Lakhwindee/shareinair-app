@@ -271,7 +271,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
                 onClick={onOpenAuth}
                 className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
               >
-                Sign In
+                Sign In / Sign Up
               </button>
             )}
           </div>
@@ -330,7 +330,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
                       className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 hover:bg-sky-100 transition-colors cursor-pointer"
                     >
                       <User className="w-4 h-4 text-sky-600" />
-                      <span>Sign In / Register</span>
+                      <span>Sign In / Sign Up</span>
                     </button>
                   )}
 
