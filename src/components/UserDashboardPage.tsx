@@ -340,12 +340,55 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
             {/* Mobile menu toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700"
+              className="md:hidden p-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
+
+        {/* Mobile Dropdown Navigation Menu */}
+        {mobileMenuOpen && (
+          <div className="md:hidden bg-white border-b border-slate-200 px-4 py-3 shadow-lg flex flex-col gap-2">
+            <button
+              onClick={() => { setActiveNav('overview'); setMobileMenuOpen(false); }}
+              className={`flex items-center justify-between px-4 py-2.5 rounded-xl text-xs font-bold ${activeNav === 'overview' ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-700'}`}
+            >
+              <span>Overview & Stats</span>
+            </button>
+            <button
+              onClick={() => { setActiveNav('rooms'); setMobileMenuOpen(false); }}
+              className={`flex items-center justify-between px-4 py-2.5 rounded-xl text-xs font-bold ${activeNav === 'rooms' ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-700'}`}
+            >
+              <span>My Active Rooms ({activeRoomsCount})</span>
+            </button>
+            <button
+              onClick={() => { setActiveNav('files'); setMobileMenuOpen(false); }}
+              className={`flex items-center justify-between px-4 py-2.5 rounded-xl text-xs font-bold ${activeNav === 'files' ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-700'}`}
+            >
+              <span>Cloud Files Vault ({allCurrentFiles.length})</span>
+            </button>
+            <button
+              onClick={() => { setActiveNav('plans'); setMobileMenuOpen(false); }}
+              className={`flex items-center justify-between px-4 py-2.5 rounded-xl text-xs font-bold ${activeNav === 'plans' ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-700'}`}
+            >
+              <span>Pricing & Plans</span>
+            </button>
+            <button
+              onClick={() => { setActiveNav('settings'); setMobileMenuOpen(false); }}
+              className={`flex items-center justify-between px-4 py-2.5 rounded-xl text-xs font-bold ${activeNav === 'settings' ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-700'}`}
+            >
+              <span>Account Settings</span>
+            </button>
+            <button
+              onClick={() => { onCreateNewRoom(); setMobileMenuOpen(false); }}
+              className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 text-white text-xs font-bold"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create New Room</span>
+            </button>
+          </div>
+        )}
       </header>
 
       {/* ========================================================================= */}

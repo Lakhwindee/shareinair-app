@@ -4321,8 +4321,8 @@ export default function App() {
           </header>
         )}
 
-        {/* Main Content Area: Strictly constrained without viewport scroll */}
-        <main className="flex-1 min-h-0 flex flex-col relative z-20 overflow-hidden">
+        {/* Main Content Area: Fully scrollable on mobile */}
+        <main className="flex-1 min-h-0 flex flex-col relative z-20 overflow-y-auto">
           <AnimatePresence mode="wait">
             {step === 'folder' ? (
               /* STEP 2: Sharing room folder positioned right below top header */
@@ -4332,9 +4332,9 @@ export default function App() {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="w-full h-full flex flex-col items-center justify-between min-h-0 overflow-visible pt-1 sm:pt-2"
+                className="w-full min-h-full flex flex-col items-center justify-between overflow-y-auto pt-1 sm:pt-2"
               >
-                <div className="w-full flex-1 flex flex-col items-center justify-start min-h-0">
+                <div className="w-full flex-1 flex flex-col items-center justify-start">
                   <SharingRoomFolderStep
                     isPro={isPro}
                     onOpenFolder={() => {
@@ -4453,7 +4453,7 @@ export default function App() {
                 animate="animate"
                 exit="exit"
                 data-google-anno-skip="true"
-                className="google-anno-skip w-full h-full flex flex-col items-center justify-start min-h-0 overflow-hidden pt-1 sm:pt-2"
+                className="google-anno-skip w-full min-h-full flex flex-col items-center justify-start overflow-y-auto pt-1 sm:pt-2 pb-6"
               >
                 <GenerateCodeStep
                   onGenerateCode={(allowUploads, durationDays, storageGb, roomName) => {
@@ -4487,7 +4487,7 @@ export default function App() {
                 animate="animate"
                 exit="exit"
                 data-google-anno-skip="true"
-                className="google-anno-skip w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden"
+                className="google-anno-skip w-full min-h-full flex-1 flex flex-col overflow-y-auto pb-6"
               >
                 <UploadRoomStep
                   room={activeRoom}
