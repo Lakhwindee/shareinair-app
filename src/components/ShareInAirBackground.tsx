@@ -25,13 +25,15 @@ import {
   PromotionCampaign,
   getAllActiveCampaigns,
   saveUserCampaign,
+  recordCampaignImpression,
+  recordCampaignClick,
 } from '../data/promotions';
 import { StoryModal } from './StoryModal';
 import { CampaignStudioModal } from './CampaignStudioModal';
 import { PromoteInfoModal } from './PromoteInfoModal';
-import { PricingModal, AboutModal, ContactModal, TermsModal, HowItWorksModal } from './MarketingModals';
+import { PricingModal, AboutModal, ContactModal, TermsModal, HowItWorksModal, FAQModal } from './MarketingModals';
 
-interface WeTransferBackgroundProps {
+interface ShareInAirBackgroundProps {
   children?: React.ReactNode;
   activeCampaignIndex: number;
   onCampaignChange: (index: number) => void;
@@ -52,9 +54,10 @@ interface WeTransferBackgroundProps {
   onOpenAuth?: () => void;
   onOpenDashboard?: () => void;
   onSelectPlan?: (tier: 'pro' | 'business' | 'agency' | 'enterprise', cycle?: 'monthly' | 'yearly') => void;
+  onNavigateToContent?: (tab: 'how-it-works' | 'about' | 'privacy' | 'terms' | 'faq') => void;
 }
 
-export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
+export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
   children,
   activeCampaignIndex,
   onCampaignChange,
@@ -75,8 +78,26 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
   onOpenAuth,
   onOpenDashboard,
   onSelectPlan,
+  onNavigateToContent,
 }) => {
-  const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(getAllActiveCampaigns());
+  const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(() => getAllActiveCampaigns());
+
+  useEffect(() => {
+    const handleUpdate = () => {
+      const updated = getAllActiveCampaigns();
+      setCampaignsList(updated);
+    };
+
+    window.addEventListener('shareinair_campaigns_updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+    window.addEventListener('focus', handleUpdate);
+
+    return () => {
+      window.removeEventListener('shareinair_campaigns_updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
+      window.removeEventListener('focus', handleUpdate);
+    };
+  }, []);
   const [internalStoryOpen, setInternalStoryOpen] = useState(false);
   const [internalPromoteOpen, setInternalPromoteOpen] = useState(false);
   const [internalStudioOpen, setInternalStudioOpen] = useState(false);
@@ -87,6 +108,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
   const [showContact, setShowContact] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const [showFaq, setShowFaq] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
 
   const isStoryOpen = externalIsStoryOpen !== undefined ? externalIsStoryOpen : internalStoryOpen;
@@ -119,6 +141,32 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
 
   const currentCampaign = campaignsList[activeCampaignIndex] || campaignsList[0];
   const INTERVAL_MS = 14000; // 14s per wallpaper
+
+  // Record impression whenever active campaign changes
+  useEffect(() => {
+    if (currentCampaign?.id) {
+      recordCampaignImpression(currentCampaign.id);
+    }
+  }, [currentCampaign?.id]);
+
+  // Handle direct link redirection when user clicks empty space / wallpaper background
+  const handleBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    // Do not redirect if user is clicking on buttons, inputs, links, modals, forms, footer menu, etc.
+    const isInteractive = target.closest(
+      'button, a, input, textarea, select, [role="button"], [role="dialog"], .interactive-card, form, footer, nav, header, [data-interactive="true"]'
+    );
+    if (isInteractive) {
+      return;
+    }
+
+    if (currentCampaign?.ctaLink) {
+      recordCampaignClick(currentCampaign.id);
+      window.open(currentCampaign.ctaLink, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   // Auto cycle timer using elapsed time
   useEffect(() => {
@@ -175,7 +223,8 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
 
   return (
     <div
-      id="wetransfer-background-container"
+      id="shareinair-background-container"
+      onClick={handleBackgroundClick}
       className="relative min-h-screen min-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default text-white"
     >
       {/* Top Ambient Picture Duration Indicator */}
@@ -212,66 +261,52 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
       </div>
 
       {/* Main Foreground Content (Header, Hero card, Room files, etc.) */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col cursor-default">
+      <div 
+        className="relative z-10 flex-1 min-h-0 flex flex-col cursor-default"
+        onClick={handleBackgroundClick}
+      >
         {children}
       </div>
 
       {/* ==================== CLEAN CENTERED BOTTOM NAVIGATION BAR ==================== */}
       <footer
-        id="wetransfer-promo-bar"
-        className="relative z-20 w-full px-4 sm:px-4 py-1.5 sm:py-2 bg-transparent shrink-0 flex flex-col items-center justify-center pb-[max(10px,env(safe-area-inset-bottom))]"
+        id="shareinair-promo-bar"
+        className="relative z-20 w-full px-4 sm:px-4 py-2 bg-transparent shrink-0 flex flex-col items-center justify-center pb-[max(12px,env(safe-area-inset-bottom))]"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-center">
-          {/* DESKTOP UI ONLY: Side-by-side in one line */}
+          {/* DESKTOP UI ONLY: Clean User Actions Pill (Promote on left, Upgrade in middle, Sign In on right) */}
           <div className="hidden sm:flex items-center px-4 py-1.5 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100/50 gap-4">
             <button
-              onClick={() => setShowHowItWorks(true)}
-              className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+              onClick={(e) => handleOpenStudio(e)}
+              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
             >
-              <span>How it works</span>
+              <Megaphone className="w-3.5 h-3.5 text-indigo-500" />
+              <span>Promote / Advertise</span>
             </button>
             <span className="text-slate-300">&bull;</span>
             <button
               onClick={() => setShowPricing(true)}
-              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+              className="text-xs font-bold text-amber-600 hover:text-amber-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
             >
-              Pricing
-            </button>
-            <span className="text-slate-300">&bull;</span>
-            <button
-              onClick={() => setShowAbout(true)}
-              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              About
-            </button>
-            <span className="text-slate-300">&bull;</span>
-            <button
-              onClick={() => setShowContact(true)}
-              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Contacts
-            </button>
-            <span className="text-slate-300">&bull;</span>
-            <button
-              onClick={() => setShowTerms(true)}
-              className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Terms & Privacy
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <span>Upgrade Plan</span>
             </button>
             <span className="text-slate-300">&bull;</span>
             {currentUser ? (
               <button
                 onClick={onOpenDashboard}
-                className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+                className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
               >
+                <User className="w-3.5 h-3.5" />
                 <span>My Account</span>
               </button>
             ) : (
               <button
                 onClick={onOpenAuth}
-                className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+                className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
               >
-                Sign In / Sign Up
+                <User className="w-3.5 h-3.5 text-sky-500" />
+                <span>Sign In / Sign Up</span>
               </button>
             )}
           </div>
@@ -336,15 +371,29 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowHowItWorks(true);
+                    onClick={(e) => {
                       setShowMobileMenu(false);
+                      handleOpenStudio(e);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer"
+                  >
+                    <Megaphone className="w-4 h-4 text-indigo-600" />
+                    <span>Promote / Advertise</span>
+                  </button>
+
+                  <a
+                    href="/how-it-works"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setShowMobileMenu(false);
+                      if (onNavigateToContent) onNavigateToContent('how-it-works');
+                      else setShowHowItWorks(true);
                     }}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
                   >
                     <HelpCircle className="w-4 h-4 text-slate-400" />
                     <span>How it Works</span>
-                  </button>
+                  </a>
 
                   <button
                     type="button"
@@ -358,17 +407,33 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
                     <span>Pricing</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAbout(true);
+                  <a
+                    href="/faq"
+                    onClick={(e) => {
+                      e.preventDefault();
                       setShowMobileMenu(false);
+                      if (onNavigateToContent) onNavigateToContent('faq');
+                      else setShowFaq(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-slate-400" />
+                    <span>FAQ</span>
+                  </a>
+
+                  <a
+                    href="/about"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setShowMobileMenu(false);
+                      if (onNavigateToContent) onNavigateToContent('about');
+                      else setShowAbout(true);
                     }}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
                   >
                     <Info className="w-4 h-4 text-slate-400" />
                     <span>About</span>
-                  </button>
+                  </a>
 
                   <button
                     type="button"
@@ -382,17 +447,19 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
                     <span>Contacts</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowTerms(true);
+                  <a
+                    href="/privacy"
+                    onClick={(e) => {
+                      e.preventDefault();
                       setShowMobileMenu(false);
+                      if (onNavigateToContent) onNavigateToContent('privacy');
+                      else setShowTerms(true);
                     }}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
                   >
                     <FileText className="w-4 h-4 text-slate-400" />
                     <span>Terms & Privacy</span>
-                  </button>
+                  </a>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -411,8 +478,84 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
             </button>
           </div>
         </div>
-        <div className="text-center text-[9.5px] text-slate-300 font-medium mt-1 drop-shadow">
-          LAKHWINDER SINGH (Operating as ShareInAir / CloudDrive Online) &bull; Legal Business Entity
+
+        {/* ==================== MENU BAR (PLACED RIGHT BELOW THE WHITE MENU) ==================== */}
+        <div className="flex flex-wrap items-center justify-center gap-x-3 sm:gap-x-4 gap-y-1 mt-2 px-4 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-900/90 backdrop-blur-md border border-white/15 text-[11px] sm:text-xs text-slate-200 shadow-lg transition-all">
+          <a
+            href="/how-it-works"
+            onClick={(e) => {
+              e.preventDefault();
+              if (onNavigateToContent) onNavigateToContent('how-it-works');
+              else setShowHowItWorks(true);
+            }}
+            className="text-slate-200 hover:text-sky-300 font-semibold transition-colors cursor-pointer"
+          >
+            How It Works
+          </a>
+          <span className="text-white/30 text-[10px]">&bull;</span>
+          <a
+            href="/about"
+            onClick={(e) => {
+              e.preventDefault();
+              if (onNavigateToContent) onNavigateToContent('about');
+              else setShowAbout(true);
+            }}
+            className="text-slate-200 hover:text-sky-300 font-semibold transition-colors cursor-pointer"
+          >
+            About Us
+          </a>
+          <span className="text-white/30 text-[10px]">&bull;</span>
+          <a
+            href="/faq"
+            onClick={(e) => {
+              e.preventDefault();
+              if (onNavigateToContent) onNavigateToContent('faq');
+              else setShowFaq(true);
+            }}
+            className="text-slate-200 hover:text-sky-300 font-semibold transition-colors cursor-pointer"
+          >
+            FAQ
+          </a>
+          <span className="text-white/30 text-[10px]">&bull;</span>
+          <button
+            type="button"
+            onClick={() => setShowPricing(true)}
+            className="text-slate-200 hover:text-sky-300 font-semibold transition-colors cursor-pointer"
+          >
+            Pricing
+          </button>
+          <span className="text-white/30 text-[10px]">&bull;</span>
+          <a
+            href="/privacy"
+            onClick={(e) => {
+              e.preventDefault();
+              if (onNavigateToContent) onNavigateToContent('privacy');
+              else setShowTerms(true);
+            }}
+            className="text-slate-200 hover:text-sky-300 font-semibold transition-colors cursor-pointer"
+          >
+            Privacy Policy
+          </a>
+          <span className="text-white/30 text-[10px]">&bull;</span>
+          <a
+            href="/terms"
+            onClick={(e) => {
+              e.preventDefault();
+              if (onNavigateToContent) onNavigateToContent('terms');
+              else setShowTerms(true);
+            }}
+            className="text-slate-200 hover:text-sky-300 font-semibold transition-colors cursor-pointer"
+          >
+            Terms of Service
+          </a>
+          <span className="text-white/30 text-[10px]">&bull;</span>
+          <button
+            type="button"
+            onClick={() => setShowContact(true)}
+            className="text-slate-200 hover:text-sky-300 font-semibold transition-colors cursor-pointer"
+          >
+            Contact Us
+          </button>
         </div>
       </footer>
 
@@ -465,6 +608,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
         }}
       />
       <AboutModal isOpen={showAbout} onClose={() => setShowAbout(false)} />
+      <FAQModal isOpen={showFaq} onClose={() => setShowFaq(false)} />
       <ContactModal isOpen={showContact} onClose={() => setShowContact(false)} />
       <TermsModal isOpen={showTerms} onClose={() => setShowTerms(false)} />
       <HowItWorksModal isOpen={showHowItWorks} onClose={() => setShowHowItWorks(false)} />

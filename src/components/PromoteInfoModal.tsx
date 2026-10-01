@@ -33,7 +33,7 @@ export const PromoteInfoModal: React.FC<PromoteInfoModalProps> = ({ isOpen, onCl
               </div>
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">
-                  The WeTransfer Wallpaper Model
+                  ShareInAir Canvas Sponsorship
                 </span>
                 <h2 className="text-xl font-bold text-white">Full-Screen Editorial Sponsorship</h2>
               </div>
@@ -50,7 +50,7 @@ export const PromoteInfoModal: React.FC<PromoteInfoModalProps> = ({ isOpen, onCl
           {/* Description */}
           <p className="mt-4 text-sm text-slate-300 leading-relaxed">
             Instead of cluttering the transfer experience with invasive tracking scripts, popups, or noisy banners,
-            AirShare adopts the iconic <strong>WeTransfer full-bleed wallpaper model</strong>: turning every file transfer into an immersive exhibition of curated art, design, and brand storytelling.
+            ShareInAir provides an <strong>immersive full-bleed wallpaper canvas</strong>: turning every file transfer into a visual exhibition of curated art, design, and brand storytelling.
           </p>
 
           {/* Value Props */}

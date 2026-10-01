@@ -410,7 +410,7 @@ export const ContactModal: React.FC<ModalProps> = ({ isOpen, onClose }) => {
           >
             <button
               onClick={onClose}
-              className="absolute top-4 right-4 p-2 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition-colors z-10"
+              className="absolute top-4 right-4 p-2 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition-colors z-10 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -441,11 +441,89 @@ export const ContactModal: React.FC<ModalProps> = ({ isOpen, onClose }) => {
                   <textarea rows={4} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all text-slate-900 resize-none" placeholder="How can we help?" />
                 </div>
                 <div className="pt-2">
-                  <button type="submit" className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 px-4 rounded-xl transition-colors shadow-md">
+                  <button type="submit" className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 px-4 rounded-xl transition-colors shadow-md cursor-pointer">
                     Send Message
                   </button>
                 </div>
               </form>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+export const FAQModal: React.FC<ModalProps> = ({ isOpen, onClose }) => {
+  const faqs = [
+    {
+      q: 'Is ShareInAir free to use?',
+      a: 'Yes! ShareInAir provides instant direct transfers with up to 10GB per room session without requiring any account or subscription.',
+    },
+    {
+      q: 'How does the 6-digit PIN system work?',
+      a: 'When you open a room, a unique 6-digit numeric PIN is assigned to your active session. Any other device visiting ShareInAir can enter that code to join your room and instantly download your files.',
+    },
+    {
+      q: 'Are my files compressed or resized during transfer?',
+      a: 'Never. ShareInAir transfers raw binary streams without transcoding or re-encoding. 4K videos, RAW photos, zip files, and documents retain 100% bit-for-bit original quality.',
+    },
+    {
+      q: 'How long do shared files stay available?',
+      a: 'You can choose between 1 Day, 3 Days, 7 Days, 14 Days, or 30 Days when sharing. Once the timer expires, room files auto-purge safely.',
+    },
+    {
+      q: 'Can I transfer files between iPhone, Android, and Windows PC?',
+      a: 'Yes! ShareInAir runs directly in any modern mobile and desktop web browser (Safari, Chrome, Firefox, Edge) without requiring any app install.',
+    },
+    {
+      q: 'Is my data secure and private?',
+      a: 'Absolutely. We use direct WebRTC peer-to-peer tunnels and TLS 1.3 end-to-end encrypted storage pipelines with zero permanent retention on public servers.',
+    },
+  ];
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto bg-black/60 backdrop-blur-sm" onClick={onClose}>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.2 }}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden text-slate-900 border border-slate-100 flex flex-col relative my-auto max-h-[90vh]"
+          >
+            <div className="sticky top-0 bg-white/90 backdrop-blur-md px-6 py-5 border-b border-slate-100 flex items-center justify-between z-10">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center text-amber-600">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">Frequently Asked Questions</h2>
+                  <p className="text-xs text-slate-500">Quick answers to common questions about ShareInAir</p>
+                </div>
+              </div>
+              <button
+                onClick={onClose}
+                className="p-2 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <div className="p-6 overflow-y-auto space-y-4">
+              {faqs.map((faq, index) => (
+                <div key={index} className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                  <h3 className="font-bold text-slate-900 text-sm mb-1.5 flex items-start gap-2">
+                    <span className="text-sky-600 font-extrabold">Q.</span>
+                    <span>{faq.q}</span>
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed pl-4">
+                    {faq.a}
+                  </p>
+                </div>
+              ))}
             </div>
           </motion.div>
         </div>

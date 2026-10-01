@@ -61,7 +61,7 @@ import { SharingRoomFolderStep } from './components/SharingRoomFolderStep';
 import { GenerateCodeStep } from './components/GenerateCodeStep';
 import { UploadRoomStep } from './components/UploadRoomStep';
 import { ActiveRoomHeader } from './components/ActiveRoomHeader';
-import { WeTransferBackground } from './components/WeTransferBackground';
+import { ShareInAirBackground } from './components/ShareInAirBackground';
 import { ConfirmModal } from './components/ConfirmModal';
 import { QrCodeModal } from './components/QrCodeModal';
 import { ToastContainer } from './components/ToastContainer';
@@ -80,7 +80,7 @@ import { ShareInAirLogo } from './components/ShareInAirLogo';
 import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } from './utils/memberUtils';
 import { generateRoomCode } from './utils/codeUtils';
 import { UserProfile } from './types';
-import { LogIn, Crown } from 'lucide-react';
+import { Crown } from 'lucide-react';
 
 // Smooth step transition preset
 const stepTransitionVariants: Variants = {
@@ -999,7 +999,7 @@ export default function App() {
     }
   };
 
-  // WeTransfer Promotion Background state
+  // ShareInAir Promotion Background state
   const [activeCampaignIndex, setActiveCampaignIndex] = useState(0);
   const [isPausedCampaigns, setIsPausedCampaigns] = useState(false);
 
@@ -4144,7 +4144,7 @@ export default function App() {
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           className="min-h-full w-full"
         >
-          <WeTransferBackground
+          <ShareInAirBackground
       activeCampaignIndex={activeCampaignIndex}
       onCampaignChange={setActiveCampaignIndex}
       isPausedCampaigns={isPausedCampaigns}
@@ -4166,6 +4166,11 @@ export default function App() {
         setCashfreePlanId(tier);
         if (cycle) setCashfreeCycle(cycle);
         setShowCashfreeModal(true);
+      }}
+      onNavigateToContent={(tab) => {
+        setContentTab(tab);
+        window.history.pushState(null, '', `/${tab}`);
+        setViewMode('content');
       }}
     >
       <div
@@ -4267,7 +4272,7 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
-                {currentUser ? (
+                {currentUser && (
                   <button
                     id="btn-nav-user-account"
                     onClick={navigateToDashboard}
@@ -4291,16 +4296,6 @@ export default function App() {
                     {userProfile?.plan && userProfile.plan !== 'free' && (
                       <Crown className="w-3 h-3 text-amber-400 shrink-0" />
                     )}
-                  </button>
-                ) : (
-                  <button
-                    id="btn-nav-signin"
-                    onClick={() => setShowAuthModal(true)}
-                    className="text-[11px] font-bold text-slate-200 hover:text-white transition-all flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 shadow-sm backdrop-blur-md cursor-pointer"
-                    title="Sign in or create account"
-                  >
-                    <LogIn className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Sign In / Sign Up</span>
                   </button>
                 )}
 
@@ -4333,7 +4328,7 @@ export default function App() {
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="w-full min-h-full flex flex-col items-center justify-between overflow-y-auto pt-1 sm:pt-2"
+                className="w-full flex-1 flex flex-col items-center justify-start overflow-y-auto pt-1 sm:pt-2"
               >
                 <div className="w-full flex-1 flex flex-col items-center justify-start">
                   <SharingRoomFolderStep
@@ -4367,83 +4362,6 @@ export default function App() {
                     onEndAllSessions={handleTryEndAllSessions}
                   />
                 </div>
-
-                {/* Footer Legal & Policy Bar for Google AdSense Compliance */}
-                <footer className="w-full shrink-0 py-2.5 px-4 flex items-center justify-center flex-wrap gap-3 sm:gap-6 text-[11px] text-white/50 border-t border-white/10 bg-black/20 backdrop-blur-md">
-                  <span>&copy; {new Date().getFullYear()} ShareInAir</span>
-                  <span>&bull;</span>
-                  <a
-                    href="/how-it-works"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setContentTab('how-it-works');
-                      window.history.pushState(null, '', '/how-it-works');
-                      setViewMode('content');
-                    }}
-                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2 font-medium text-indigo-300"
-                  >
-                    How It Works
-                  </a>
-                  <span>&bull;</span>
-                  <a
-                    href="/about"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setContentTab('about');
-                      window.history.pushState(null, '', '/about');
-                      setViewMode('content');
-                    }}
-                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
-                  >
-                    About Us
-                  </a>
-                  <span>&bull;</span>
-                  <a
-                    href="/privacy"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setContentTab('privacy');
-                      window.history.pushState(null, '', '/privacy');
-                      setViewMode('content');
-                    }}
-                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
-                  >
-                    Privacy Policy
-                  </a>
-                  <span>&bull;</span>
-                  <a
-                    href="/terms"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setContentTab('terms');
-                      window.history.pushState(null, '', '/terms');
-                      setViewMode('content');
-                    }}
-                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
-                  >
-                    Terms of Service
-                  </a>
-                  <span>&bull;</span>
-                  <a
-                    href="/faq"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setContentTab('faq');
-                      window.history.pushState(null, '', '/faq');
-                      setViewMode('content');
-                    }}
-                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
-                  >
-                    FAQ
-                  </a>
-                  <span>&bull;</span>
-                  <a
-                    href="mailto:support@shareinair.com"
-                    className="hover:text-white transition-colors cursor-pointer underline underline-offset-2"
-                  >
-                    Contact
-                  </a>
-                </footer>
               </motion.div>
             ) : step === 'code' ? (
               /* STEP 3: Jab uspe click kro to fir code wala aye - Skip auto ads on pure navigation/behavioral input screens */
@@ -4795,7 +4713,7 @@ export default function App() {
           />
         )}
       </div>
-    </WeTransferBackground>
+    </ShareInAirBackground>
         </motion.div>
       )}
     </AnimatePresence>

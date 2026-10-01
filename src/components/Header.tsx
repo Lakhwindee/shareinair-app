@@ -60,7 +60,7 @@ export const Header: React.FC<HeaderProps> = ({
           <ShareInAirLogo size="sm" allowUpload={false} />
         </div>
 
-        {/* Center: Featured Campaign Banner (WeTransfer model) */}
+        {/* Center: Featured Campaign Banner */}
         {currentCampaign && (
           <div
             onClick={onOpenStory}
@@ -126,7 +126,7 @@ export const Header: React.FC<HeaderProps> = ({
             id="btn-header-promote-model"
             onClick={onOpenPromoteInfo}
             className="hidden lg:flex items-center gap-1.5 text-xs text-slate-300 hover:text-white bg-slate-900/50 hover:bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
-            title="Learn about the WeTransfer wallpaper & promotion model"
+            title="Learn about the ShareInAir wallpaper & promotion canvas"
           >
             <Layers className="w-3.5 h-3.5 text-cyan-400" />
             <span>Ad Model</span>

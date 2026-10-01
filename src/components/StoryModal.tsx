@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, ExternalLink, Sparkles, MapPin, Camera, User, Heart, Share2, Eye } from 'lucide-react';
-import { PromotionCampaign } from '../data/promotions';
+import { PromotionCampaign, recordCampaignClick } from '../data/promotions';
 
 interface StoryModalProps {
   campaign: PromotionCampaign | null;
@@ -118,6 +118,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                 href={campaign.ctaLink}
                 target="_blank"
                 rel="noreferrer"
+                onClick={() => recordCampaignClick(campaign.id)}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-cyan-950/50 cursor-pointer"
               >
                 <span>{campaign.ctaText}</span>

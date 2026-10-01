@@ -26,6 +26,7 @@ import {
   Info,
   Radio,
   Eye,
+  RefreshCw,
 } from 'lucide-react';
 import {
   PromotionCampaign,
@@ -38,17 +39,23 @@ import {
   saveUserCampaign,
   deleteUserCampaign,
   getAllActiveCampaigns,
+  getUserUploadedWallpapers,
+  saveUserUploadedWallpapers,
+  deleteUserUploadedWallpaper,
+  addUserUploadedWallpaper,
+  clearUserUploadedWallpapers,
 } from '../data/promotions';
 import { auth, signInWithGoogle, logoutUser } from '../services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { ConfirmModal } from './ConfirmModal';
+import { AdvertiserAnalyticsView } from './AdvertiserAnalyticsView';
 
 interface AdvertiserDashboardPageProps {
   onBackToTransfer?: () => void;
   onShowToast: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type TabType = 'create_campaign' | 'my_campaigns' | 'active_ads' | 'ad_model';
+type TabType = 'create_campaign' | 'analytics' | 'my_campaigns' | 'ad_model';
 
 const CATEGORIES = [
   'Tech & AI',
@@ -90,8 +97,24 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
   } | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabType>('create_campaign');
-  const [userCampaigns, setUserCampaigns] = useState<PromotionCampaign[]>(getSavedUserCampaigns());
-  const [allCampaignsList, setAllCampaignsList] = useState<PromotionCampaign[]>(getAllActiveCampaigns());
+  const [userCampaigns, setUserCampaigns] = useState<PromotionCampaign[]>(() => getSavedUserCampaigns());
+
+  // Listen to campaign updates and storage events
+  useEffect(() => {
+    const handleCampaignsUpdate = () => {
+      setUserCampaigns(getSavedUserCampaigns());
+    };
+
+    window.addEventListener('shareinair_campaigns_updated', handleCampaignsUpdate);
+    window.addEventListener('storage', handleCampaignsUpdate);
+    window.addEventListener('focus', handleCampaignsUpdate);
+
+    return () => {
+      window.removeEventListener('shareinair_campaigns_updated', handleCampaignsUpdate);
+      window.removeEventListener('storage', handleCampaignsUpdate);
+      window.removeEventListener('focus', handleCampaignsUpdate);
+    };
+  }, []);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -122,10 +145,17 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
   const [ctaText, setCtaText] = useState('Explore Drop');
   const [ctaLink, setCtaLink] = useState('https://');
   const [badgeText, setBadgeText] = useState('SPONSORED');
-  const [imageUrl, setImageUrl] = useState(WALLPAPER_PRESETS[0].imageUrl);
-  const [selectedPresetId, setSelectedPresetId] = useState(WALLPAPER_PRESETS[0].id);
+  const [wallpapers, setWallpapers] = useState<WallpaperPreset[]>(() => getUserUploadedWallpapers());
+  const [imageUrl, setImageUrl] = useState<string>(() => {
+    const stored = getUserUploadedWallpapers();
+    return stored.length > 0 ? stored[0].imageUrl : '';
+  });
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(() => {
+    const stored = getUserUploadedWallpapers();
+    return stored.length > 0 ? stored[0].id : '';
+  });
 
-  // WeTransfer Flight & Budget State
+  // Flight & Budget State
   const [selectedFlightId, setSelectedFlightId] = useState<string>('flight_7d');
   const [customHours, setCustomHours] = useState<number>(48);
   const [dailyBudget, setDailyBudget] = useState<number>(200);
@@ -263,6 +293,32 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     setImageUrl(preset.imageUrl);
   };
 
+  // Delete Individual Wallpaper Picture
+  const handleDeleteWallpaper = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updated = deleteUserUploadedWallpaper(id);
+    setWallpapers(updated);
+    if (selectedPresetId === id) {
+      if (updated.length > 0) {
+        setSelectedPresetId(updated[0].id);
+        setImageUrl(updated[0].imageUrl);
+      } else {
+        setSelectedPresetId('');
+        setImageUrl('');
+      }
+    }
+    onShowToast('Visual Removed', 'Ad visual removed from your library', 'info');
+  };
+
+  // Clear all uploaded visuals
+  const handleClearAllWallpapers = () => {
+    clearUserUploadedWallpapers();
+    setWallpapers([]);
+    setSelectedPresetId('');
+    setImageUrl('');
+    onShowToast('Cleared All', 'Uploaded visual library cleared', 'info');
+  };
+
   // Custom File Upload for Wallpaper
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -281,16 +337,29 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     const reader = new FileReader();
     reader.onload = (event) => {
       if (typeof event.target?.result === 'string') {
-        setImageUrl(event.target.result);
-        setSelectedPresetId('custom-upload');
+        const dataUrl = event.target.result;
+        const customId = 'custom-' + Date.now();
+        const newPreset: WallpaperPreset = {
+          id: customId,
+          name: brandName.trim() ? `${brandName.trim()} Ad` : 'My Custom Ad',
+          category: category || 'Custom Ad',
+          imageUrl: dataUrl,
+          previewUrl: dataUrl,
+          recommendedColor: '#0ea5e9',
+        };
+        const updated = addUserUploadedWallpaper(newPreset);
+        setWallpapers(updated);
+        setSelectedPresetId(customId);
+        setImageUrl(dataUrl);
         onShowToast(
-          'Artwork Uploaded',
-          'Your custom high-resolution wallpaper is ready',
+          'Custom Ad Artwork Added',
+          'Your custom high-resolution wallpaper is selected and ready',
           'success'
         );
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   // Campaign Form Submission
@@ -371,7 +440,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     // Save to local storage
     const updated = saveUserCampaign(newCampaign);
     setUserCampaigns(updated);
-    setAllCampaignsList(getAllActiveCampaigns());
 
     setIsSubmitting(false);
     onShowToast(
@@ -385,7 +453,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
   const handleDeleteCampaign = (id: string) => {
     const updated = deleteUserCampaign(id);
     setUserCampaigns(updated);
-    setAllCampaignsList(getAllActiveCampaigns());
     onShowToast('Campaign Removed', 'Campaign removed from your advertiser dashboard', 'info');
   };
 
@@ -397,7 +464,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     };
     const updated = saveUserCampaign(updatedCamp);
     setUserCampaigns(updated);
-    setAllCampaignsList(getAllActiveCampaigns());
     onShowToast(
       nextStatus === 'active' ? 'Flight Resumed' : 'Flight Paused',
       `"${camp.title}" is now ${nextStatus}`,
@@ -435,10 +501,10 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
             </div>
             <div>
               <h1 className="text-sm font-bold text-stone-900 tracking-tight leading-none">
-                AirShare Advertiser Studio
+                ShareInAir Advertiser Studio
               </h1>
               <span className="text-[10px] text-stone-500 font-medium">
-                WeTransfer Wallpaper Advertising Network
+                ShareInAir Wallpaper Advertising Network
               </span>
             </div>
           </div>
@@ -617,7 +683,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
             <div className="flex items-center gap-2 border-b border-[#e5dfd5] pb-px overflow-x-auto">
               <button
                 onClick={() => setActiveTab('create_campaign')}
-                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
+                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
                   activeTab === 'create_campaign'
                     ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
                     : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
@@ -628,15 +694,28 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
               </button>
 
               <button
+                onClick={() => setActiveTab('analytics')}
+                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
+                  activeTab === 'analytics'
+                    ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
+                    : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4 text-sky-700" />
+                <span>Analytics & Performance</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+              </button>
+
+              <button
                 onClick={() => setActiveTab('my_campaigns')}
-                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
+                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
                   activeTab === 'my_campaigns'
                     ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
                     : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
                 }`}
               >
-                <BarChart3 className="w-4 h-4 text-emerald-700" />
-                <span>My Campaigns & Stats</span>
+                <Megaphone className="w-4 h-4 text-emerald-700" />
+                <span>My Active Flights</span>
                 {userCampaigns.length > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-stone-900 text-white text-xs">
                     {userCampaigns.length}
@@ -645,27 +724,15 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
               </button>
 
               <button
-                onClick={() => setActiveTab('active_ads')}
-                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
-                  activeTab === 'active_ads'
-                    ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
-                    : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
-                }`}
-              >
-                <Layers className="w-4 h-4 text-sky-700" />
-                <span>Network Wallpapers ({allCampaignsList.length})</span>
-              </button>
-
-              <button
                 onClick={() => setActiveTab('ad_model')}
-                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
+                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
                   activeTab === 'ad_model'
                     ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
                     : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
                 }`}
               >
                 <Info className="w-4 h-4 text-amber-700" />
-                <span>WeTransfer Ad Economics</span>
+                <span>ShareInAir Ad Economics</span>
               </button>
             </div>
 
@@ -678,7 +745,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                   </div>
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-stone-900">
-                      Configure WeTransfer Full-Bleed Wallpaper Flight
+                      Configure ShareInAir Full-Bleed Wallpaper Flight
                     </h2>
                     <p className="text-xs sm:text-sm text-stone-600 mt-1 leading-relaxed">
                       Deliver your brand visual across 100% of the viewport during file transfers. When users click anywhere on the background wallpaper, they are directed straight to your landing page.
@@ -721,32 +788,80 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                     </div>
 
                     {/* Destination Link & CTA Text */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Destination Website URL * (Wallpaper click redirects here)
-                        </label>
-                        <input
-                          type="url"
-                          required
-                          value={ctaLink}
-                          onChange={(e) => setCtaLink(e.target.value)}
-                          placeholder="https://brand.com/drop"
-                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 font-mono text-xs focus:outline-none focus:border-stone-900 shadow-sm"
-                        />
+                    <div className="p-4 rounded-3xl bg-amber-500/5 border-2 border-amber-500/20 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="p-1.5 rounded-xl bg-amber-500/10 text-amber-700 shrink-0">
+                            <ExternalLink className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-black text-stone-900">
+                              Promotion Redirect Link (Destination URL) *
+                            </label>
+                            <p className="text-[11px] text-stone-600">
+                              जब कोई यूजर इस फोटो/प्रमोशन पर क्लिक करेगा, तो वो इस वेबसाइट/लिंक पर सीधा रिडायरेक्ट होगा।
+                            </p>
+                          </div>
+                        </div>
+                        {ctaLink && ctaLink.includes('.') && (
+                          <a
+                            href={ctaLink.startsWith('http') ? ctaLink : `https://${ctaLink}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0"
+                          >
+                            <span>Test Redirect Link</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          CTA Button Text
-                        </label>
-                        <input
-                          type="text"
-                          value={ctaText}
-                          onChange={(e) => setCtaText(e.target.value)}
-                          placeholder="Explore, Shop Now, Configure"
-                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                            Target Website URL *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={ctaLink}
+                            onChange={(e) => setCtaLink(e.target.value)}
+                            placeholder="https://yourbrand.com/offer"
+                            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 font-mono text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                            CTA Button Text (बटन का नाम)
+                          </label>
+                          <input
+                            type="text"
+                            value={ctaText}
+                            onChange={(e) => setCtaText(e.target.value)}
+                            placeholder="Visit Website, Buy Now, Claim Offer"
+                            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Quick CTA Suggestions */}
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                        <span className="text-[11px] text-stone-500 font-medium mr-1">Quick CTA:</span>
+                        {['Visit Website', 'Explore Offer', 'Buy Now', 'Learn More', 'Download App', 'Book Now'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setCtaText(preset)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                              ctaText === preset
+                                ? 'bg-stone-900 text-white'
+                                : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
                       </div>
                     </div>
 
@@ -792,21 +907,30 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       </div>
                     </div>
 
-                    {/* Wallpaper Visual Selection */}
-                    <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-3">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-bold text-stone-900 flex items-center gap-2">
-                          <ImageIcon className="w-4 h-4 text-stone-700" />
-                          <span>Select Wallpaper Visual</span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="text-xs font-bold text-stone-900 hover:text-amber-800 flex items-center gap-1.5 cursor-pointer underline"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>Upload Custom High-Res</span>
-                        </button>
+                    {/* Wallpaper Visual Upload Section (No system presets) */}
+                    <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <label className="text-xs font-bold text-stone-900 flex items-center gap-2">
+                            <Upload className="w-4 h-4 text-stone-800" />
+                            <span>Upload Brand Ad Visual / Wallpaper (1080p / 4K) *</span>
+                          </label>
+                          <p className="text-[11px] text-stone-500 mt-0.5">
+                            Upload your full-bleed creative visual to take over the background during file transfers.
+                          </p>
+                        </div>
+
+                        {wallpapers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleClearAllWallpapers}
+                            className="text-stone-500 hover:text-red-600 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Remove all uploaded visuals"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Clear Library</span>
+                          </button>
+                        )}
                       </div>
 
                       <input
@@ -817,35 +941,93 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         className="hidden"
                       />
 
-                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                        {WALLPAPER_PRESETS.map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => handleSelectPreset(preset)}
-                            className={`relative h-20 rounded-2xl overflow-hidden border transition-all cursor-pointer group shadow-sm ${
-                              selectedPresetId === preset.id
-                                ? 'border-stone-900 ring-2 ring-stone-900 scale-95'
-                                : 'border-[#d6cec0] hover:border-stone-500'
-                            }`}
-                          >
-                            <img
-                              src={preset.previewUrl}
-                              alt={preset.name}
-                              className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                              referrerPolicy="no-referrer"
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2">
-                              <span className="text-[10px] font-bold text-white truncate">
-                                {preset.name.split(' ')[0]}
-                              </span>
-                            </div>
-                          </button>
-                        ))}
+                      {/* Main Drag & Drop Zone */}
+                      <div
+                        onClick={() => fileInputRef.current?.click()}
+                        className="p-6 rounded-2xl border-2 border-dashed border-[#d6cec0] hover:border-stone-900 bg-[#fbf9f5] hover:bg-amber-50/40 transition-all cursor-pointer flex flex-col items-center justify-center gap-2.5 text-center group"
+                      >
+                        <div className="p-3 rounded-2xl bg-white border border-[#e5dfd5] text-stone-800 shadow-sm group-hover:scale-105 transition-transform">
+                          <Upload className="w-5 h-5 text-stone-900" />
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-stone-900 block">
+                            Click to Browse or Drag & Drop Brand Image (JPG, PNG, WebP)
+                          </span>
+                          <span className="text-[11px] text-stone-500">
+                            Recommended: 2560x1440 or 1920x1080 &bull; Up to 15MB
+                          </span>
+                        </div>
                       </div>
+
+                      {/* Direct Image URL fallback input */}
+                      <div className="pt-1">
+                        <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                          Or Enter Direct High-Res Image URL
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            type="url"
+                            value={imageUrl}
+                            onChange={(e) => {
+                              setImageUrl(e.target.value);
+                              setSelectedPresetId('url-custom');
+                            }}
+                            placeholder="https://yourbrand.com/campaign-wallpaper.jpg"
+                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Uploaded Visuals Library (If user uploaded images) */}
+                      {wallpapers.length > 0 && (
+                        <div className="pt-2 border-t border-stone-100 space-y-2">
+                          <div className="text-[11px] font-bold text-stone-700 uppercase tracking-wider">
+                            Your Uploaded Brand Visuals ({wallpapers.length})
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                            {wallpapers.map((preset) => {
+                              const isSelected = selectedPresetId === preset.id || imageUrl === preset.imageUrl;
+                              return (
+                                <div
+                                  key={preset.id}
+                                  onClick={() => handleSelectPreset(preset)}
+                                  className={`relative h-24 rounded-2xl overflow-hidden border transition-all cursor-pointer group shadow-sm ${
+                                    isSelected
+                                      ? 'border-stone-900 ring-2 ring-stone-900 scale-98 shadow-md'
+                                      : 'border-[#d6cec0] hover:border-stone-500'
+                                  }`}
+                                >
+                                  <img
+                                    src={preset.previewUrl || preset.imageUrl}
+                                    alt={preset.name}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                    referrerPolicy="no-referrer"
+                                  />
+
+                                  {/* Delete Picture Button */}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleDeleteWallpaper(preset.id, e)}
+                                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 hover:bg-red-600 text-white flex items-center justify-center transition-all cursor-pointer shadow-md opacity-75 group-hover:opacity-100 hover:scale-110 z-10"
+                                    title="Delete this visual"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+
+                                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent flex flex-col justify-end p-2 pointer-events-none">
+                                    <span className="text-[10px] font-bold text-white truncate">
+                                      {preset.name}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
-                    {/* WeTransfer Flight Duration & Pricing */}
+                    {/* Flight Duration & Pricing */}
                     <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
@@ -854,7 +1036,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                             <span>Flight Duration & Runtime Hours</span>
                           </label>
                           <p className="text-[11px] text-stone-500">
-                            Based on standard WeTransfer wallpaper CPM flight rates
+                            Based on standard ShareInAir wallpaper CPM flight rates
                           </p>
                         </div>
                       </div>
@@ -973,7 +1155,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                         <div className="flex items-center justify-between text-[10px] text-stone-400">
                           <span>$25/day (Starter Flight)</span>
-                          <span>$200/day (WeTransfer Standard)</span>
+                          <span>$200/day (Recommended Standard)</span>
                           <span>$1,000/day (Full Domination)</span>
                         </div>
                       </div>
@@ -1061,12 +1243,26 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       </div>
 
                       <div className="relative w-full h-64 rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-3.5">
-                        <img
-                          src={imageUrl}
-                          alt="Preview"
-                          className="absolute inset-0 w-full h-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
+                        {imageUrl ? (
+                          <img
+                            src={imageUrl}
+                            alt="Preview"
+                            className="absolute inset-0 w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-stone-900 via-stone-950 to-black">
+                            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-amber-300 mb-2">
+                              <Upload className="w-6 h-6" />
+                            </div>
+                            <span className="text-xs font-bold text-white">
+                              Upload Your 1080p / 4K Brand Visual
+                            </span>
+                            <span className="text-[10px] text-stone-400 mt-0.5">
+                              Live full-bleed takeover preview will appear here
+                            </span>
+                          </div>
+                        )}
                         <div className="absolute inset-0 bg-gradient-to-b from-stone-950/70 via-stone-950/20 to-stone-950/80 pointer-events-none" />
 
                         {/* Top Badge */}
@@ -1114,6 +1310,15 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                   </div>
                 </div>
               </form>
+            )}
+
+            {/* TAB: ANALYTICS & PERFORMANCE */}
+            {activeTab === 'analytics' && (
+              <AdvertiserAnalyticsView
+                campaigns={userCampaigns}
+                onShowToast={onShowToast}
+                onNavigateToCreate={() => setActiveTab('create_campaign')}
+              />
             )}
 
             {/* TAB 2: MY CAMPAIGNS */}
@@ -1291,89 +1496,18 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
               </div>
             )}
 
-            {/* TAB 3: ACTIVE WALLPAPERS GALLERY */}
-            {activeTab === 'active_ads' && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-xl font-bold text-stone-900">Network Wallpaper Rotation</h2>
-                  <p className="text-xs sm:text-sm text-stone-600 mt-0.5">
-                    These active campaigns take over the full background screen during user file transfers.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {allCampaignsList.map((camp) => (
-                    <div
-                      key={camp.id}
-                      className="group relative rounded-3xl overflow-hidden border border-[#e5dfd5] bg-white shadow-sm hover:shadow-md transition-all flex flex-col"
-                    >
-                      <div className="relative h-48 w-full overflow-hidden bg-stone-900">
-                        <img
-                          src={camp.imageUrl}
-                          alt={camp.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          referrerPolicy="no-referrer"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
-
-                        <div className="absolute top-3 left-3 flex items-center gap-2">
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-stone-950 bg-amber-400 uppercase tracking-wider">
-                            {camp.badge || 'SPONSORED'}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-[10px] text-white/90 font-medium">
-                            {camp.category}
-                          </span>
-                        </div>
-
-                        <div className="absolute bottom-3 left-3 right-3">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                            {camp.sponsorOrArtist}
-                          </span>
-                          <h4 className="text-base font-bold text-white truncate drop-shadow-md">
-                            {camp.title}
-                          </h4>
-                        </div>
-                      </div>
-
-                      <div className="p-4 flex-1 flex flex-col justify-between gap-3 bg-white">
-                        <p className="text-xs text-stone-600 line-clamp-2 leading-relaxed">
-                          {camp.tagline}
-                        </p>
-
-                        <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#f0eae0]">
-                          <div className="text-[11px] text-stone-500 font-mono">
-                            {(camp.impressions || 50000).toLocaleString()} Views
-                          </div>
-
-                          <a
-                            href={camp.ctaLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                          >
-                            <span>{camp.ctaText}</span>
-                            <ExternalLink className="w-3 h-3 text-stone-400" />
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {/* TAB 4: AD ECONOMICS */}
             {activeTab === 'ad_model' && (
               <div className="space-y-6">
                 <div className="p-8 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                    WeTransfer Advertising Framework
+                    ShareInAir Advertising Framework
                   </span>
                   <h2 className="text-2xl font-bold text-stone-900 mt-1">
                     Why Full-Screen Background Wallpaper Advertising Generates 4x Higher Engagement
                   </h2>
                   <p className="text-sm text-stone-600 mt-2.5 leading-relaxed max-w-3xl">
-                    WeTransfer pioneered the wallpaper advertising model. Instead of cluttered banner strips and disruptive popups, advertisers receive 100% share of voice across the entire viewport while users wait for file transfers.
+                    ShareInAir delivers an immersive wallpaper advertising model. Instead of cluttered banner strips and disruptive popups, advertisers receive 100% share of voice across the entire viewport while users wait for file transfers.
                   </p>
                 </div>
 

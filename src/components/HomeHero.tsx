@@ -87,7 +87,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
     }
   };
 
-  // Drag & drop directly onto the card (WeTransfer style)
+  // Drag & drop directly onto the transfer card
   const handleCardDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -134,12 +134,12 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
       id="home-hero-section"
       className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 lg:py-12 flex flex-col lg:flex-row items-center lg:items-start justify-between gap-8 lg:gap-12"
     >
-      {/* ==================== LEFT: WETRANSFER FLOATING TRANSFER MODULE ==================== */}
+      {/* ==================== LEFT: FLOATING TRANSFER MODULE ==================== */}
       <motion.div
         initial={{ opacity: 0, y: 15, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.25 }}
-        id="wetransfer-main-card"
+        id="shareinair-main-card"
         onDragOver={handleCardDragOver}
         onDragLeave={handleCardDragLeave}
         onDrop={handleCardDrop}
@@ -262,7 +262,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
               />
             </div>
 
-            {/* Quick Dropzone inside WeTransfer card */}
+            {/* Quick Dropzone inside transfer card */}
             <div
               id="card-quick-drop"
               onClick={() => quickFileInputRef.current?.click()}
@@ -396,7 +396,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         )}
       </motion.div>
 
-      {/* ==================== RIGHT: WETRANSFER EDITORIAL SPOTLIGHT CANVAS (DESKTOP) ==================== */}
+      {/* ==================== RIGHT: EDITORIAL SPOTLIGHT CANVAS (DESKTOP) ==================== */}
       <div className="hidden lg:flex flex-1 flex-col justify-end max-w-xl self-end pb-4 xl:pb-8 text-right">
         <motion.div
           key={currentCampaign.id}
