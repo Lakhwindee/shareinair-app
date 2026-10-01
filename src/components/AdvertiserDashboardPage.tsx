@@ -41,6 +41,7 @@ import {
 } from '../data/promotions';
 import { auth, signInWithGoogle, logoutUser } from '../services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
+import { ConfirmModal } from './ConfirmModal';
 
 interface AdvertiserDashboardPageProps {
   onBackToTransfer?: () => void;
@@ -80,6 +81,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     return null;
   });
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [authError, setAuthError] = useState<{
     code: string;
     message: string;
@@ -467,7 +469,8 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                 </div>
               </div>
               <button
-                onClick={handleSignOut}
+                type="button"
+                onClick={() => setShowLogoutConfirm(true)}
                 className="p-1.5 text-stone-400 hover:text-rose-600 rounded-lg transition-colors ml-1 cursor-pointer"
                 title="Sign Out"
               >
@@ -1406,6 +1409,22 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
           </div>
         )}
       </main>
+
+      {/* Logout Warning Confirmation Modal */}
+      <ConfirmModal
+        isOpen={showLogoutConfirm}
+        title="Sign Out of Advertiser Console?"
+        description="Are you sure you want to sign out? You will need to sign in again with your Google account to manage your campaigns and analytics."
+        confirmText="Yes, Sign Out"
+        cancelText="Stay Logged In"
+        variant="warning"
+        icon="leave"
+        onConfirm={async () => {
+          setShowLogoutConfirm(false);
+          await handleSignOut();
+        }}
+        onCancel={() => setShowLogoutConfirm(false)}
+      />
     </div>
   );
 };

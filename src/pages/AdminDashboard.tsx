@@ -61,12 +61,14 @@ import { PlansTab } from '../components/admin/tabs/PlansTab';
 import { SettingsTab } from '../components/admin/tabs/SettingsTab';
 import { AdminsTab } from '../components/admin/tabs/AdminsTab';
 import { SystemTab } from '../components/admin/tabs/SystemTab';
+import { AdminConfirmModal } from '../components/admin/AdminConfirmModal';
 
 const AdminDashboardContent: React.FC = () => {
   const { currentAdmin, isAuthChecking, logout, checkAuth } = useAdminAuth();
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [targetFilter, setTargetFilter] = useState<string | undefined>(undefined);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState<boolean>(false);
 
   // Loaded Data
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
@@ -264,12 +266,9 @@ const AdminDashboardContent: React.FC = () => {
             </span>
           </div>
           <button
-            onClick={() => {
-              logout().then(() => {
-                window.location.href = '/';
-              });
-            }}
-            className="p-2 text-slate-400 hover:text-rose-600 bg-white hover:bg-rose-50 border border-slate-200/80 rounded-xl transition-colors shrink-0 shadow-xs"
+            type="button"
+            onClick={() => setShowLogoutConfirm(true)}
+            className="p-2 text-slate-400 hover:text-rose-600 bg-white hover:bg-rose-50 border border-slate-200/80 rounded-xl transition-colors shrink-0 shadow-xs cursor-pointer"
             title="Sign out of admin console"
           >
             <LogOut className="w-4 h-4" />
@@ -506,6 +505,23 @@ const AdminDashboardContent: React.FC = () => {
           )}
         </div>
       </main>
+
+      {/* Admin Logout Confirmation Modal */}
+      <AdminConfirmModal
+        isOpen={showLogoutConfirm}
+        title="Sign Out of Admin Console?"
+        message="Are you sure you want to log out of the ShareInAir admin console?"
+        confirmLabel="Sign Out"
+        cancelLabel="Stay Logged In"
+        isDestructive={true}
+        onConfirm={() => {
+          setShowLogoutConfirm(false);
+          logout().then(() => {
+            window.location.href = '/';
+          });
+        }}
+        onCancel={() => setShowLogoutConfirm(false)}
+      />
     </div>
   );
 };

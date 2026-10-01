@@ -41,6 +41,7 @@ import {
 import { UserProfile, Room, HostedRoomSummary, FileItem } from '../types';
 import { logoutUser, getPlanStorageLimitBytes, updateUserProfileDoc, resetUserPassword } from '../services/firebase';
 import { formatFileSize, getFileCategory } from '../utils/fileUtils';
+import { ConfirmModal } from './ConfirmModal';
 
 interface UserAccountDashboardModalProps {
   isOpen: boolean;
@@ -71,6 +72,7 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'rooms' | 'files' | 'plans' | 'settings'>('overview');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [fileSearchQuery, setFileSearchQuery] = useState('');
 
@@ -1137,10 +1139,11 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                     </button>
                   </div>
 
-                  {/* Sign Out Action */}
+                  {/* Sign Out Action with Warning Confirmation */}
                   <div className="pt-2">
                     <button
-                      onClick={handleSignOut}
+                      type="button"
+                      onClick={() => setShowLogoutConfirm(true)}
                       disabled={isLoggingOut}
                       className="w-full py-3 px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 hover:text-rose-200 font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                     >
@@ -1159,6 +1162,22 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
               <span>ShareInAir &bull; CloudDrive Online</span>
               <span className="font-mono">Security: AES-256 + P2P Turbo</span>
             </div>
+
+            {/* Logout Warning Confirmation Modal */}
+            <ConfirmModal
+              isOpen={showLogoutConfirm}
+              title="Sign Out of Account?"
+              description="Are you sure you want to sign out? Your active rooms and cloud files will continue running until their scheduled expiry, but you will need to sign in again to access and manage your dashboard."
+              confirmText={isLoggingOut ? 'Signing out...' : 'Yes, Sign Out'}
+              cancelText="Stay Logged In"
+              variant="warning"
+              icon="leave"
+              onConfirm={async () => {
+                setShowLogoutConfirm(false);
+                await handleSignOut();
+              }}
+              onCancel={() => setShowLogoutConfirm(false)}
+            />
           </motion.div>
         </div>
       )}
