@@ -820,7 +820,9 @@ export default function App() {
           } catch {}
 
           const isExplicitOff = typeof window !== 'undefined' && localStorage.getItem('airshare_explicit_disabled_' + code) === 'true';
-          const finalAllowUploads = isExplicitOff ? false : (sourceRoom.allowMemberUploads !== undefined ? Boolean(sourceRoom.allowMemberUploads) : false);
+          const finalAllowUploads = sourceRoom.allowMemberUploads !== undefined
+            ? Boolean(sourceRoom.allowMemberUploads)
+            : (isExplicitOff ? false : false);
 
           const fsFiles = fsRoomData?.files || [];
           const serverFiles = restoredRoom?.files || [];
@@ -2710,10 +2712,11 @@ export default function App() {
             }
           }
 
-          const isExplicitOff = typeof window !== 'undefined' && localStorage.getItem('airshare_explicit_disabled_' + currentCode) === 'true';
-          const finalAllowUploads = isExplicitOff ? false : (firestoreRoom.allowMemberUploads !== undefined
+          const finalAllowUploads = firestoreRoom.allowMemberUploads !== undefined
             ? Boolean(firestoreRoom.allowMemberUploads)
-            : Boolean(prev.allowMemberUploads));
+            : (typeof window !== 'undefined' && localStorage.getItem('airshare_explicit_disabled_' + currentCode) === 'true'
+              ? false
+              : Boolean(prev.allowMemberUploads));
 
           if (finalAllowUploads) {
             try {
@@ -2783,14 +2786,14 @@ export default function App() {
           localStorage.getItem('airshare_explicit_disabled_' + currentCode) === 'true';
 
         let newAllowUploads: boolean;
-        if (serverRoom.isExplicitToggle === true) {
+        if (serverRoom.allowMemberUploads !== undefined) {
+          newAllowUploads = Boolean(serverRoom.allowMemberUploads);
+        } else if (serverRoom.isExplicitToggle === true) {
           newAllowUploads = Boolean(serverRoom.allowMemberUploads);
         } else if (isExplicitOff) {
           newAllowUploads = false;
         } else if (isLockedOn) {
           newAllowUploads = true;
-        } else if (serverRoom.allowMemberUploads !== undefined) {
-          newAllowUploads = Boolean(serverRoom.allowMemberUploads);
         } else {
           newAllowUploads = Boolean(prev.allowMemberUploads);
         }

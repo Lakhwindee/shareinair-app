@@ -26,6 +26,7 @@ import {
   ArrowLeft,
   ChevronRight,
   Crown,
+  Files,
 } from 'lucide-react';
 import { FileItem, Room, RoomMember } from '../types';
 import { formatFileSize, formatRelativeTime, downloadFile, getAllFileEntries } from '../utils/fileUtils';
@@ -95,6 +96,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     }
   });
   const [activeSubFolder, setActiveSubFolder] = useState<string | null>(null);
+  const [viewAllFilesFlat, setViewAllFilesFlat] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{
     type: 'file' | 'subfolder' | 'allFiles';
     id: string;
@@ -251,9 +253,14 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
   const allFolders = useMemo(() => {
     // When member uploads is OFF: No folders should show for anyone
-    const isExplicitlyOff = typeof window !== 'undefined' && room.code && localStorage.getItem('airshare_explicit_disabled_' + room.code) === 'true';
-    if (!room.allowMemberUploads || isExplicitlyOff) {
+    if (!room.allowMemberUploads) {
       return [];
+    }
+
+    if (typeof window !== 'undefined' && room.code) {
+      try {
+        localStorage.removeItem('airshare_explicit_disabled_' + room.code);
+      } catch {}
     }
 
     const foldersMap = new Map<
@@ -499,8 +506,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   }, [userDeletableFiles.length]);
 
   const uploadedSubFolders = useMemo(() => {
-    const isExplicitlyOff = typeof window !== 'undefined' && room.code && localStorage.getItem('airshare_explicit_disabled_' + room.code) === 'true';
-    if (!room.allowMemberUploads || isExplicitlyOff || activeSubFolder) return [];
+    if (!room.allowMemberUploads || activeSubFolder) return [];
     const map = new Map<string, { name: string; count: number; size: number; color: string }>();
     filteredFiles.forEach((f) => {
       // Ignore pseudo folder names like 'Host' or 'Member' if they were ever set previously
@@ -752,27 +758,40 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         - When a folder is clicked (or member uploads is OFF, or search is active): Show Folder Detail view with its files.
       */}
       <div id="room-main-canvas" className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-0.5">
-        {/* If Member uploads is ON and "All Folders" is selected without search and no files have been uploaded yet, show Member Folders Grid */}
-        {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && !searchQuery.trim() && room.files.length === 0 ? (
+        {/* If Member uploads is ON and "All Folders" is selected without search and NOT in flat all-files mode, show Member Folders Grid */}
+        {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && !searchQuery.trim() && !viewAllFilesFlat ? (
           <div className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-1 px-1">
-            <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+            <div className="flex items-center justify-between gap-2 mb-3 shrink-0 flex-wrap">
               <div className="flex items-center gap-2">
                 <Folder className="w-4 h-4 text-sky-400" />
                 <span className="text-xs sm:text-sm font-extrabold text-white">Member Folders ({allFolders.length})</span>
                 <span className="hidden sm:inline text-[11px] text-slate-400 font-medium">Click a folder to open and view its files</span>
               </div>
-              {isReceiver && onOpenFolderSetup && (
-                <button
-                  id="btn-create-member-folder-strip"
-                  type="button"
-                  onClick={onOpenFolderSetup}
-                  className="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-bold border border-sky-400/30 inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
-                  title="Assign or change your folder name and color"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                  <span>{allFolders.some((f) => f.id === currentMember?.id && f.name && f.name !== 'Member' && f.name !== 'Guest') ? 'Customize My Folder' : 'Set Up Name & Color'}</span>
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {room.files.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setViewAllFilesFlat(true)}
+                    className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer border border-white/10 shadow-xs"
+                    title="View all files across all folders in a list"
+                  >
+                    <Files className="w-3.5 h-3.5 text-sky-400" />
+                    <span>View All Files ({room.files.length})</span>
+                  </button>
+                )}
+                {isReceiver && onOpenFolderSetup && (
+                  <button
+                    id="btn-create-member-folder-strip"
+                    type="button"
+                    onClick={onOpenFolderSetup}
+                    className="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-bold border border-sky-400/30 inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
+                    title="Assign or change your folder name and color"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>{allFolders.some((f) => f.id === currentMember?.id && f.name && f.name !== 'Member' && f.name !== 'Guest') ? 'Customize My Folder' : 'Set Up Name & Color'}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Responsive Grid of Member Folders */}
@@ -846,28 +865,48 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
           <div id="folder-files-section" className="w-full flex-1 min-h-0 flex flex-col overflow-hidden pt-0.5">
           {/* Member Folders Filter Strip when viewing All files in a Group Room */}
           {Boolean(room.allowMemberUploads) && allFolders.length > 0 && selectedMemberFilter === 'all' && (
-            <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none px-1">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5">Folders:</span>
-              <button
-                type="button"
-                onClick={() => setSelectedMemberFilter('all')}
-                className="px-2.5 py-1 text-xs font-bold rounded-xl bg-sky-500 text-white shadow-xs shrink-0 cursor-pointer"
-              >
-                All Files ({room.files.length})
-              </button>
-              {allFolders.map((f) => (
+            <div className="shrink-0 flex items-center justify-between gap-2 pb-2 px-1 flex-wrap">
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                {viewAllFilesFlat && (
+                  <button
+                    type="button"
+                    onClick={() => setViewAllFilesFlat(false)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-xl bg-sky-500 hover:bg-sky-400 text-white shadow-xs shrink-0 cursor-pointer mr-1"
+                  >
+                    <Folder className="w-3.5 h-3.5" />
+                    <span>Back to Folders View</span>
+                  </button>
+                )}
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5">Folders:</span>
                 <button
-                  key={f.id}
                   type="button"
-                  onClick={() => setSelectedMemberFilter(f.id)}
-                  className="px-2.5 py-1 text-xs font-bold rounded-xl bg-black/40 hover:bg-black/60 text-slate-200 border border-white/15 hover:border-white/30 backdrop-blur-sm shadow-xs shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-all"
+                  onClick={() => {
+                    setViewAllFilesFlat(false);
+                    setSelectedMemberFilter('all');
+                  }}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-xl shadow-xs shrink-0 cursor-pointer ${
+                    !viewAllFilesFlat ? 'bg-sky-500 text-white' : 'bg-black/40 hover:bg-black/60 text-slate-200 border border-white/15'
+                  }`}
                 >
-                  <span className={`w-2 h-2 rounded-full ${getColorById(f.color).dot}`} />
-                  {f.isHost && <Crown className="w-3 h-3 text-amber-400" />}
-                  <span>{f.name}</span>
-                  <span className="text-[10px] text-slate-400">({f.count})</span>
+                  All Folders
                 </button>
-              ))}
+                {allFolders.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setViewAllFilesFlat(false);
+                      setSelectedMemberFilter(f.id);
+                    }}
+                    className="px-2.5 py-1 text-xs font-bold rounded-xl bg-black/40 hover:bg-black/60 text-slate-200 border border-white/15 hover:border-white/30 backdrop-blur-sm shadow-xs shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-all"
+                  >
+                    <span className={`w-2 h-2 rounded-full ${getColorById(f.color).dot}`} />
+                    {f.isHost && <Crown className="w-3 h-3 text-amber-400" />}
+                    <span>{f.name}</span>
+                    <span className="text-[10px] text-slate-400">({f.count})</span>
+                  </button>
+                ))}
+              </div>
               {isReceiver && onOpenFolderSetup && (
                 <button
                   type="button"
@@ -888,7 +927,10 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   id="btn-back-to-all-folders"
-                  onClick={() => setSelectedMemberFilter('all')}
+                  onClick={() => {
+                    setViewAllFilesFlat(false);
+                    setSelectedMemberFilter('all');
+                  }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 text-white text-xs font-bold transition-all cursor-pointer border border-white/20 backdrop-blur-sm shadow-md"
                 >
                   <ArrowLeft className="w-3.5 h-3.5 text-sky-400" />
