@@ -4173,7 +4173,7 @@ export default function App() {
     >
       <div
         id="app-root-layout"
-        className="h-full max-h-full w-full flex-1 flex flex-col min-h-0 overflow-hidden bg-transparent text-white selection:bg-sky-500/30 selection:text-white"
+        className="min-h-full w-full flex-1 flex flex-col min-h-0 bg-transparent text-white selection:bg-sky-500/30 selection:text-white"
       >
         {/* Top Bar: ActiveRoomHeader with End Session and room management when in upload step, or minimal header otherwise */}
         {activeRoom && step === 'upload' ? (

@@ -13,6 +13,13 @@ import {
   ChevronUp,
   CheckCircle2,
   Megaphone,
+  MoreHorizontal,
+  X,
+  User,
+  CreditCard,
+  HelpCircle,
+  Mail,
+  FileText,
 } from 'lucide-react';
 import {
   PromotionCampaign,
@@ -169,7 +176,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
   return (
     <div
       id="wetransfer-background-container"
-      className="relative h-screen h-[100dvh] max-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default overflow-hidden text-white"
+      className="relative min-h-screen min-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default text-white"
     >
       {/* Top Ambient Picture Duration Indicator */}
       <div
@@ -205,7 +212,7 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
       </div>
 
       {/* Main Foreground Content (Header, Hero card, Room files, etc.) */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden cursor-default">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col cursor-default">
         {children}
       </div>
 
@@ -269,68 +276,138 @@ export const WeTransferBackground: React.FC<WeTransferBackgroundProps> = ({
             )}
           </div>
 
-          {/* MOBILE UI ONLY: Sleek mobile explore menu button */}
+          {/* MOBILE UI ONLY: Sleek mobile explore 3-dots menu button */}
           <div className="sm:hidden relative flex flex-col items-center">
+            {/* Backdrop overlay for closing menu */}
             {showMobileMenu && (
-              <div className="absolute bottom-12 mb-1 flex flex-col gap-1.5 p-2 rounded-2xl bg-white/95 backdrop-blur-xl shadow-xl border border-slate-200/80 min-w-[160px] z-30 animate-in fade-in slide-in-from-bottom-2">
-                {currentUser ? (
-                  <button
-                    onClick={() => {
-                      onOpenDashboard?.();
-                      setShowMobileMenu(false);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 transition-colors"
-                  >
-                    My Account & Dashboard
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => {
-                      onOpenAuth?.();
-                      setShowMobileMenu(false);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 transition-colors"
-                  >
-                    Sign In / Register
-                  </button>
-                )}
-                <button
-                  onClick={() => { setShowHowItWorks(true); setShowMobileMenu(false); }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-sky-600 hover:bg-sky-50 transition-colors"
-                >
-                  How it Works
-                </button>
-                <button
-                  onClick={() => { setShowPricing(true); setShowMobileMenu(false); }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
-                >
-                  Pricing
-                </button>
-                <button
-                  onClick={() => { setShowAbout(true); setShowMobileMenu(false); }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
-                >
-                  About
-                </button>
-                <button
-                  onClick={() => { setShowContact(true); setShowMobileMenu(false); }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
-                >
-                  Contacts
-                </button>
-                <button
-                  onClick={() => { setShowTerms(true); setShowMobileMenu(false); }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-600 transition-colors"
-                >
-                  Terms & Privacy
-                </button>
-              </div>
+              <div
+                className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150"
+                onClick={() => setShowMobileMenu(false)}
+              />
             )}
+
+            <AnimatePresence>
+              {showMobileMenu && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.9, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.9, y: 10 }}
+                  transition={{ duration: 0.15 }}
+                  className="fixed bottom-14 left-4 right-4 max-w-xs mx-auto flex flex-col gap-1 p-2.5 rounded-2xl bg-white/95 text-slate-900 backdrop-blur-2xl shadow-2xl border border-slate-200/90 z-50 text-left"
+                >
+                  <div className="flex items-center justify-between px-2 py-1 border-b border-slate-100 mb-1">
+                    <span className="text-[11px] font-black tracking-wider text-slate-500 uppercase">
+                      Quick Menu
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMobileMenu(false)}
+                      className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {currentUser ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenDashboard?.();
+                        setShowMobileMenu(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 hover:bg-sky-100 transition-colors cursor-pointer"
+                    >
+                      <User className="w-4 h-4 text-sky-600" />
+                      <span>My Account & Dashboard</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenAuth?.();
+                        setShowMobileMenu(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 text-sky-700 hover:bg-sky-100 transition-colors cursor-pointer"
+                    >
+                      <User className="w-4 h-4 text-sky-600" />
+                      <span>Sign In / Register</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHowItWorks(true);
+                      setShowMobileMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
+                  >
+                    <HelpCircle className="w-4 h-4 text-slate-400" />
+                    <span>How it Works</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPricing(true);
+                      setShowMobileMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4 text-slate-400" />
+                    <span>Pricing</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAbout(true);
+                      setShowMobileMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
+                  >
+                    <Info className="w-4 h-4 text-slate-400" />
+                    <span>About</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowContact(true);
+                      setShowMobileMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
+                  >
+                    <Mail className="w-4 h-4 text-slate-400" />
+                    <span>Contacts</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowTerms(true);
+                      setShowMobileMenu(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-sky-600 transition-colors cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-slate-400" />
+                    <span>Terms & Privacy</span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             <button
-              onClick={() => setShowMobileMenu(!showMobileMenu)}
-              className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100/50 text-xs font-bold text-slate-800 active:scale-95 transition-transform"
+              id="btn-explore-menu-mobile"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMobileMenu((prev) => !prev);
+              }}
+              className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/95 text-slate-800 backdrop-blur-md shadow-lg border border-slate-200/80 text-xs font-bold active:scale-95 transition-all cursor-pointer z-30 touch-manipulation hover:bg-white"
             >
-              <span>Explore Menu &bull; &bull; &bull;</span>
+              <span>Explore Menu</span>
+              <MoreHorizontal className="w-4 h-4 text-slate-600" />
             </button>
           </div>
         </div>
