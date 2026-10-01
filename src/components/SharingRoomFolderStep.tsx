@@ -100,6 +100,12 @@ export const SharingRoomFolderStep: React.FC<SharingRoomFolderStepProps> = ({
               <ArrowRight className="w-3.5 h-3.5 text-emerald-300" />
             </motion.button>
 
+            {(!activeRoom.files || activeRoom.files.length === 0) && (
+              <p className="mt-2 text-[10px] text-amber-300/90 font-medium text-center">
+                Empty room · Re-enter within 5 mins to keep active
+              </p>
+            )}
+
             {/* If host has multiple rooms created, show list of other hosted rooms */}
             {hostedRooms && hostedRooms.length > 1 && (
               <div className="w-full mt-3 p-2.5 rounded-xl bg-black/25 border border-white/10 backdrop-blur-xs flex flex-col gap-1.5">
