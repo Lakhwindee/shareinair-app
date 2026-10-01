@@ -2990,6 +2990,50 @@ async function startServer() {
     res.json({ status: "ok", timestamp: Date.now() });
   });
 
+  // Explicit robots.txt endpoint for Googlebot, Bingbot & Search Engine Crawlers
+  app.get("/robots.txt", (_req, res) => {
+    const robotsPath = path.join(process.cwd(), "public", "robots.txt");
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    if (fs.existsSync(robotsPath)) {
+      res.sendFile(robotsPath);
+    } else {
+      res.send("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nUser-agent: Googlebot\nAllow: /\nDisallow: /api/\n\nUser-agent: Googlebot-Image\nAllow: /\n\nSitemap: https://www.shareinair.com/sitemap.xml\n");
+    }
+  });
+
+  // Explicit sitemap.xml endpoint
+  app.get("/sitemap.xml", (_req, res) => {
+    const sitemapPath = path.join(process.cwd(), "public", "sitemap.xml");
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    if (fs.existsSync(sitemapPath)) {
+      res.sendFile(sitemapPath);
+    } else {
+      res.status(404).send("Sitemap not found");
+    }
+  });
+
+  // Explicit site.webmanifest / manifest.json endpoints
+  app.get(["/site.webmanifest", "/manifest.json"], (_req, res) => {
+    const manifestPath = path.join(process.cwd(), "public", "site.webmanifest");
+    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    if (fs.existsSync(manifestPath)) {
+      res.sendFile(manifestPath);
+    } else {
+      res.json({
+        name: "ShareInAir",
+        short_name: "ShareInAir",
+        icons: [{ src: "/logo.png", sizes: "512x512", type: "image/png" }],
+        theme_color: "#0284c7",
+        background_color: "#090d16",
+        display: "standalone",
+        start_url: "/"
+      });
+    }
+  });
+
   // Mount Cashfree Payment Gateway Router
   app.use("/api/payments/cashfree", createCashfreeRouter());
   app.use("/api/cashfree", createCashfreeRouter());

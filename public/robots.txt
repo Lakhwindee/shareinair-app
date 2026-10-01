@@ -12,4 +12,3 @@ User-agent: Googlebot-Image
 Allow: /
 
 Sitemap: https://www.shareinair.com/sitemap.xml
-Host: www.shareinair.com
