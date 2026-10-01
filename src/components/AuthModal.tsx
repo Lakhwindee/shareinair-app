@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Mail, Lock, AlertCircle, ArrowRight, Loader2, User, CheckCircle2, KeyRound } from 'lucide-react';
+import { X, Mail, Lock, AlertCircle, ArrowRight, Loader2, User, CheckCircle2, KeyRound, AlertTriangle, ExternalLink, Info, Copy, Check } from 'lucide-react';
 import { signInWithGoogle, signInWithEmail, signUpWithEmail, resetUserPassword } from '../services/firebase';
 
 interface AuthModalProps {
@@ -16,6 +16,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [unauthorizedDomainInfo, setUnauthorizedDomainInfo] = useState<{ hostname: string; consoleUrl: string } | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState<string | null>(null);
 
   // Form Fields
   const [fullName, setFullName] = useState('');
@@ -55,11 +57,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       setIsLoading(true);
       setErrorMsg('');
       setSuccessMsg('');
+      setUnauthorizedDomainInfo(null);
       await signInWithGoogle(pendingPlan || undefined);
       onSuccess?.();
       onClose();
     } catch (err: any) {
-      setErrorMsg(formatAuthError(err));
+      if (err?.code === 'auth/unauthorized-domain') {
+        const hostname = err.hostname || (typeof window !== 'undefined' ? window.location.hostname : 'shareinair.com');
+        setUnauthorizedDomainInfo({
+          hostname,
+          consoleUrl: 'https://console.firebase.google.com/project/gen-lang-client-0314158911/authentication/settings',
+        });
+      } else {
+        setErrorMsg(formatAuthError(err));
+      }
     } finally {
       setIsLoading(false);
     }
@@ -139,6 +150,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   const resetFormState = () => {
     setErrorMsg('');
     setSuccessMsg('');
+    setUnauthorizedDomainInfo(null);
     setIsResetMode(false);
     setResetOtpSent(false);
     setPreviewOtp(null);
@@ -201,7 +213,69 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                   : 'Create an account to manage your rooms, storage, and transfers.'}
               </p>
 
-              {errorMsg && (
+              {/* Unauthorized Custom Domain Guidance Card */}
+              {unauthorizedDomainInfo && (
+                <div className="mb-5 p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-left animate-in fade-in duration-200">
+                  <div className="flex items-center gap-2 text-amber-800 font-bold text-xs mb-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Authorize Custom Domain for Google Sign-In</span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed mb-3">
+                    Firebase requires custom domains (<b>{unauthorizedDomainInfo.hostname}</b>) to be added to Authorized Domains in Firebase Console for Google popups to work.
+                  </p>
+
+                  <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs flex flex-col gap-2 mb-3 shadow-xs">
+                    <div className="text-[11px] font-bold text-slate-700">Add these 2 domains in Firebase Console:</div>
+                    <div className="flex flex-col gap-1.5 font-mono text-[11px]">
+                      {['shareinair.com', 'www.shareinair.com'].map((domain) => (
+                        <div key={domain} className="flex items-center justify-between px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
+                          <span className="font-bold text-sky-700 select-all">{domain}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(domain);
+                              setCopiedDomain(domain);
+                              setTimeout(() => setCopiedDomain(null), 2000);
+                            }}
+                            className="flex items-center gap-1 text-[10px] text-slate-500 hover:text-sky-600 font-sans font-semibold cursor-pointer"
+                          >
+                            {copiedDomain === domain ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                <span className="text-emerald-600">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <a
+                      href={unauthorizedDomainInfo.consoleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors cursor-pointer w-full text-center shadow-xs"
+                    >
+                      <span>Open Firebase Console Settings</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 bg-white/90 p-2.5 rounded-xl border border-amber-200/80 flex items-start gap-2">
+                    <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                    <span>
+                      <b>Instant Sign In / Sign Up:</b> You can also sign in or create an account with <b>Email & Password</b> right below, which works immediately without domain authorization!
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {errorMsg && !unauthorizedDomainInfo && (
                 <div className="mb-5 p-3.5 bg-rose-50 border border-rose-200 text-rose-600 rounded-2xl text-xs sm:text-sm font-medium flex items-start gap-2.5">
                   <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
                   <p>{errorMsg}</p>

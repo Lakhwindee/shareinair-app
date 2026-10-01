@@ -253,6 +253,88 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
               </div>
             </section>
 
+            {/* Official Brand Assets & Logo Downloads */}
+            <section className="p-6 rounded-2xl bg-gradient-to-b from-sky-950/40 to-slate-900/60 border border-sky-500/30 space-y-6">
+              <div>
+                <div className="flex items-center gap-2 text-sky-400 text-xs uppercase font-black tracking-wider mb-1">
+                  <Sparkles className="w-4 h-4" />
+                  Official Brand Assets
+                </div>
+                <h3 className="text-xl font-black text-white">Download ShareInAir Logos</h3>
+                <p className="text-xs text-slate-300 mt-1">
+                  High-resolution vector & PNG assets for Google Cloud OAuth verification, press kits, and promotional materials.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* 1. App Icon / 512x512 Emblem */}
+                <div className="p-4 rounded-xl bg-slate-950/70 border border-white/10 flex flex-col items-center text-center gap-3">
+                  <div className="w-24 h-24 rounded-2xl bg-slate-900/80 p-2 flex items-center justify-center border border-white/10 shadow-lg">
+                    <img 
+                      src="/logo.png" 
+                      alt="ShareInAir App Icon" 
+                      className="w-full h-full object-contain rounded-xl drop-shadow-md"
+                    />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-white">App Icon / Emblem</h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">512×512 PNG • Perfect for Google Cloud Console</p>
+                  </div>
+                  <div className="flex items-center gap-2 w-full mt-auto">
+                    <a
+                      href="/api/download-logo"
+                      download="ShareInAir-App-Icon-512x512.png"
+                      className="flex-1 py-2 px-3 bg-sky-500 hover:bg-sky-400 text-white rounded-lg text-xs font-bold transition-all shadow-md flex items-center justify-center gap-1.5"
+                    >
+                      Download PNG
+                    </a>
+                    <a
+                      href="/assets/logo_vector.svg"
+                      download="ShareInAir-Emblem.svg"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 px-3 bg-white/10 hover:bg-white/15 text-white/90 rounded-lg text-xs font-semibold transition-all border border-white/10"
+                    >
+                      SVG
+                    </a>
+                  </div>
+                </div>
+
+                {/* 2. Full Horizontal Brand Logo */}
+                <div className="p-4 rounded-xl bg-slate-950/70 border border-white/10 flex flex-col items-center text-center gap-3">
+                  <div className="w-full h-24 rounded-2xl bg-slate-900/80 px-4 py-2 flex items-center justify-center border border-white/10 shadow-lg">
+                    <img 
+                      src="/logo_full.png" 
+                      alt="ShareInAir Full Brand Logo" 
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-white">Full Brand Logo with Text</h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">1000×300 PNG • Icon + Typography + Tagline</p>
+                  </div>
+                  <div className="flex items-center gap-2 w-full mt-auto">
+                    <a
+                      href="/api/download-full-logo"
+                      download="ShareInAir-Full-Brand-Logo.png"
+                      className="flex-1 py-2 px-3 bg-sky-500 hover:bg-sky-400 text-white rounded-lg text-xs font-bold transition-all shadow-md flex items-center justify-center gap-1.5"
+                    >
+                      Download PNG
+                    </a>
+                    <a
+                      href="/assets/logo_full_vector.svg"
+                      download="ShareInAir-Full-Logo.svg"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 px-3 bg-white/10 hover:bg-white/15 text-white/90 rounded-lg text-xs font-semibold transition-all border border-white/10"
+                    >
+                      SVG
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <section className="p-6 rounded-2xl bg-sky-950/20 border border-sky-500/20 space-y-3">
               <h3 className="font-bold text-white text-base">Contact Our Engineering Team</h3>
               <p className="text-xs text-slate-300">

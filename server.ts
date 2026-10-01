@@ -2755,12 +2755,43 @@ async function startServer() {
     }
   });
 
+  app.get("/api/download-logo", (_req, res) => {
+    const publicDir = path.join(process.cwd(), "public");
+    const logoPath = path.join(publicDir, "logo.png");
+    if (fs.existsSync(logoPath)) {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.download(logoPath, "ShareInAir-App-Icon-512x512.png");
+    }
+    res.status(404).send("Logo not found");
+  });
+
+  app.get("/api/download-full-logo", (_req, res) => {
+    const publicDir = path.join(process.cwd(), "public");
+    const logoPath = path.join(publicDir, "logo_full.png");
+    if (fs.existsSync(logoPath)) {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.download(logoPath, "ShareInAir-Full-Brand-Logo.png");
+    }
+    res.status(404).send("Logo not found");
+  });
+
   app.get("/logo.png", (_req, res) => {
     const publicDir = path.join(process.cwd(), "public");
     const logoPath = path.join(publicDir, "logo.png");
     if (fs.existsSync(logoPath)) {
       res.setHeader("Content-Type", "image/png");
-      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      return res.sendFile(logoPath);
+    }
+    res.status(404).send("Logo not found");
+  });
+
+  app.get("/logo-full.png", (_req, res) => {
+    const publicDir = path.join(process.cwd(), "public");
+    const logoPath = path.join(publicDir, "logo_full.png");
+    if (fs.existsSync(logoPath)) {
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       return res.sendFile(logoPath);
     }
     res.status(404).send("Logo not found");

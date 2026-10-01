@@ -463,20 +463,24 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                       <span>Firebase Authorized Domain Required</span>
                     </div>
                     <p className="text-[11px] text-stone-700 leading-relaxed">
-                      Google OAuth requires this domain to be added to Authorized Domains in your Firebase Console:
+                      Google OAuth requires your custom domains to be added to Authorized Domains in your Firebase Console:
                     </p>
-                    <div className="flex items-center justify-between gap-2 p-2 bg-white rounded-xl border border-amber-200 font-mono text-[11px] text-stone-800">
-                      <span className="truncate">{authError.hostname}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(authError.hostname);
-                          onShowToast('Copied!', 'Domain copied to clipboard', 'success');
-                        }}
-                        className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold shrink-0 cursor-pointer"
-                      >
-                        Copy
-                      </button>
+                    <div className="flex flex-col gap-1.5 font-mono text-[11px] text-stone-800">
+                      {['shareinair.com', 'www.shareinair.com'].map((dom) => (
+                        <div key={dom} className="flex items-center justify-between gap-2 p-2 bg-white rounded-xl border border-amber-200">
+                          <span className="truncate font-bold text-amber-950">{dom}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(dom);
+                              onShowToast('Copied!', `${dom} copied to clipboard`, 'success');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold shrink-0 cursor-pointer"
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      ))}
                     </div>
                     <div className="pt-1">
                       <a
