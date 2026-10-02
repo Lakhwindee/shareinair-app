@@ -20,7 +20,7 @@ export const ShareInAirLogo: React.FC<LogoProps> = ({
 }) => {
   const iconSize = size === 'sm' ? 46 : size === 'lg' ? 76 : 58;
   const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-xl' : 'text-lg sm:text-xl';
-  const subtitleSize = size === 'sm' ? 'text-[8px]' : size === 'lg' ? 'text-[10px]' : 'text-[8.5px]';
+  const subtitleSize = size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-sm' : 'text-xs';
 
   const [customUserUpload, setCustomUserUpload] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -356,8 +356,8 @@ export const ShareInAirLogo: React.FC<LogoProps> = ({
             </div>
             {showSubtitle && (
               <span
-                className={`${subtitleSize} uppercase tracking-[0.2em] font-extrabold mt-1 ${
-                  theme === 'light' ? 'text-slate-500' : 'text-sky-300/80'
+                className={`${subtitleSize} uppercase tracking-wider font-bold mt-0.5 ${
+                  theme === 'light' ? 'text-slate-600' : 'text-sky-300'
                 }`}
               >
                 Your World. In The Cloud.

@@ -149,16 +149,27 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
     }
   }, [currentCampaign?.id]);
 
-  // Handle direct link redirection when user clicks empty space / wallpaper background
-  const handleBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  // Handle direct link redirection STRICTLY when user clicks empty wallpaper background
+  // (NOT inside any buttons, folders, cards, modals, icons, or UI components)
+  const handleDirectWallpaperClick = (e: React.MouseEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
 
-    // Do not redirect if user is clicking on buttons, inputs, links, modals, forms, footer menu, etc.
-    const isInteractive = target.closest(
-      'button, a, input, textarea, select, [role="button"], [role="dialog"], .interactive-card, form, footer, nav, header, [data-interactive="true"]'
+    // 1. NEVER trigger if clicked element is inside any app UI, cards, folders, buttons, inputs, modals, etc.
+    const isInsideAppUI = target.closest(
+      'button, a, input, textarea, select, [role], form, footer, nav, header, #app-root-layout, [data-interactive="true"], .interactive-card, .room-folder-card, svg, path, label, [data-google-anno-skip]'
     );
-    if (isInteractive) {
+    if (isInsideAppUI) {
+      return;
+    }
+
+    // 2. Only trigger if user clicked directly on the empty background container or wallpaper backdrop
+    const isWallpaperTarget =
+      target.id === 'shareinair-background-container' ||
+      target.id === 'wallpaper-click-layer' ||
+      target.getAttribute('data-wallpaper-backdrop') === 'true';
+
+    if (!isWallpaperTarget) {
       return;
     }
 
@@ -224,7 +235,8 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
   return (
     <div
       id="shareinair-background-container"
-      onClick={handleBackgroundClick}
+      data-wallpaper-backdrop="true"
+      onClick={handleDirectWallpaperClick}
       className="relative min-h-screen min-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default text-white"
     >
       {/* Top Ambient Picture Duration Indicator */}
@@ -240,15 +252,21 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
       </div>
 
       {/* Background Image Layer with Smooth Crossfade */}
-      <div className="fixed inset-0 z-0 pointer-events-none">
+      <div
+        id="wallpaper-click-layer"
+        data-wallpaper-backdrop="true"
+        onClick={handleDirectWallpaperClick}
+        className="fixed inset-0 z-0 cursor-default"
+      >
         <AnimatePresence mode="sync">
           <motion.div
             key={currentCampaign.id}
+            data-wallpaper-backdrop="true"
             initial={{ opacity: 0, scale: 1.03 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.8, ease: 'easeInOut' }}
-            className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat pointer-events-none"
             style={{
               backgroundImage: `url(${currentCampaign.imageUrl})`,
             }}
@@ -256,15 +274,12 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
         </AnimatePresence>
 
         {/* Natural Wallpaper Layer - pure and vibrant without artificial dark fading */}
-        <div className="absolute inset-0 bg-black/5 pointer-events-none" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/20 pointer-events-none" />
+        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-black/5 pointer-events-none" />
+        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/20 pointer-events-none" />
       </div>
 
-      {/* Main Foreground Content (Header, Hero card, Room files, etc.) */}
-      <div 
-        className="relative z-10 flex-1 min-h-0 flex flex-col cursor-default"
-        onClick={handleBackgroundClick}
-      >
+      {/* Main Foreground Content (Header, Hero card, Room files, etc.) - completely isolated from background ad clicks */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col cursor-default">
         {children}
       </div>
 

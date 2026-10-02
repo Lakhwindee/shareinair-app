@@ -212,58 +212,49 @@ export const SharingRoomFolderStep: React.FC<SharingRoomFolderStepProps> = ({
         </div>
       ) : hostedRooms && hostedRooms.length > 0 ? (
         <div className="w-full max-w-[320px] sm:max-w-[340px] flex flex-col items-center">
-          {/* Active Sessions List Window */}
+          {/* Recent Hosted Rooms View */}
           <div className="w-full bg-white/[0.05] border border-white/25 shadow-2xl shadow-black/20 rounded-2xl p-5 flex flex-col items-center text-white backdrop-blur-sm transition-all duration-200">
-            {/* Status Badge */}
-            <div className="mb-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-300 shadow-sm text-[11px] font-bold backdrop-blur-xs">
-              <Layers className="w-3.5 h-3.5 text-sky-400" />
-              <span>{hostedRooms.length} Active {hostedRooms.length === 1 ? 'Session' : 'Sessions'}</span>
-            </div>
-
-            {/* Folder Icon */}
-            <div
-              onClick={() => onResumeRoom?.(hostedRooms[0]?.code)}
-              className="w-14 h-14 rounded-2xl border border-white/25 bg-white/[0.06] hover:bg-white/[0.12] text-sky-300 flex items-center justify-center shadow-xs mb-2.5 backdrop-blur-xs cursor-pointer transition-all group"
-              title="Click to resume session"
-            >
-              <Folder className="w-7 h-7 text-sky-300 group-hover:scale-110 transition-transform drop-shadow" />
+            {/* Header / Icon */}
+            <div className="w-14 h-14 rounded-2xl border border-white/25 bg-white/[0.06] text-sky-300 flex items-center justify-center shadow-xs mb-2.5 backdrop-blur-xs">
+              <Folder className="w-7 h-7 text-sky-300 drop-shadow" />
             </div>
 
             <h2 className="text-base font-bold text-white tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
-              Your Active Rooms
+              Your Rooms
             </h2>
+            <p className="text-xs text-sky-300/90 font-medium mt-0.5 mb-3 text-center">
+              You have {hostedRooms.length} active room{hostedRooms.length > 1 ? 's' : ''} saved
+            </p>
 
-            {/* List of active hosted rooms */}
-            <div className="w-full mt-3 p-2.5 rounded-xl bg-black/25 border border-white/10 backdrop-blur-xs flex flex-col gap-1.5">
-              <div className="max-h-48 overflow-y-auto flex flex-col gap-1.5 pt-0.5 pr-1 custom-scrollbar">
-                {hostedRooms.map((r) => {
-                  const displayName = r.roomName || `Room #${r.code}`;
-                  return (
-                    <button
-                      key={r.code}
-                      onClick={() => onResumeRoom?.(r.code)}
-                      className="w-full flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/15 active:bg-white/20 border border-white/10 text-white text-left transition-all cursor-pointer group/item"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
-                          <Folder className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-xs font-bold text-white truncate">
-                            {displayName}
-                          </span>
-                          <span className="text-[10px] text-slate-300 truncate">
-                            Code: <span className="font-mono text-sky-300 font-bold">{r.code}</span> · {r.fileCount || 0} files · {formatFileSize(r.totalBytes || 0)}
-                          </span>
-                        </div>
+            {/* List of rooms */}
+            <div className="w-full flex flex-col gap-1.5 max-h-52 overflow-y-auto pr-1 custom-scrollbar">
+              {hostedRooms.map((r) => {
+                const displayName = r.roomName || `Room #${r.code}`;
+                return (
+                  <button
+                    key={r.code}
+                    onClick={() => onResumeRoom?.(r.code)}
+                    className="w-full flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/15 active:bg-white/20 border border-white/10 text-white text-left transition-all cursor-pointer group/item"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
+                        <Folder className="w-3.5 h-3.5" />
                       </div>
-                      <span className="text-[11px] font-bold text-sky-400 group-hover/item:text-sky-300 flex items-center gap-1 shrink-0 bg-sky-500/20 px-2 py-1 rounded-lg border border-sky-400/30">
-                        Open <ArrowRight className="w-3 h-3" />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold text-white truncate">
+                          {displayName}
+                        </span>
+                        <span className="text-[10px] text-slate-300 truncate">
+                          Code: <span className="font-mono text-sky-300 font-bold">{r.code}</span> · {r.fileCount || 0} files · {formatFileSize(r.totalBytes || 0)}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-sky-400 group-hover/item:text-sky-300 flex items-center gap-1 shrink-0 bg-sky-500/20 px-2 py-1 rounded-lg border border-sky-400/30">
+                      Open <ArrowRight className="w-3 h-3" />
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Subtle Divider */}

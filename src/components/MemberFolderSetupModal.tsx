@@ -48,29 +48,42 @@ export const MemberFolderSetupModal: React.FC<MemberFolderSetupModalProps> = ({
     }
   }, [defaultName]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = (e?: React.FormEvent | React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     const finalName = nickname.trim() || getRandomNickname();
     onSaveProfile(finalName, assignedColor);
+    onClose?.();
   };
 
-  const handleClose = () => {
+  const handleClose = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     const finalName = nickname.trim() || getRandomNickname();
     onSaveProfile(finalName, assignedColor);
     onClose?.();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-md animate-in fade-in duration-200">
+    <div 
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-in fade-in duration-200"
+      onClick={(e) => e.stopPropagation()}
+    >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -10 }}
         transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="w-full max-w-sm bg-slate-900/65 sm:bg-slate-900/70 border border-white/20 rounded-3xl p-6 shadow-2xl text-white relative overflow-hidden backdrop-blur-3xl"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm bg-slate-900/90 sm:bg-slate-900/95 border border-white/20 rounded-3xl p-6 shadow-2xl text-white relative overflow-hidden backdrop-blur-3xl"
       >
         {!isMandatory && onClose && (
           <button
+            type="button"
             onClick={handleClose}
             className="absolute top-4 right-4 text-slate-400 hover:text-white text-xs font-semibold px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
           >
@@ -102,7 +115,10 @@ export const MemberFolderSetupModal: React.FC<MemberFolderSetupModalProps> = ({
               </label>
               <button
                 type="button"
-                onClick={() => setNickname(getRandomNickname())}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setNickname(getRandomNickname());
+                }}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-400 hover:text-sky-300 transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3 h-3" />
@@ -116,7 +132,7 @@ export const MemberFolderSetupModal: React.FC<MemberFolderSetupModalProps> = ({
               placeholder="e.g. Alex, Rahul, Sam..."
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
-              className="w-full px-4 py-3 bg-black/35 backdrop-blur-md border border-white/20 rounded-xl text-white placeholder-slate-500 font-semibold text-sm focus:outline-none focus:border-sky-400 focus:bg-black/45 transition-all shadow-inner"
+              className="w-full px-4 py-3 bg-black/45 border border-white/25 rounded-xl text-white placeholder-slate-500 font-semibold text-sm focus:outline-none focus:border-sky-400 focus:bg-black/60 transition-all shadow-inner"
               autoFocus
             />
           </div>
@@ -125,6 +141,7 @@ export const MemberFolderSetupModal: React.FC<MemberFolderSetupModalProps> = ({
           <button
             id="btn-continue-member-folder"
             type="submit"
+            onClick={handleSubmit}
             disabled={!nickname.trim()}
             className="w-full py-3.5 px-5 rounded-xl font-bold text-sm text-white transition-all cursor-pointer bg-sky-500 hover:bg-sky-400 active:bg-sky-600 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-sky-500/30 flex items-center justify-center gap-2"
           >

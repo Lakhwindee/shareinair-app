@@ -854,7 +854,10 @@ export default function App() {
     return false;
   };
 
-  const handleSaveMemberFolder = async (nickname: string, color: string) => {
+  const handleSaveMemberFolder = (nickname: string, color: string) => {
+    // Close modal immediately so UI never blocks
+    setShowFolderSetupModal(false);
+
     const isHost = userRole !== 'receiver';
     const updatedMember = {
       ...currentMember,
@@ -868,29 +871,9 @@ export default function App() {
     if (activeRoom) {
       try {
         localStorage.setItem(`airshare_folder_setup_${activeRoom.code}`, 'true');
+        localStorage.setItem(`shareinair_folder_setup_${activeRoom.code}`, 'true');
 
-        // 1. Sync member with backend server
-        await fetch(`/api/rooms/${activeRoom.code}/members`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: updatedMember.id,
-            name: updatedMember.name,
-            color: updatedMember.color,
-            isHost: isHost,
-            allowMemberUploads: activeRoom.allowMemberUploads,
-          }),
-        }).catch(() => {});
-
-        // 2. Sync member in Firestore
-        await joinMemberInFirestore(activeRoom.code, {
-          id: updatedMember.id,
-          name: updatedMember.name,
-          color: updatedMember.color,
-          isHost: isHost,
-        }).catch(() => {});
-
-        // 3. Immediately update local state so folder shows up instantly
+        // Immediately update local activeRoom state so folder shows up instantly
         setActiveRoom((prev) => {
           if (!prev) return null;
           const existing = prev.members || [];
@@ -921,11 +904,36 @@ export default function App() {
             : `"${updatedMember.name}'s Folder" is ready! You can now upload files directly into your folder.`,
           'success'
         );
+
+        // Run network sync in background
+        (async () => {
+          try {
+            await fetch(`/api/rooms/${activeRoom.code}/members`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: updatedMember.id,
+                name: updatedMember.name,
+                color: updatedMember.color,
+                isHost: isHost,
+                allowMemberUploads: activeRoom.allowMemberUploads,
+              }),
+            });
+          } catch {}
+
+          try {
+            await joinMemberInFirestore(activeRoom.code, {
+              id: updatedMember.id,
+              name: updatedMember.name,
+              color: updatedMember.color,
+              isHost: isHost,
+            });
+          } catch {}
+        })();
       } catch (err) {
         console.warn('Could not save member profile:', err);
       }
     }
-    setShowFolderSetupModal(false);
   };
 
   const handleRegenerateCode = async () => {
