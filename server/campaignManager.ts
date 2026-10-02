@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import sharp from 'sharp';
 
 const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
 const ADMIN_DATA_DIR = path.join(UPLOADS_DIR, 'admin_meta');
@@ -255,13 +256,32 @@ export function recordClick(id: string): void {
 
 /**
  * Save an uploaded visual file and return its permanent public URL (/uploads/campaigns/...)
+ * Automatically converts iPhone HEIC/HEIF photos to high-compatibility universal JPEG.
  */
-export function saveUploadedVisual(buffer: Buffer, originalName?: string, mimeType?: string): string {
+export async function saveUploadedVisual(buffer: Buffer, originalName?: string, mimeType?: string): Promise<string> {
+  const isHeic = 
+    originalName?.toLowerCase().endsWith('.heic') || 
+    originalName?.toLowerCase().endsWith('.heif') ||
+    mimeType?.includes('heic') ||
+    mimeType?.includes('heif');
+
+  if (isHeic) {
+    try {
+      const convertedBuffer = await sharp(buffer).jpeg({ quality: 92 }).toBuffer();
+      const filename = `ad_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.jpg`;
+      const targetPath = path.join(CAMPAIGNS_DIR, filename);
+      fs.writeFileSync(targetPath, convertedBuffer);
+      return `/uploads/campaigns/${filename}`;
+    } catch (err) {
+      console.warn('Could not convert HEIC with sharp, saving original buffer:', err);
+    }
+  }
+
   const ext = mimeType?.includes('png')
     ? '.png'
     : mimeType?.includes('webp')
     ? '.webp'
-    : path.extname(originalName || '.jpg') || '.jpg';
+    : path.extname(originalName || '.jpg').toLowerCase() || '.jpg';
     
   const filename = `ad_${Date.now()}_${crypto.randomBytes(6).toString('hex')}${ext}`;
   const targetPath = path.join(CAMPAIGNS_DIR, filename);
@@ -271,7 +291,7 @@ export function saveUploadedVisual(buffer: Buffer, originalName?: string, mimeTy
   return `/uploads/campaigns/${filename}`;
 }
 
-export function saveUploadedVisualBase64(base64Data: string, originalName?: string): string {
+export async function saveUploadedVisualBase64(base64Data: string, originalName?: string): Promise<string> {
   const matches = base64Data.match(/^data:image\/([a-zA-Z0-9+\/.-]+);base64,(.+)$/) || base64Data.match(/^data:(.+);base64,(.+)$/);
   const rawBase64 = matches ? matches[2] : base64Data.replace(/^data:.*;base64,/, '');
   const buffer = Buffer.from(rawBase64, 'base64');

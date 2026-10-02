@@ -785,7 +785,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
             {/* TAB 1: CREATE FLIGHT */}
             {activeTab === 'create_campaign' && (
-              <form onSubmit={handleCreateCampaign} className="space-y-6">
+              <form noValidate onSubmit={handleCreateCampaign} className="space-y-6">
                 <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm flex items-start gap-4">
                   <div className="p-3 rounded-2xl bg-amber-100 text-amber-900 shrink-0">
                     <Sparkles className="w-6 h-6" />
@@ -1021,13 +1021,13 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         </label>
                         <div className="flex gap-2">
                           <input
-                            type="url"
+                            type="text"
                             value={imageUrl}
                             onChange={(e) => {
                               setImageUrl(e.target.value);
                               setSelectedPresetId('url-custom');
                             }}
-                            placeholder="https://yourbrand.com/campaign-wallpaper.jpg"
+                            placeholder="https://yourbrand.com/campaign-wallpaper.jpg or /uploads/..."
                             className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm font-mono"
                           />
                         </div>

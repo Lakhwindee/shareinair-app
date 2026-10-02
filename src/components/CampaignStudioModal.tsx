@@ -752,7 +752,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
               <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-7 space-y-6 bg-[#fbf9f5]">
                 {/* ----------------- TAB 1: CREATE & LAUNCH NEW CAMPAIGN ----------------- */}
                 {activeTab === 'create_campaign' && (
-                  <form onSubmit={handleCreateCampaign} className="space-y-6">
+                  <form noValidate onSubmit={handleCreateCampaign} className="space-y-6">
                     {/* Intro Banner */}
                     <div className="p-4 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm flex items-start gap-3.5">
                       <div className="p-2.5 rounded-xl bg-amber-100 text-amber-900 shrink-0 mt-0.5">
@@ -986,13 +986,13 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                               Or Enter Direct Image URL
                             </label>
                             <input
-                              type="url"
+                              type="text"
                               value={imageUrl}
                               onChange={(e) => {
                                 setImageUrl(e.target.value);
                                 setSelectedPresetId('url-custom');
                               }}
-                              placeholder="https://yourbrand.com/campaign-wallpaper.jpg"
+                              placeholder="https://yourbrand.com/campaign-wallpaper.jpg or /uploads/..."
                               className="w-full px-3 py-2 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm font-mono"
                             />
                           </div>

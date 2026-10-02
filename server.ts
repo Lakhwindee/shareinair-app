@@ -3154,12 +3154,12 @@ async function startServer() {
   });
 
   // Upload artwork visual for ad wallpaper (supports multipart file or base64 JSON)
-  app.post("/api/campaigns/upload", upload.single("image"), (req, res) => {
+  app.post("/api/campaigns/upload", upload.single("image"), async (req, res) => {
     try {
       // 1. Multipart file upload
       if (req.file) {
         const fileBuffer = fs.readFileSync(req.file.path);
-        const imageUrl = saveUploadedVisual(fileBuffer, req.file.originalname, req.file.mimetype);
+        const imageUrl = await saveUploadedVisual(fileBuffer, req.file.originalname, req.file.mimetype);
         // Clean up temp file
         try { fs.unlinkSync(req.file.path); } catch {}
         return res.json({ success: true, imageUrl });
@@ -3168,7 +3168,7 @@ async function startServer() {
       // 2. Base64 payload upload
       const { imageBase64, filename } = req.body;
       if (imageBase64 && typeof imageBase64 === "string") {
-        const imageUrl = saveUploadedVisualBase64(imageBase64, filename);
+        const imageUrl = await saveUploadedVisualBase64(imageBase64, filename);
         return res.json({ success: true, imageUrl });
       }
 
