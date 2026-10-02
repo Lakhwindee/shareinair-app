@@ -24,9 +24,12 @@ import {
 import {
   PromotionCampaign,
   getAllActiveCampaigns,
+  getSavedUserCampaigns,
   saveUserCampaign,
   recordCampaignImpression,
   recordCampaignClick,
+  syncCampaignsFromServer,
+  FALLBACK_CAMPAIGN_WALLPAPER,
 } from '../data/promotions';
 import { StoryModal } from './StoryModal';
 import { CampaignStudioModal } from './CampaignStudioModal';
@@ -83,9 +86,16 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
   const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(() => getAllActiveCampaigns());
 
   useEffect(() => {
+    syncCampaignsFromServer().then(() => handleUpdate()).catch(() => {});
+
     const handleUpdate = () => {
       const updated = getAllActiveCampaigns();
       setCampaignsList(updated);
+      const userCamps = getSavedUserCampaigns();
+      if (userCamps.length > 0) {
+        onCampaignChange(0);
+        setProgress(0);
+      }
     };
 
     window.addEventListener('shareinair_campaigns_updated', handleUpdate);
@@ -268,7 +278,7 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
             transition={{ duration: 0.8, ease: 'easeInOut' }}
             className="absolute inset-0 bg-cover bg-center bg-no-repeat pointer-events-none"
             style={{
-              backgroundImage: `url(${currentCampaign.imageUrl})`,
+              backgroundImage: `url(${currentCampaign?.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER})`,
             }}
           />
         </AnimatePresence>

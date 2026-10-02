@@ -484,38 +484,157 @@ export const PROMOTION_CAMPAIGNS = INITIAL_PROMOTION_CAMPAIGNS;
 const USER_CAMPAIGNS_STORAGE_KEY = 'shareinair_user_campaigns_v2';
 const ADMIN_HOUSE_CAMPAIGNS_STORAGE_KEY = 'shareinair_admin_house_campaigns_v2';
 
+// In-memory cache for fast sync
+let cachedRemoteCampaigns: PromotionCampaign[] | null = null;
+let isFetchingRemote = false;
+
+// Default vibrant wallpaper fallback if visual is ever empty or missing
+export const FALLBACK_CAMPAIGN_WALLPAPER =
+  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop';
+
+/**
+ * Upload an artwork visual to the server and receive a permanent static URL
+ */
+export async function uploadCampaignVisual(
+  payload: File | { imageBase64: string; filename?: string }
+): Promise<{ success: boolean; imageUrl: string }> {
+  try {
+    let res: Response;
+    if (payload instanceof File) {
+      const formData = new FormData();
+      formData.append('image', payload);
+      res = await fetch('/api/campaigns/upload', {
+        method: 'POST',
+        body: formData,
+      });
+    } else {
+      res = await fetch('/api/campaigns/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    }
+    const data = await res.json();
+    if (data.success && data.imageUrl) {
+      return { success: true, imageUrl: data.imageUrl };
+    }
+    throw new Error(data.error || 'Upload failed');
+  } catch (err: any) {
+    console.error('Failed to upload campaign visual:', err);
+    throw err;
+  }
+}
+
+/**
+ * Fetch latest campaigns from the server and sync locally
+ */
+export async function syncCampaignsFromServer(): Promise<PromotionCampaign[]> {
+  if (isFetchingRemote) return cachedRemoteCampaigns || [];
+  isFetchingRemote = true;
+  try {
+    const res = await fetch('/api/campaigns');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.campaigns)) {
+        cachedRemoteCampaigns = data.campaigns.map((c: PromotionCampaign) => ({
+          ...c,
+          imageUrl: c.imageUrl && c.imageUrl.trim() ? c.imageUrl : FALLBACK_CAMPAIGN_WALLPAPER,
+        }));
+        // Separate user and house campaigns
+        const users = cachedRemoteCampaigns.filter((c) => c.isUserCreated);
+        const house = cachedRemoteCampaigns.filter((c) => !c.isUserCreated);
+        try {
+          if (users.length > 0) {
+            localStorage.setItem(USER_CAMPAIGNS_STORAGE_KEY, JSON.stringify(users));
+          }
+          if (house.length > 0) {
+            localStorage.setItem(ADMIN_HOUSE_CAMPAIGNS_STORAGE_KEY, JSON.stringify(house));
+          }
+        } catch {}
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('shareinair_campaigns_updated'));
+        }
+        return cachedRemoteCampaigns;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not sync campaigns from server:', err);
+  } finally {
+    isFetchingRemote = false;
+  }
+  return cachedRemoteCampaigns || [];
+}
+
+// Auto-trigger sync on client startup
+if (typeof window !== 'undefined') {
+  syncCampaignsFromServer().catch(() => {});
+}
+
 // -------------------------------------------------------------
 // USER CAMPAIGNS (Only user-created campaigns, never mixed with house ads)
 // -------------------------------------------------------------
 export function getSavedUserCampaigns(): PromotionCampaign[] {
-  try {
-    const raw = localStorage.getItem(USER_CAMPAIGNS_STORAGE_KEY);
-    if (!raw) {
-      // Legacy check
-      const legacyRaw = localStorage.getItem('airshare_custom_campaigns_v1');
-      if (legacyRaw) {
-        try {
-          const parsed = JSON.parse(legacyRaw);
-          return Array.isArray(parsed) ? parsed : [];
-        } catch {}
-      }
-      return [];
-    }
-    return JSON.parse(raw);
-  } catch {
-    return [];
+  let userList: PromotionCampaign[] = [];
+
+  // Check remote cache first
+  if (cachedRemoteCampaigns) {
+    userList = cachedRemoteCampaigns.filter((c) => c.isUserCreated);
   }
+
+  // If empty, check local storage
+  if (userList.length === 0) {
+    try {
+      const raw = localStorage.getItem(USER_CAMPAIGNS_STORAGE_KEY);
+      if (raw) {
+        userList = JSON.parse(raw);
+      }
+    } catch {
+      userList = [];
+    }
+  }
+
+  // Repair any broken image URLs so thumbnail is NEVER empty white
+  return userList.map((c) => ({
+    ...c,
+    imageUrl: c.imageUrl && c.imageUrl.trim() ? c.imageUrl : FALLBACK_CAMPAIGN_WALLPAPER,
+  }));
 }
 
 export function saveUserCampaign(campaign: PromotionCampaign): PromotionCampaign[] {
+  const sanitizedCampaign: PromotionCampaign = {
+    ...campaign,
+    isUserCreated: true,
+    imageUrl: campaign.imageUrl && campaign.imageUrl.trim() ? campaign.imageUrl : FALLBACK_CAMPAIGN_WALLPAPER,
+  };
+
   const existing = getSavedUserCampaigns();
-  const updated = [campaign, ...existing.filter((c) => c.id !== campaign.id)];
+  const updated = [sanitizedCampaign, ...existing.filter((c) => c.id !== campaign.id)];
+  
   try {
     localStorage.setItem(USER_CAMPAIGNS_STORAGE_KEY, JSON.stringify(updated));
-    // Trigger storage event so background and dashboards update immediately
-    window.dispatchEvent(new Event('shareinair_campaigns_updated'));
   } catch (err) {
     console.warn('Could not persist campaign locally:', err);
+  }
+
+  // Update remote cache
+  if (cachedRemoteCampaigns) {
+    cachedRemoteCampaigns = [
+      sanitizedCampaign,
+      ...cachedRemoteCampaigns.filter((c) => c.id !== campaign.id),
+    ];
+  }
+
+  // Sync to server API in background
+  try {
+    fetch('/api/campaigns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sanitizedCampaign),
+    }).catch((err) => console.warn('Server campaign save error:', err));
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('shareinair_campaigns_updated'));
   }
   return updated;
 }
@@ -525,8 +644,21 @@ export function deleteUserCampaign(campaignId: string): PromotionCampaign[] {
   const updated = existing.filter((c) => c.id !== campaignId);
   try {
     localStorage.setItem(USER_CAMPAIGNS_STORAGE_KEY, JSON.stringify(updated));
-    window.dispatchEvent(new Event('shareinair_campaigns_updated'));
   } catch {}
+
+  if (cachedRemoteCampaigns) {
+    cachedRemoteCampaigns = cachedRemoteCampaigns.filter((c) => c.id !== campaignId);
+  }
+
+  try {
+    fetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, {
+      method: 'DELETE',
+    }).catch(() => {});
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('shareinair_campaigns_updated'));
+  }
   return updated;
 }
 
@@ -597,6 +729,7 @@ export function resetAdminHouseCampaigns(): PromotionCampaign[] {
 // -------------------------------------------------------------
 export function recordCampaignImpression(campaignId: string): void {
   try {
+    fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/impression`, { method: 'POST' }).catch(() => {});
     // 1. Update user campaigns if exists
     const userCamps = getSavedUserCampaigns();
     let updatedUser = false;
@@ -631,6 +764,7 @@ export function recordCampaignImpression(campaignId: string): void {
 
 export function recordCampaignClick(campaignId: string): void {
   try {
+    fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/click`, { method: 'POST' }).catch(() => {});
     // 1. Update user campaigns if exists
     const userCamps = getSavedUserCampaigns();
     let updatedUser = false;

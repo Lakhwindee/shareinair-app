@@ -217,6 +217,55 @@ export async function updateAdminAnonymousUser(id: string, data: { status?: stri
   });
 }
 
+// Registered Signed-Up Users API
+export async function fetchAdminRegisteredUsers(): Promise<{ success: boolean; total: number; users: any[] }> {
+  return adminFetch<{ success: boolean; total: number; users: any[] }>('/api/admin/registered-users');
+}
+
+export async function updateAdminRegisteredUser(uid: string, data: Partial<any>): Promise<any> {
+  return adminFetch(`/api/admin/registered-users/${encodeURIComponent(uid)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteAdminRegisteredUser(uid: string): Promise<any> {
+  return adminFetch(`/api/admin/registered-users/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+  });
+}
+
+// Ad Campaigns API
+export async function fetchAdminCampaigns(): Promise<{
+  success: boolean;
+  total: number;
+  campaigns: any[];
+  userCampaigns: any[];
+  houseCampaigns: any[];
+}> {
+  return adminFetch('/api/admin/campaigns');
+}
+
+export async function saveAdminCampaignApi(campaign: any): Promise<any> {
+  return adminFetch('/api/admin/campaigns', {
+    method: 'POST',
+    body: JSON.stringify(campaign),
+  });
+}
+
+export async function updateAdminCampaignStatusApi(id: string, status: 'active' | 'paused'): Promise<any> {
+  return adminFetch(`/api/admin/campaigns/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function deleteAdminCampaignApi(id: string): Promise<any> {
+  return adminFetch(`/api/admin/campaigns/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 // Audit Logs API
 export async function fetchAdminAuditLogs(params: {
   q?: string;

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "test-flight-1",
+    "title": "Test Flight",
+    "isUserCreated": true,
+    "imageUrl": "/uploads/campaigns/ad_1790955639700_63eaea5f8f16.png",
+    "sponsorOrArtist": "Brand Test",
+    "category": "Tech",
+    "tagline": "Test",
+    "ctaText": "Test",
+    "ctaLink": "https://test.com",
+    "badge": "SPONSORED",
+    "status": "active",
+    "impressions": 10,
+    "clicks": 2,
+    "createdAt": 1727850000000
+  },
+  {
+    "id": "campaign-alpine-glow",
+    "title": "Alpine Glow & Emerald Lake",
+    "subtitle": "High-Altitude Wilderness Collection",
+    "sponsorOrArtist": "National Park Photography Collective",
+    "category": "Nature & Wilderness",
+    "tagline": "Discover the untamed majesty of glacial mountain ranges.",
+    "description": "Captured during the golden hour in the Canadian Rockies. This panoramic photograph celebrates untouched wilderness, glacial crystal waters, and pristine mountain air.",
+    "author": {
+      "name": "Elena Rostova",
+      "handle": "@elenarostova",
+      "location": "Banff National Park, Canada",
+      "role": "Master Landscape Artist"
+    },
+    "ctaText": "Explore Collection",
+    "ctaLink": "https://unsplash.com",
+    "badge": "CURATED SPOTLIGHT",
+    "imageUrl": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop",
+    "status": "active",
+    "impressions": 4890,
+    "clicks": 342,
+    "createdAt": 1718000000000,
+    "specs": {
+      "medium": "Medium Format Digital Capture (8K)",
+      "curatedBy": "AirShare Editorial Board",
+      "edition": "Official Launch Showcase"
+    }
+  },
+  {
+    "id": "campaign-aurora-borealis",
+    "title": "Arctic Aurora & Glacial Fjords",
+    "subtitle": "Northern Skies Astronomy Project",
+    "sponsorOrArtist": "Nordic Light Observatory",
+    "category": "Celestial & Arctic",
+    "tagline": "Solar winds colliding with the Earth’s magnetosphere.",
+    "description": "A mesmerizing dance of vibrant green and violet geomagnetic light cascading over snow-dusted Lofoten peaks. An emblem of nocturnal solitude and awe.",
+    "author": {
+      "name": "Magnus Lindholm",
+      "handle": "@magnus_arctic",
+      "location": "Tromsø, Norway",
+      "role": "Astrophotographer & Polar Guide"
+    },
+    "ctaText": "View Sky Almanac",
+    "ctaLink": "https://unsplash.com",
+    "badge": "EDITORIAL CHOICE",
+    "imageUrl": "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?q=85&w=2560&auto=format&fit=crop",
+    "status": "active",
+    "impressions": 6120,
+    "clicks": 521,
+    "createdAt": 1718100000000,
+    "specs": {
+      "medium": "Long-Exposure Astro Photography (30s @ f/1.4)",
+      "curatedBy": "AirShare Editorial Board",
+      "edition": "Aurora Series Vol. 1"
+    }
+  },
+  {
+    "id": "campaign-kyoto-pagoda",
+    "title": "Kyoto Golden Hour Pagoda",
+    "subtitle": "Heritage & Sacred Spaces Series",
+    "sponsorOrArtist": "Kyoto Cultural Heritage Guild",
+    "category": "Culture & Architecture",
+    "tagline": "Timeless spiritual stillness surrounded by Japanese maple foliage.",
+    "description": "Centuries of contemplation echoed through traditional woodwork, tiled eaves, and autumn hues. A tribute to harmony between handcrafted design and natural landscape.",
+    "author": {
+      "name": "Kenji Takahashi",
+      "handle": "@kenji_kyoto",
+      "location": "Higashiyama, Kyoto, Japan",
+      "role": "Heritage Architect & Photographer"
+    },
+    "ctaText": "Discover Kyoto Stories",
+    "ctaLink": "https://unsplash.com",
+    "badge": "CULTURAL HERITAGE",
+    "imageUrl": "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?q=85&w=2560&auto=format&fit=crop",
+    "status": "active",
+    "impressions": 3950,
+    "clicks": 298,
+    "createdAt": 1718200000000,
+    "specs": {
+      "medium": "Leica Summilux Prime Capture",
+      "curatedBy": "AirShare Editorial Board",
+      "edition": "Sacred Architecture Portfolio"
+    }
+  }
+]

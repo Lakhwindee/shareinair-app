@@ -5,14 +5,18 @@ import { AdminConfirmModal } from '../AdminConfirmModal';
 
 interface MembersTabProps {
   members: any[];
+  registeredUsersCount?: number;
   isLoading: boolean;
   onRefresh: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 export const MembersTab: React.FC<MembersTabProps> = ({
   members,
+  registeredUsersCount = 0,
   isLoading,
   onRefresh,
+  onNavigateTab,
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [kickConfirm, setKickConfirm] = useState<{
@@ -65,6 +69,31 @@ export const MembersTab: React.FC<MembersTabProps> = ({
 
   return (
     <div className="space-y-5 animate-in fade-in duration-150">
+      {/* Helpful Switcher Banner */}
+      <div className="p-4 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-xl bg-amber-500/20 text-amber-700 shrink-0">
+            <UserCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold text-slate-900">Looking for Signed-Up Platform Accounts?</h4>
+            <p className="text-[11px] text-slate-500">
+              This tab displays temporary room session peers. To view permanent signed-up user accounts ({registeredUsersCount}), switch to Users & Signups.
+            </p>
+          </div>
+        </div>
+        {onNavigateTab && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('users')}
+            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shrink-0 transition-colors shadow-xs flex items-center justify-center gap-1 cursor-pointer self-start sm:self-auto"
+          >
+            <span>View {registeredUsersCount} Signed-Up Users</span>
+            <span>&rarr;</span>
+          </button>
+        )}
+      </div>
+
       {/* Top Filter and Search Bar */}
       <div className="flex items-center justify-between gap-3 p-4 bg-white border border-slate-200/80 rounded-2xl shadow-xs">
         <div className="relative flex-1">

@@ -29,7 +29,18 @@ import {
   getAnonymousUsersList,
   updateAnonymousUserStatus,
   reconcileAnonymousStorage,
+  getRegisteredUsersList,
+  updateRegisteredUser,
+  deleteRegisteredUser,
 } from './adminManager.ts';
+import {
+  getAllCampaigns,
+  getUserCampaigns,
+  getHouseCampaigns,
+  saveCampaign,
+  deleteCampaign,
+  updateCampaignStatus,
+} from './campaignManager.ts';
 import type { AdminSession } from './adminManager.ts';
 
 export function createAdminRouter(
@@ -1118,6 +1129,118 @@ export function createAdminRouter(
       severity: 'warning',
     });
     res.json({ success: true, user: updated });
+  });
+
+  // GET /api/admin/registered-users
+  router.get('/registered-users', requireAdmin, (_req: Request, res: Response) => {
+    const users = getRegisteredUsersList();
+    res.json({ success: true, total: users.length, users });
+  });
+
+  // PATCH /api/admin/registered-users/:uid
+  router.patch('/registered-users/:uid', requireAdmin, (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { uid } = req.params;
+    const updates = req.body;
+    const updated = updateRegisteredUser(uid, updates);
+    if (!updated) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    logAuditEvent({
+      actor: session.email,
+      action: 'UPDATE_REGISTERED_USER',
+      targetType: 'user',
+      targetId: uid,
+      details: `Updated registered user ${uid} (${updated.email}): ${JSON.stringify(updates)}`,
+      severity: 'warning',
+    });
+    res.json({ success: true, user: updated });
+  });
+
+  // DELETE /api/admin/registered-users/:uid
+  router.delete('/registered-users/:uid', requireAdmin, (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { uid } = req.params;
+    const ok = deleteRegisteredUser(uid);
+    if (!ok) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    logAuditEvent({
+      actor: session.email,
+      action: 'DELETE_REGISTERED_USER',
+      targetType: 'user',
+      targetId: uid,
+      details: `Deleted user record ${uid}`,
+      severity: 'critical',
+    });
+    res.json({ success: true, message: 'User deleted successfully' });
+  });
+
+  // GET /api/admin/campaigns
+  router.get('/campaigns', requireAdmin, (_req: Request, res: Response) => {
+    const all = getAllCampaigns();
+    const userCampaigns = getUserCampaigns();
+    const houseCampaigns = getHouseCampaigns();
+    res.json({ success: true, total: all.length, campaigns: all, userCampaigns, houseCampaigns });
+  });
+
+  // POST /api/admin/campaigns
+  router.post('/campaigns', requireAdmin, (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const campaign = req.body;
+    if (!campaign || !campaign.id || !campaign.title) {
+      res.status(400).json({ error: 'Invalid campaign payload' });
+      return;
+    }
+    const updated = saveCampaign(campaign);
+    logAuditEvent({
+      actor: session.email,
+      action: 'SAVE_CAMPAIGN',
+      targetType: 'system',
+      targetId: campaign.id,
+      details: `Saved campaign "${campaign.title}"`,
+      severity: 'info',
+    });
+    res.json({ success: true, campaigns: updated });
+  });
+
+  // PATCH /api/admin/campaigns/:id/status
+  router.patch('/campaigns/:id/status', requireAdmin, (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { id } = req.params;
+    const { status } = req.body;
+    const updated = updateCampaignStatus(id, status === 'paused' ? 'paused' : 'active');
+    if (!updated) {
+      res.status(404).json({ error: 'Campaign not found' });
+      return;
+    }
+    logAuditEvent({
+      actor: session.email,
+      action: 'UPDATE_CAMPAIGN_STATUS',
+      targetType: 'system',
+      targetId: id,
+      details: `Changed campaign "${updated.title}" status to ${updated.status}`,
+      severity: 'info',
+    });
+    res.json({ success: true, campaign: updated });
+  });
+
+  // DELETE /api/admin/campaigns/:id
+  router.delete('/campaigns/:id', requireAdmin, (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { id } = req.params;
+    const updated = deleteCampaign(id);
+    logAuditEvent({
+      actor: session.email,
+      action: 'DELETE_CAMPAIGN',
+      targetType: 'system',
+      targetId: id,
+      details: `Deleted campaign ${id}`,
+      severity: 'warning',
+    });
+    res.json({ success: true, campaigns: updated });
   });
 
   // GET /api/admin/storage/reconciliation

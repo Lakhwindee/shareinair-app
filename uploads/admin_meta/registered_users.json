@@ -1,0 +1,19 @@
+[
+  {
+    "uid": "test_user_1",
+    "email": "manindersinghjudge@gmail.com",
+    "displayName": "Maninder Singh",
+    "photoURL": null,
+    "plan": "pro",
+    "storageUsedBytes": 0,
+    "storageLimitBytes": 2147483648000,
+    "totalTransfersCount": 0,
+    "roomsCreatedCount": 0,
+    "createdAt": 1790955626226,
+    "lastLoginAt": 1790955626226,
+    "status": "active",
+    "role": "admin",
+    "ipAddress": "127.0.0.1",
+    "userAgent": "curl/7.88.1"
+  }
+]

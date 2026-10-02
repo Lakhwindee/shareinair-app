@@ -4,6 +4,7 @@ import {
   FileText,
   HardDrive,
   Users,
+  UserCheck,
   Download,
   Activity,
   ArrowUpRight,
@@ -21,6 +22,7 @@ import { AdminDashboardStats } from '../../../types/admin';
 
 interface DashboardTabProps {
   stats: AdminDashboardStats | null;
+  registeredUsersCount?: number;
   isLoading: boolean;
   onRefresh: () => void;
   onNavigateTab: (tab: string, filter?: string) => void;
@@ -28,6 +30,7 @@ interface DashboardTabProps {
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
   stats,
+  registeredUsersCount = 0,
   isLoading,
   onRefresh,
   onNavigateTab,
@@ -167,8 +170,29 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
       </div>
 
-      {/* 3. FOUR KPI CARDS (CLEAN WHITE CARDS WITH VIBRANT COLOR ACCENTS) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 3. FIVE KPI CARDS (CLEAN WHITE CARDS WITH VIBRANT COLOR ACCENTS) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        {/* Registered Users & Signups */}
+        <div 
+          onClick={() => onNavigateTab('users')}
+          className="p-5 bg-gradient-to-br from-amber-50/60 to-white hover:bg-amber-50/80 border-2 border-amber-200/90 hover:border-amber-400 rounded-2xl transition-all cursor-pointer group shadow-xs hover:shadow-md"
+        >
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-bold text-amber-900">Signed-Up Users</span>
+            <div className="p-2.5 bg-amber-100 text-amber-700 rounded-xl group-hover:scale-110 transition-transform">
+              <UserCheck className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-black text-slate-900 tracking-tight">{registeredUsersCount}</span>
+            <span className="text-xs font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">accounts</span>
+          </div>
+          <div className="mt-2 text-[11px] text-amber-700/90 flex items-center justify-between">
+            <span>Google & Email signups</span>
+            <span className="font-bold underline text-amber-800 group-hover:translate-x-0.5 transition-transform">View →</span>
+          </div>
+        </div>
+
         {/* Active Rooms */}
         <div 
           onClick={() => onNavigateTab('rooms')}
@@ -236,7 +260,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           className="p-5 bg-white hover:bg-slate-50/60 border border-slate-200/80 hover:border-emerald-200 rounded-2xl transition-all cursor-pointer group shadow-xs hover:shadow-md"
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold text-slate-500">Connected Members</span>
+            <span className="text-xs font-bold text-slate-500">Room Peers (P2P)</span>
             <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl group-hover:scale-110 transition-transform">
               <Users className="w-4 h-4" />
             </div>
@@ -246,7 +270,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <span className="text-xs text-slate-500">live sockets</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500">
-            {ov.totalMembers} all-time room peers
+            {ov.totalMembers} total transfer participants
           </div>
         </div>
       </div>

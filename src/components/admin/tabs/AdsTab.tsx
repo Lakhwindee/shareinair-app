@@ -36,7 +36,16 @@ import {
   toggleAdminHouseCampaign,
   resetAdminHouseCampaigns,
   getAllActiveCampaigns,
+  syncCampaignsFromServer,
+  uploadCampaignVisual,
+  FALLBACK_CAMPAIGN_WALLPAPER,
 } from '../../../data/promotions';
+import {
+  fetchAdminCampaigns,
+  updateAdminCampaignStatusApi,
+  deleteAdminCampaignApi,
+  saveAdminCampaignApi,
+} from '../../../services/adminApi';
 
 interface AdsTabProps {
   isLoading: boolean;
@@ -47,15 +56,19 @@ interface AdsTabProps {
 type SubTab = 'house_wallpapers' | 'user_campaigns' | 'shuffler_simulator';
 
 export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdmin }) => {
-  const [activeSubTab, setActiveSubTab] = useState<SubTab>('house_wallpapers');
   const [houseCampaigns, setHouseCampaigns] = useState<PromotionCampaign[]>(() => getAdminHouseCampaigns());
   const [userCampaigns, setUserCampaigns] = useState<PromotionCampaign[]>(() => getSavedUserCampaigns());
   const [currentPlaylist, setCurrentPlaylist] = useState<PromotionCampaign[]>(() => getAllActiveCampaigns());
+  const [activeSubTab, setActiveSubTab] = useState<SubTab>(() => {
+    const saved = getSavedUserCampaigns();
+    return saved.length > 0 ? 'user_campaigns' : 'house_wallpapers';
+  });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Creator state
   const [isCreating, setIsCreating] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [title, setTitle] = useState('');
   const [sponsor, setSponsor] = useState('ShareInAir Editorial');
   const [category, setCategory] = useState('Curated Showcase');
@@ -66,21 +79,40 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
   const [badge, setBadge] = useState('CURATED');
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // Sync state
-  const reloadData = () => {
+  // Sync state from server API with local storage fallback
+  const reloadData = async () => {
+    try {
+      const res = await fetchAdminCampaigns();
+      if (res && res.success && Array.isArray(res.campaigns)) {
+        if (Array.isArray(res.userCampaigns)) {
+          setUserCampaigns(res.userCampaigns);
+        }
+        if (Array.isArray(res.houseCampaigns)) {
+          setHouseCampaigns(res.houseCampaigns);
+        }
+        setCurrentPlaylist(res.campaigns);
+        return;
+      }
+    } catch {
+      // Fallback to local synchronization
+    }
+    await syncCampaignsFromServer().catch(() => {});
     setHouseCampaigns(getAdminHouseCampaigns());
     setUserCampaigns(getSavedUserCampaigns());
     setCurrentPlaylist(getAllActiveCampaigns());
   };
 
   useEffect(() => {
-    const handleUpdate = () => reloadData();
+    reloadData();
+    const handleUpdate = () => {
+      reloadData();
+    };
     window.addEventListener('shareinair_campaigns_updated', handleUpdate);
     return () => window.removeEventListener('shareinair_campaigns_updated', handleUpdate);
   }, []);
 
   // Handle local image file upload for admin wallpaper
-  const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -89,22 +121,35 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
       return;
     }
 
-    if (file.size > 15 * 1024 * 1024) {
-      setUploadError('Image size exceeds 15MB. Please choose a smaller visual.');
+    if (file.size > 25 * 1024 * 1024) {
+      setUploadError('Image size exceeds 25MB. Please choose a smaller visual.');
       return;
     }
 
     setUploadError(null);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const base64 = event.target?.result as string;
-      setImageUrl(base64);
-    };
-    reader.readAsDataURL(file);
+    setIsUploadingImage(true);
+
+    try {
+      const res = await uploadCampaignVisual(file);
+      if (res.success && res.imageUrl) {
+        setImageUrl(res.imageUrl);
+      }
+    } catch {
+      // Fallback to reader
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const base64 = event.target?.result as string;
+        setImageUrl(base64);
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      setIsUploadingImage(false);
+      e.target.value = '';
+    }
   };
 
   // Create house wallpaper campaign
-  const handleCreateHouseCampaign = (e: React.FormEvent) => {
+  const handleCreateHouseCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !sponsor.trim() || !imageUrl.trim()) {
       alert('Please provide a campaign title, brand/artist name, and image.');
@@ -136,43 +181,59 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
       plan: 'takeover',
     };
 
+    try {
+      await saveAdminCampaignApi(newCamp);
+    } catch {}
     saveAdminHouseCampaign(newCamp);
-    reloadData();
+    await reloadData();
     setIsCreating(false);
     setTitle('');
     setDescription('');
     onRefresh();
   };
 
-  const handleToggleHouseStatus = (camp: PromotionCampaign) => {
+  const handleToggleHouseStatus = async (camp: PromotionCampaign) => {
+    const nextStatus: 'active' | 'paused' = camp.status === 'paused' ? 'active' : 'paused';
+    try {
+      await updateAdminCampaignStatusApi(camp.id, nextStatus);
+    } catch {}
     toggleAdminHouseCampaign(camp.id);
-    reloadData();
+    await reloadData();
   };
 
-  const handleDeleteHouse = (id: string) => {
+  const handleDeleteHouse = async (id: string) => {
     if (!confirm('Are you sure you want to delete this admin house wallpaper?')) return;
+    try {
+      await deleteAdminCampaignApi(id);
+    } catch {}
     deleteAdminHouseCampaign(id);
-    reloadData();
+    await reloadData();
   };
 
-  const handleResetHouseDefaults = () => {
+  const handleResetHouseDefaults = async () => {
     if (!confirm('Restore the default curated wallpaper collection?')) return;
     resetAdminHouseCampaigns();
-    reloadData();
+    await reloadData();
   };
 
   // User campaigns management
-  const handleToggleUserStatus = (camp: PromotionCampaign) => {
+  const handleToggleUserStatus = async (camp: PromotionCampaign) => {
     const nextStatus: 'active' | 'paused' = camp.status === 'paused' ? 'active' : 'paused';
     const updated: PromotionCampaign = { ...camp, status: nextStatus };
+    try {
+      await updateAdminCampaignStatusApi(camp.id, nextStatus);
+    } catch {}
     saveUserCampaign(updated);
-    reloadData();
+    await reloadData();
   };
 
-  const handleDeleteUserCampaign = (id: string) => {
+  const handleDeleteUserCampaign = async (id: string) => {
     if (!confirm('Are you sure you want to remove this advertiser-submitted campaign?')) return;
+    try {
+      await deleteAdminCampaignApi(id);
+    } catch {}
     deleteUserCampaign(id);
-    reloadData();
+    await reloadData();
   };
 
   const activeUserCount = userCampaigns.filter((c) => c.status !== 'paused').length;
@@ -229,7 +290,15 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
 
         {/* 3 Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-800/80">
-          <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('house_wallpapers')}
+            className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+              activeSubTab === 'house_wallpapers'
+                ? 'bg-slate-900 border-indigo-500/60 shadow-md shadow-indigo-950/50'
+                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+            }`}
+          >
             <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center shrink-0">
               <ImageIcon className="w-5 h-5" />
             </div>
@@ -237,19 +306,35 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               <div className="text-lg font-bold text-white font-mono">{activeHouseCount} Active</div>
               <div className="text-[11px] text-slate-400">Admin House Wallpapers</div>
             </div>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('user_campaigns')}
+            className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+              activeSubTab === 'user_campaigns'
+                ? 'bg-slate-900 border-amber-500/60 shadow-md shadow-amber-950/50'
+                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+            }`}
+          >
             <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
               <Megaphone className="w-5 h-5" />
             </div>
             <div>
               <div className="text-lg font-bold text-amber-300 font-mono">{activeUserCount} Live</div>
-              <div className="text-[11px] text-slate-400">User-Submitted Ads</div>
+              <div className="text-[11px] text-slate-400">User-Submitted Ads ({userCampaigns.length})</div>
             </div>
-          </div>
+          </button>
 
-          <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('shuffler_simulator')}
+            className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+              activeSubTab === 'shuffler_simulator'
+                ? 'bg-slate-900 border-emerald-500/60 shadow-md shadow-emerald-950/50'
+                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+            }`}
+          >
             <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
               <Shuffle className="w-5 h-5" />
             </div>
@@ -263,7 +348,7 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               </div>
               <div className="text-[11px] text-slate-400">Current Shuffler Mode</div>
             </div>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -653,9 +738,12 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
                           <td className="px-5 py-4">
                             <div className="flex items-center gap-3">
                               <img
-                                src={camp.imageUrl}
+                                src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
                                 alt={camp.title}
-                                className="w-12 h-9 rounded-lg object-cover border border-slate-700 shrink-0"
+                                onError={(e) => {
+                                  (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
+                                }}
+                                className="w-12 h-9 rounded-lg object-cover border border-slate-700 shrink-0 bg-slate-950"
                               />
                               <div>
                                 <div className="font-bold text-white flex items-center gap-2">

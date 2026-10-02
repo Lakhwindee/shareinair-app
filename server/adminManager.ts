@@ -18,6 +18,26 @@ const ANNOUNCEMENTS_FILE = path.join(ADMIN_DATA_DIR, 'announcements.json');
 const SESSIONS_FILE = path.join(ADMIN_DATA_DIR, 'sessions.json');
 const METRICS_FILE = path.join(ADMIN_DATA_DIR, 'metrics.json');
 const ANONYMOUS_USERS_FILE = path.join(ADMIN_DATA_DIR, 'anonymous_users.json');
+const REGISTERED_USERS_FILE = path.join(ADMIN_DATA_DIR, 'registered_users.json');
+
+export interface RegisteredUser {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string | null;
+  plan: 'free' | 'pro' | 'business' | 'agency' | 'enterprise' | string;
+  storageUsedBytes: number;
+  storageLimitBytes: number;
+  totalTransfersCount?: number;
+  roomsCreatedCount?: number;
+  createdAt: number;
+  lastLoginAt: number;
+  status: 'active' | 'suspended' | 'blocked';
+  role?: string;
+  phone?: string;
+  ipAddress?: string;
+  userAgent?: string;
+}
 
 export interface AnonymousUser {
   anonymousUserId: string;
@@ -146,6 +166,7 @@ let adminUsers: AdminUser[] = [];
 let activeSessions: Map<string, AdminSession> = new Map();
 let auditLogs: AdminAuditLog[] = [];
 let anonymousUsersMap: Map<string, AnonymousUser> = new Map();
+let registeredUsersMap: Map<string, RegisteredUser> = new Map();
 let rateLimitHits: Map<string, { count: number; resetAt: number }> = new Map();
 
 let appSettings: AdminAppSettings = {
@@ -292,6 +313,15 @@ export function initAdminStore(): void {
   anonymousUsersMap.clear();
   for (const u of loadedAnon) {
     anonymousUsersMap.set(u.anonymousUserId, u);
+  }
+
+  // Load registered users
+  const loadedReg = safeReadJson<RegisteredUser[]>(REGISTERED_USERS_FILE, []);
+  registeredUsersMap.clear();
+  for (const u of loadedReg) {
+    if (u && u.uid) {
+      registeredUsersMap.set(u.uid, u);
+    }
   }
 }
 
@@ -725,3 +755,60 @@ export function reconcileAnonymousStorage(rooms: Map<string, any>): Array<{ anon
   }
   return discrepancies;
 }
+
+// -------------------------------------------------------------
+// REGISTERED SIGNED-UP USERS MANAGEMENT
+// -------------------------------------------------------------
+export function syncRegisteredUser(user: Partial<RegisteredUser> & { uid: string }): RegisteredUser {
+  const existing = registeredUsersMap.get(user.uid);
+  const now = Date.now();
+  const quotaBytes = user.storageLimitBytes || (user.plan === 'pro' ? 2000 * 1024 * 1024 * 1024 : 10 * 1024 * 1024 * 1024);
+  
+  const isSuperAdminEmail = (user.email || '').trim().toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL.toLowerCase();
+
+  const updated: RegisteredUser = {
+    uid: user.uid,
+    email: user.email || existing?.email || '',
+    displayName: user.displayName || existing?.displayName || (user.email ? user.email.split('@')[0] : 'User'),
+    photoURL: user.photoURL !== undefined ? user.photoURL : (existing?.photoURL || null),
+    plan: (user.plan as any) || existing?.plan || 'free',
+    storageUsedBytes: user.storageUsedBytes !== undefined ? user.storageUsedBytes : (existing?.storageUsedBytes || 0),
+    storageLimitBytes: quotaBytes,
+    totalTransfersCount: user.totalTransfersCount !== undefined ? user.totalTransfersCount : (existing?.totalTransfersCount || 0),
+    roomsCreatedCount: user.roomsCreatedCount !== undefined ? user.roomsCreatedCount : (existing?.roomsCreatedCount || 0),
+    createdAt: existing?.createdAt || user.createdAt || now,
+    lastLoginAt: now,
+    status: existing?.status || 'active',
+    role: existing?.role || (isSuperAdminEmail ? 'admin' : 'member'),
+    phone: user.phone || existing?.phone,
+    ipAddress: user.ipAddress || existing?.ipAddress,
+    userAgent: user.userAgent || existing?.userAgent,
+  };
+  
+  registeredUsersMap.set(user.uid, updated);
+  safeWriteJson(REGISTERED_USERS_FILE, Array.from(registeredUsersMap.values()));
+  return updated;
+}
+
+export function getRegisteredUsersList(): RegisteredUser[] {
+  return Array.from(registeredUsersMap.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+export function updateRegisteredUser(uid: string, updates: Partial<RegisteredUser>): RegisteredUser | null {
+  const user = registeredUsersMap.get(uid);
+  if (!user) return null;
+  const updated = { ...user, ...updates };
+  registeredUsersMap.set(uid, updated);
+  safeWriteJson(REGISTERED_USERS_FILE, Array.from(registeredUsersMap.values()));
+  return updated;
+}
+
+export function deleteRegisteredUser(uid: string): boolean {
+  if (registeredUsersMap.has(uid)) {
+    registeredUsersMap.delete(uid);
+    safeWriteJson(REGISTERED_USERS_FILE, Array.from(registeredUsersMap.values()));
+    return true;
+  }
+  return false;
+}
+

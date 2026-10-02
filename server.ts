@@ -13,7 +13,20 @@ import {
   recordAnonymousShare,
   checkRateLimit,
   requireAdmin,
+  syncRegisteredUser,
+  getRegisteredUsersList,
 } from "./server/adminManager.ts";
+import {
+  initCampaignStore,
+  getAllCampaigns,
+  saveCampaign,
+  deleteCampaign,
+  updateCampaignStatus,
+  recordImpression,
+  recordClick,
+  saveUploadedVisual,
+  saveUploadedVisualBase64,
+} from "./server/campaignManager.ts";
 import { sendRealOtpEmail, getMailConfig, saveMailConfig, sendRealEmail } from "./server/mailService.ts";
 
 const RANDOM_ROOM_NAMES = [
@@ -3031,6 +3044,138 @@ async function startServer() {
         display: "standalone",
         start_url: "/"
       });
+    }
+  });
+
+  // Initialize campaign visual store
+  initCampaignStore();
+
+  // ==================== USER REGISTRATION & SYNC API ====================
+  app.post("/api/users/sync", (req, res) => {
+    try {
+      const user = req.body;
+      if (!user || !user.uid) {
+        return res.status(400).json({ error: "Missing required uid" });
+      }
+      const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "";
+      const userAgent = req.headers["user-agent"] || "";
+      const synced = syncRegisteredUser({
+        ...user,
+        ipAddress: String(clientIp).split(",")[0].trim(),
+        userAgent: String(userAgent),
+      });
+      res.json({ success: true, user: synced });
+    } catch (err: any) {
+      console.error("Error syncing registered user:", err);
+      res.status(500).json({ error: err.message || "Failed to sync user profile" });
+    }
+  });
+
+  app.get("/api/users/registered", (_req, res) => {
+    try {
+      const users = getRegisteredUsersList();
+      res.json({ success: true, total: users.length, users });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || "Failed to retrieve registered users" });
+    }
+  });
+
+  // ==================== ADVERTISER & WALLPAPER CAMPAIGNS API ====================
+  // Get all active campaigns & wallpapers (Used by main background shuffler & advertiser dashboard)
+  app.get("/api/campaigns", (_req, res) => {
+    try {
+      const campaigns = getAllCampaigns();
+      res.setHeader("Cache-Control", "no-cache");
+      res.json({ success: true, campaigns });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || "Failed to fetch campaigns" });
+    }
+  });
+
+  // Create or update a campaign / wallpaper flight
+  app.post("/api/campaigns", (req, res) => {
+    try {
+      const campaign = req.body;
+      if (!campaign || !campaign.id || !campaign.title) {
+        return res.status(400).json({ error: "Missing required campaign fields (id, title)" });
+      }
+      const updatedList = saveCampaign(campaign);
+      res.json({ success: true, campaigns: updatedList, campaign });
+    } catch (err: any) {
+      console.error("Error saving campaign:", err);
+      res.status(500).json({ error: err.message || "Failed to save campaign" });
+    }
+  });
+
+  // Toggle campaign status (active vs paused)
+  app.patch("/api/campaigns/:id/status", (req, res) => {
+    try {
+      const { id } = req.params;
+      const { status } = req.body;
+      const updated = updateCampaignStatus(id, status === "paused" ? "paused" : "active");
+      if (!updated) {
+        return res.status(404).json({ error: "Campaign not found" });
+      }
+      res.json({ success: true, campaign: updated });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || "Failed to update campaign status" });
+    }
+  });
+
+  // Delete a campaign
+  app.delete("/api/campaigns/:id", (req, res) => {
+    try {
+      const { id } = req.params;
+      const remaining = deleteCampaign(id);
+      res.json({ success: true, campaigns: remaining });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || "Failed to delete campaign" });
+    }
+  });
+
+  // Track flight impressions
+  app.post("/api/campaigns/:id/impression", (req, res) => {
+    try {
+      recordImpression(req.params.id);
+      res.json({ success: true });
+    } catch {
+      res.json({ success: false });
+    }
+  });
+
+  // Track flight clicks
+  app.post("/api/campaigns/:id/click", (req, res) => {
+    try {
+      recordClick(req.params.id);
+      res.json({ success: true });
+    } catch {
+      res.json({ success: false });
+    }
+  });
+
+  // Upload artwork visual for ad wallpaper (supports multipart file or base64 JSON)
+  app.post("/api/campaigns/upload", upload.single("image"), (req, res) => {
+    try {
+      // 1. Multipart file upload
+      if (req.file) {
+        const fileBuffer = fs.readFileSync(req.file.path);
+        const imageUrl = saveUploadedVisual(fileBuffer, req.file.originalname, req.file.mimetype);
+        // Clean up temp file
+        try { fs.unlinkSync(req.file.path); } catch {}
+        return res.json({ success: true, imageUrl });
+      }
+
+      // 2. Base64 payload upload
+      const { imageBase64, filename } = req.body;
+      if (imageBase64 && typeof imageBase64 === "string") {
+        const imageUrl = saveUploadedVisualBase64(imageBase64, filename);
+        return res.json({ success: true, imageUrl });
+      }
+
+      return res.status(400).json({ error: "No image file or imageBase64 data provided" });
+    } catch (err: any) {
+      console.error("Error uploading campaign visual:", err);
+      res.status(500).json({ error: err.message || "Failed to process image upload" });
     }
   });
 

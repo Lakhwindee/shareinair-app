@@ -44,6 +44,9 @@ import {
   deleteUserUploadedWallpaper,
   addUserUploadedWallpaper,
   clearUserUploadedWallpapers,
+  uploadCampaignVisual,
+  syncCampaignsFromServer,
+  FALLBACK_CAMPAIGN_WALLPAPER,
 } from '../data/promotions';
 import { auth, signInWithGoogle, logoutUser } from '../services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -319,8 +322,10 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     onShowToast('Cleared All', 'Uploaded visual library cleared', 'info');
   };
 
+  const [isUploadingVisual, setIsUploadingVisual] = useState(false);
+
   // Custom File Upload for Wallpaper
-  const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -329,37 +334,63 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       return;
     }
 
-    if (file.size > 15 * 1024 * 1024) {
-      onShowToast('File Too Large', 'Maximum image size is 15MB', 'error');
+    if (file.size > 25 * 1024 * 1024) {
+      onShowToast('File Too Large', 'Maximum image size is 25MB', 'error');
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      if (typeof event.target?.result === 'string') {
-        const dataUrl = event.target.result;
+    setIsUploadingVisual(true);
+    onShowToast('Uploading Visual...', 'Saving high-resolution wallpaper to advertiser network', 'info');
+
+    try {
+      const uploadRes = await uploadCampaignVisual(file);
+      if (uploadRes.success && uploadRes.imageUrl) {
         const customId = 'custom-' + Date.now();
         const newPreset: WallpaperPreset = {
           id: customId,
-          name: brandName.trim() ? `${brandName.trim()} Ad` : 'My Custom Ad',
+          name: brandName.trim() ? `${brandName.trim()} Ad` : file.name.replace(/\.[^/.]+$/, ''),
           category: category || 'Custom Ad',
-          imageUrl: dataUrl,
-          previewUrl: dataUrl,
+          imageUrl: uploadRes.imageUrl,
+          previewUrl: uploadRes.imageUrl,
           recommendedColor: '#0ea5e9',
         };
         const updated = addUserUploadedWallpaper(newPreset);
         setWallpapers(updated);
         setSelectedPresetId(customId);
-        setImageUrl(dataUrl);
+        setImageUrl(uploadRes.imageUrl);
         onShowToast(
-          'Custom Ad Artwork Added',
-          'Your custom high-resolution wallpaper is selected and ready',
+          'Visual Artwork Uploaded & Ready! 🎨',
+          'Your brand visual is locked and ready for the wallpaper flight',
           'success'
         );
       }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    } catch (err: any) {
+      console.warn('Direct upload failed, falling back to local encoding:', err);
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        if (typeof event.target?.result === 'string') {
+          const dataUrl = event.target.result;
+          const customId = 'custom-' + Date.now();
+          const newPreset: WallpaperPreset = {
+            id: customId,
+            name: brandName.trim() ? `${brandName.trim()} Ad` : 'My Custom Ad',
+            category: category || 'Custom Ad',
+            imageUrl: dataUrl,
+            previewUrl: dataUrl,
+            recommendedColor: '#0ea5e9',
+          };
+          const updated = addUserUploadedWallpaper(newPreset);
+          setWallpapers(updated);
+          setSelectedPresetId(customId);
+          setImageUrl(dataUrl);
+          onShowToast('Visual Selected', 'Visual ready for flight', 'success');
+        }
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      setIsUploadingVisual(false);
+      e.target.value = '';
+    }
   };
 
   // Campaign Form Submission
@@ -405,6 +436,19 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       shareOfVoice: currentFlight.shareOfVoice,
     };
 
+    const finalImageUrl =
+      imageUrl && imageUrl.trim()
+        ? imageUrl.trim()
+        : wallpapers.length > 0 && wallpapers[0].imageUrl
+        ? wallpapers[0].imageUrl
+        : '';
+
+    if (!finalImageUrl) {
+      setIsSubmitting(false);
+      onShowToast('Visual Artwork Required', 'Please upload or select a brand wallpaper image before launching the flight', 'error');
+      return;
+    }
+
     const newCampaign: PromotionCampaign = {
       id: `campaign-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       title: campaignTitle.trim(),
@@ -422,7 +466,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       ctaText: ctaText.trim() || 'Visit Website',
       ctaLink: ctaLink.trim().startsWith('http') ? ctaLink.trim() : `https://${ctaLink.trim()}`,
       badge: badgeText.trim().toUpperCase() || 'SPONSORED',
-      imageUrl,
+      imageUrl: finalImageUrl,
       isUserCreated: true,
       status: 'active',
       impressions: 1,
@@ -437,9 +481,12 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       },
     };
 
-    // Save to local storage
+    // Save to local storage and sync to server
     const updated = saveUserCampaign(newCampaign);
     setUserCampaigns(updated);
+
+    // Sync to server API immediately
+    syncCampaignsFromServer().catch(() => {});
 
     setIsSubmitting(false);
     onShowToast(
@@ -943,18 +990,26 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                       {/* Main Drag & Drop Zone */}
                       <div
-                        onClick={() => fileInputRef.current?.click()}
-                        className="p-6 rounded-2xl border-2 border-dashed border-[#d6cec0] hover:border-stone-900 bg-[#fbf9f5] hover:bg-amber-50/40 transition-all cursor-pointer flex flex-col items-center justify-center gap-2.5 text-center group"
+                        onClick={() => !isUploadingVisual && fileInputRef.current?.click()}
+                        className={`p-6 rounded-2xl border-2 border-dashed border-[#d6cec0] hover:border-stone-900 bg-[#fbf9f5] hover:bg-amber-50/40 transition-all flex flex-col items-center justify-center gap-2.5 text-center group ${
+                          isUploadingVisual ? 'opacity-70 cursor-wait' : 'cursor-pointer'
+                        }`}
                       >
                         <div className="p-3 rounded-2xl bg-white border border-[#e5dfd5] text-stone-800 shadow-sm group-hover:scale-105 transition-transform">
-                          <Upload className="w-5 h-5 text-stone-900" />
+                          {isUploadingVisual ? (
+                            <RefreshCw className="w-5 h-5 text-indigo-600 animate-spin" />
+                          ) : (
+                            <Upload className="w-5 h-5 text-stone-900" />
+                          )}
                         </div>
                         <div>
                           <span className="text-xs font-bold text-stone-900 block">
-                            Click to Browse or Drag & Drop Brand Image (JPG, PNG, WebP)
+                            {isUploadingVisual
+                              ? 'Uploading & Optimizing Wallpaper Visual...'
+                              : 'Click to Browse or Drag & Drop Brand Image (JPG, PNG, WebP)'}
                           </span>
                           <span className="text-[11px] text-stone-500">
-                            Recommended: 2560x1440 or 1920x1080 &bull; Up to 15MB
+                            Recommended: 2560x1440 or 1920x1080 &bull; Up to 25MB
                           </span>
                         </div>
                       </div>
@@ -1375,12 +1430,17 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                           }`}
                         >
                           <div className="flex items-center gap-5 min-w-0">
-                            <img
-                              src={camp.imageUrl}
-                              alt={camp.title}
-                              className="w-28 h-20 rounded-2xl object-cover border border-[#d6cec0] shrink-0"
-                              referrerPolicy="no-referrer"
-                            />
+                            <div className="relative w-28 h-20 rounded-2xl overflow-hidden border border-[#d6cec0] shrink-0 bg-stone-900 shadow-sm flex items-center justify-center">
+                              <img
+                                src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
+                                alt={camp.title}
+                                onError={(e) => {
+                                  (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
+                                }}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-stone-950 bg-amber-400 uppercase">

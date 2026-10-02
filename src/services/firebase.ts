@@ -219,6 +219,15 @@ export async function upsertUserProfile(
     console.warn('Could not save user profile doc:', e);
   }
 
+  // Also sync to server for Admin Dashboard management in real-time
+  try {
+    fetch('/api/users/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(profile),
+    }).catch(() => {});
+  } catch {}
+
   return profile;
 }
 
@@ -236,6 +245,30 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
     console.warn('Error fetching user profile:', e);
   }
   return null;
+}
+
+/**
+ * Explicitly sync current user to server for Admin Dashboard view
+ */
+export async function syncCurrentUserToServer(user: any, profile?: any): Promise<void> {
+  if (!user?.uid) return;
+  try {
+    await fetch('/api/users/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: user.uid,
+        email: user.email || profile?.email || '',
+        displayName: user.displayName || profile?.displayName || (user.email ? user.email.split('@')[0] : 'Member'),
+        photoURL: user.photoURL || profile?.photoURL || null,
+        plan: profile?.plan || 'free',
+        storageUsedBytes: profile?.storageUsedBytes || 0,
+        storageLimitBytes: profile?.storageLimitBytes,
+        createdAt: profile?.createdAt || Date.now(),
+        lastLoginAt: Date.now(),
+      }),
+    });
+  } catch {}
 }
 
 /**

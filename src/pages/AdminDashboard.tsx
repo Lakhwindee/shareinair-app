@@ -20,6 +20,7 @@ import {
   Bell,
   Sparkles,
   ShieldAlert,
+  UserCheck,
 } from 'lucide-react';
 import {
   fetchAdminDashboardStats,
@@ -32,6 +33,8 @@ import {
   fetchAdminSettings,
   fetchAdminUsers,
   fetchAdminAnonymousUsers,
+  fetchAdminRegisteredUsers,
+  fetchAdminCampaigns,
   fetchAdminSystemHealth,
 } from '../services/adminApi';
 import {
@@ -75,12 +78,14 @@ const AdminDashboardContent: React.FC = () => {
   const [rooms, setRooms] = useState<AdminRoomItem[]>([]);
   const [files, setFiles] = useState<AdminFileItem[]>([]);
   const [members, setMembers] = useState<any[]>([]);
+  const [registeredUsers, setRegisteredUsers] = useState<any[]>([]);
   const [anonUsers, setAnonUsers] = useState<any[]>([]);
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
   const [reports, setReports] = useState<AdminReportItem[]>([]);
   const [announcements, setAnnouncements] = useState<AdminAnnouncement[]>([]);
   const [settings, setSettings] = useState<AdminAppSettings | null>(null);
   const [admins, setAdmins] = useState<AdminUser[]>([]);
+  const [campaignsCount, setCampaignsCount] = useState<number>(0);
   const [systemHealth, setSystemHealth] = useState<any>(null);
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -101,6 +106,8 @@ const AdminDashboardContent: React.FC = () => {
         settingsData,
         adminsData,
         anonData,
+        registeredData,
+        campaignsData,
         healthData,
       ] = await Promise.all([
         fetchAdminDashboardStats().catch(() => null),
@@ -113,6 +120,8 @@ const AdminDashboardContent: React.FC = () => {
         fetchAdminSettings().catch(() => ({ settings: null as any })),
         fetchAdminUsers().catch(() => ({ admins: [] })),
         fetchAdminAnonymousUsers().catch(() => ({ users: [] })),
+        fetchAdminRegisteredUsers().catch(() => ({ users: [] })),
+        fetchAdminCampaigns().catch(() => ({ campaigns: [], userCampaigns: [] })),
         fetchAdminSystemHealth().catch(() => null),
       ]);
 
@@ -126,6 +135,10 @@ const AdminDashboardContent: React.FC = () => {
       if (settingsData.settings) setSettings(settingsData.settings);
       setAdmins(adminsData.admins || []);
       setAnonUsers(anonData.users || []);
+      setRegisteredUsers(registeredData.users || []);
+      if (campaignsData && Array.isArray((campaignsData as any).campaigns)) {
+        setCampaignsCount((campaignsData as any).campaigns.length);
+      }
       if (healthData) setSystemHealth(healthData);
     } catch (err) {
       console.error('Failed to load admin dataset:', err);
@@ -177,12 +190,13 @@ const AdminDashboardContent: React.FC = () => {
     { id: 'statistics', label: 'Storage & Statistics', icon: BarChart3, badge: totalStorageGBFormatted },
     { id: 'rooms', label: 'Active Rooms', icon: Layers, count: rooms.length },
     { id: 'files', label: 'Files Vault', icon: FileText, count: files.length },
-    { id: 'members', label: 'Members', icon: Users, count: members.length },
+    { id: 'members', label: 'Room Members', icon: Users, count: members.length },
+    { id: 'users', label: 'Users & Signups', icon: UserCheck, count: registeredUsers.length },
     { id: 'anon', label: 'Anonymous Trackers', icon: Activity, count: anonUsers.length },
     { id: 'logs', label: 'Audit Security Trail', icon: FileCheck },
     { id: 'reports', label: 'Abuse Moderation', icon: ShieldAlert, count: reports.filter((r) => r.status === 'pending').length },
     { id: 'announcements', label: 'Broadcasts', icon: Megaphone, count: announcements.length },
-    { id: 'ads', label: 'Ad Campaigns', icon: Megaphone },
+    { id: 'ads', label: 'Ad Campaigns', icon: Megaphone, count: campaignsCount },
     { id: 'plans', label: 'Tier Quotas & Prices', icon: CreditCard },
     { id: 'settings', label: 'Settings & Security', icon: Settings },
     { id: 'admins', label: 'Administrators', icon: Shield, count: admins.length },
@@ -382,6 +396,7 @@ const AdminDashboardContent: React.FC = () => {
           {activeTab === 'dashboard' && (
             <DashboardTab
               stats={stats}
+              registeredUsersCount={registeredUsers.length}
               isLoading={isLoading}
               onRefresh={loadData}
               onNavigateTab={handleNavigateTab}
@@ -419,14 +434,18 @@ const AdminDashboardContent: React.FC = () => {
           {activeTab === 'members' && (
             <MembersTab
               members={members}
+              registeredUsersCount={registeredUsers.length}
               isLoading={isLoading}
               onRefresh={loadData}
+              onNavigateTab={handleNavigateTab}
             />
           )}
 
-          {activeTab === 'anon' && (
+          {(activeTab === 'users' || activeTab === 'anon') && (
             <UsersTab
-              users={anonUsers}
+              registeredUsers={registeredUsers}
+              anonUsers={anonUsers}
+              initialSubTab={activeTab === 'anon' ? 'anon' : 'registered'}
               isLoading={isLoading}
               onRefresh={loadData}
             />

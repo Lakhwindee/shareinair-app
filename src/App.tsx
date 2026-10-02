@@ -48,7 +48,8 @@ import {
   db,
   getUserProfile,
   upsertUserProfile,
-  updateUserProfileDoc
+  updateUserProfileDoc,
+  syncCurrentUserToServer,
 } from './services/firebase';
 import { P2PTransferManager, P2PStatus } from './services/p2pTransfer';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -130,6 +131,7 @@ export default function App() {
       }
 
       if (user) {
+        syncCurrentUserToServer(user);
         const userDocRef = doc(db, 'users', user.uid);
         unsubProfile = onSnapshot(
           userDocRef,
@@ -137,6 +139,7 @@ export default function App() {
             if (snap.exists()) {
               const prof = snap.data() as UserProfile;
               setUserProfile(prof);
+              syncCurrentUserToServer(user, prof);
               const isPaid = Boolean(prof.plan && prof.plan !== 'free');
               setIsPro(isPaid);
               try {
