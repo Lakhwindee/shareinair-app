@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { QrCode, Copy, Check, X, Smartphone, Globe, ExternalLink, Mail } from 'lucide-react';
+import { QrCode, Copy, Check, X, Smartphone, Globe, ExternalLink } from 'lucide-react';
 
 interface QrCodeModalProps {
   isOpen: boolean;
@@ -8,7 +8,6 @@ interface QrCodeModalProps {
   onClose: () => void;
   onCopySuccess?: () => void;
   onShowToast?: (title: string, message?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
-  onOpenGmailShare?: () => void;
 }
 
 export const QrCodeModal: React.FC<QrCodeModalProps> = ({
@@ -17,7 +16,6 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
   onClose,
   onCopySuccess,
   onShowToast,
-  onOpenGmailShare,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -141,22 +139,6 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                 </>
               )}
             </button>
-
-            {/* Send via Gmail Button */}
-            {onOpenGmailShare && (
-              <button
-                id="btn-qr-send-gmail"
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenGmailShare();
-                }}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-gradient-to-r from-red-500/20 via-rose-500/20 to-amber-500/20 hover:from-red-500/30 hover:to-amber-500/30 text-rose-300 hover:text-white border border-rose-500/30 text-xs font-bold rounded-xl transition-all cursor-pointer shadow-xs"
-              >
-                <Mail className="w-4 h-4 text-rose-400" />
-                <span>Send via Gmail (Email / OTP)</span>
-              </button>
-            )}
           </div>
         </motion.div>
       </div>

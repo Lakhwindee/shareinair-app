@@ -11,7 +11,7 @@
     "ctaLink": "https://test.com",
     "badge": "SPONSORED",
     "status": "active",
-    "impressions": 25,
+    "impressions": 233,
     "clicks": 2,
     "createdAt": 1727850000000
   },
@@ -34,7 +34,7 @@
     "badge": "CURATED SPOTLIGHT",
     "imageUrl": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop",
     "status": "active",
-    "impressions": 4899,
+    "impressions": 4996,
     "clicks": 342,
     "createdAt": 1718000000000,
     "specs": {
@@ -62,7 +62,7 @@
     "badge": "EDITORIAL CHOICE",
     "imageUrl": "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?q=85&w=2560&auto=format&fit=crop",
     "status": "active",
-    "impressions": 6124,
+    "impressions": 6176,
     "clicks": 521,
     "createdAt": 1718100000000,
     "specs": {
@@ -90,7 +90,7 @@
     "badge": "CULTURAL HERITAGE",
     "imageUrl": "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?q=85&w=2560&auto=format&fit=crop",
     "status": "active",
-    "impressions": 3952,
+    "impressions": 3995,
     "clicks": 298,
     "createdAt": 1718200000000,
     "specs": {

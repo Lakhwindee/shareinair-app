@@ -6,24 +6,19 @@ import {
   CheckCircle2,
   Lock,
   ArrowRight,
-  ExternalLink,
   Shield,
   Layers,
   Eye,
   Clock,
   Zap,
   AlertCircle,
-  AlertTriangle,
   RefreshCw,
-  Copy,
-  Check,
 } from 'lucide-react';
 import {
   getCashfreeConfig,
   createCashfreeOrder,
   verifyCashfreeOrder,
   launchCashfreeCheckout,
-  openCashfreeHostedCheckout,
   CashfreeGatewayConfig,
 } from '../services/cashfreeService';
 
@@ -125,19 +120,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   const [activePaymentMethod, setActivePaymentMethod] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [copiedDomain, setCopiedDomain] = useState(false);
-
-  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://shareinair.com';
-
-  const handleCopyDomain = (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(currentOrigin);
-      setCopiedDomain(true);
-      onShowToast('Domain Copied', `${currentOrigin} copied to clipboard!`, 'info');
-      setTimeout(() => setCopiedDomain(false), 3000);
-    }
-  };
 
   // Fetch real Cashfree configuration when modal opens
   useEffect(() => {
@@ -189,7 +171,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   const displayTitle = isCustomCampaign ? (customTitle || 'Wallpaper Takeover Flight') : `${planData.name} Plan`;
 
   // Real Cashfree Checkout trigger
-  const handleProceedToCashfreeCheckout = async (target: '_modal' | '_blank' = '_modal') => {
+  const handleProceedToCashfreeCheckout = async () => {
     if (!customerEmail.trim() || !customerEmail.includes('@')) {
       onShowToast('Missing Email', 'Please enter a valid billing email address', 'error');
       return;
@@ -226,15 +208,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
       setActiveOrderId(orderRes.orderId);
       setActiveSessionId(orderRes.paymentSessionId);
-
-      // If user chose to open in a new tab:
-      if (target === '_blank') {
-        openCashfreeHostedCheckout(orderRes.paymentSessionId, gatewayConfig.environment, '_blank');
-        setIsProcessing(false);
-        setStep('awaiting');
-        onShowToast('Cashfree Checkout Opened', 'Complete payment in the new Cashfree tab. When done, click "Verify Payment".', 'info');
-        return;
-      }
 
       // 2. Open Cashfree Official JS SDK Checkout Modal
       const checkoutResult = await launchCashfreeCheckout(
@@ -464,41 +437,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                   </div>
                 </div>
 
-                {/* Domain Whitelisting Guidance (for Cashfree Production) */}
-                {gatewayConfig.environment === 'production' && (
-                  <div className="p-3.5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-amber-300 font-bold">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        <span>Cashfree Production Whitelisting</span>
-                      </div>
-                      <a
-                        href="https://merchant.cashfree.com/merchants/developers/whitelisting"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-sky-400 hover:underline flex items-center gap-1 text-[11px]"
-                      >
-                        <span>Cashfree Dashboard</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                    <p className="text-slate-300 text-[11px] leading-relaxed">
-                      Cashfree Production requires caller domains to be whitelisted under <em>Developers &gt; Whitelisting</em>.
-                    </p>
-                    <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950 border border-slate-800">
-                      <span className="font-mono text-sky-300 truncate max-w-xs text-[11px]">{currentOrigin}</span>
-                      <button
-                        type="button"
-                        onClick={handleCopyDomain}
-                        className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                      >
-                        {copiedDomain ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedDomain ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {/* Error Banner if any */}
                 {errorMessage && (
                   <div className="p-3.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-300 space-y-1">
@@ -511,9 +449,9 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 )}
 
                 {/* Primary Payment Trigger */}
-                <div className="space-y-2.5 pt-1">
+                <div className="pt-2">
                   <button
-                    onClick={() => handleProceedToCashfreeCheckout('_modal')}
+                    onClick={handleProceedToCashfreeCheckout}
                     disabled={isProcessing}
                     className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-600 to-sky-600 hover:from-sky-400 hover:to-indigo-500 text-white font-extrabold text-sm sm:text-base transition-all shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
@@ -529,16 +467,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleProceedToCashfreeCheckout('_blank')}
-                    disabled={isProcessing}
-                    className="w-full py-2.5 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Open Cashfree Checkout in New Window</span>
                   </button>
                 </div>
               </div>
@@ -597,17 +525,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                       </>
                     )}
                   </button>
-
-                  {activeSessionId && (
-                    <button
-                      type="button"
-                      onClick={() => openCashfreeHostedCheckout(activeSessionId, gatewayConfig.environment, '_blank')}
-                      className="w-full py-2.5 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Re-open Cashfree Checkout Page</span>
-                    </button>
-                  )}
 
                   <button
                     type="button"

@@ -73,7 +73,6 @@ import { AuthModal } from './components/AuthModal';
 import { UserAccountDashboardModal } from './components/UserAccountDashboardModal';
 import { PricingModal } from './components/MarketingModals';
 import { CashfreePaymentModal } from './components/CashfreePaymentModal';
-import { GmailShareModal } from './components/GmailShareModal';
 import { MemberFolderSetupModal } from './components/MemberFolderSetupModal';
 import { RoomSettingsModal } from './components/RoomSettingsModal';
 import { KnowledgeBaseModal } from './components/KnowledgeBaseModal';
@@ -135,8 +134,6 @@ export default function App() {
       'success'
     );
   };
-
-  const [showGmailModal, setShowGmailModal] = useState<boolean>(false);
 
   // Check for Cashfree Return URL redirects
   useEffect(() => {
@@ -4611,21 +4608,6 @@ export default function App() {
             isOpen={showQrModal}
             roomCode={activeRoom.code}
             onClose={() => setShowQrModal(false)}
-            onShowToast={addToast}
-            onOpenGmailShare={() => setShowGmailModal(true)}
-          />
-        )}
-
-        {/* Gmail Share & OTP Modal */}
-        {activeRoom && (
-          <GmailShareModal
-            isOpen={showGmailModal}
-            onClose={() => setShowGmailModal(false)}
-            roomCode={activeRoom.code}
-            roomName={activeRoom.roomName}
-            fileCount={activeRoom.files?.length || 0}
-            expiryHours={(activeRoom.sessionDurationDays || 1) * 24}
-            currentUserEmail={currentUser?.email}
             onShowToast={addToast}
           />
         )}

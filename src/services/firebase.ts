@@ -65,13 +65,10 @@ export function getStoredAnonymousUserId(): string {
 // Initialize App singleton
 export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-import { setGmailAccessToken } from './gmail';
-
 // Initialize Services
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope('https://www.googleapis.com/auth/gmail.send');
 googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
@@ -350,9 +347,6 @@ export async function signInWithGoogle(planTier?: 'free' | 'pro' | 'business' | 
   try {
     const result = await signInWithPopup(auth, googleProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (credential?.accessToken) {
-      setGmailAccessToken(credential.accessToken);
-    }
     if (result.user) {
       await upsertUserProfile(result.user);
     }
@@ -383,7 +377,6 @@ export async function signInWithGoogle(planTier?: 'free' | 'pro' | 'business' | 
  */
 export async function logoutUser(): Promise<void> {
   try {
-    setGmailAccessToken(null);
     await signOut(auth);
   } catch (error) {
     console.error('Sign Out Error:', error);
