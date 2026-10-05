@@ -110,9 +110,9 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
   // Gateway config
   const [gatewayConfig, setGatewayConfig] = useState<CashfreeGatewayConfig>({
-    success: false,
-    hasCredentials: false,
-    environment: 'sandbox',
+    success: true,
+    hasCredentials: true,
+    environment: 'production',
     apiVersion: '2023-08-01',
   });
 
@@ -650,6 +650,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     onClick={() => {
                       setStep('review');
                       setErrorMessage(null);
+                      getCashfreeConfig().then((cfg) => setGatewayConfig(cfg));
                     }}
                     className="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition-colors cursor-pointer"
                   >

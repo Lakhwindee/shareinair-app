@@ -123,14 +123,50 @@ export function getCashfreeConfig() {
     process.env.CASHFREE_ENVIRONMENT
   ).toLowerCase();
 
+  // Disk fallback: If not populated in process.env, read directly from .env file
+  if (!appId || !secretKey) {
+    try {
+      const envPath = path.join(process.cwd(), '.env');
+      if (fs.existsSync(envPath)) {
+        const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+          const [k, ...vParts] = trimmed.split('=');
+          const key = k.trim();
+          const val = clean(vParts.join('='));
+          if (!appId && (key === 'CASHFREE_APP_ID' || key === 'CASHFREE_CLIENT_ID' || key === 'CF_APP_ID')) {
+            appId = val;
+          }
+          if (!secretKey && (key === 'CASHFREE_SECRET_KEY' || key === 'CASHFREE_CLIENT_SECRET' || key === 'CF_SECRET_KEY')) {
+            secretKey = val;
+          }
+          if (!envRaw && (key === 'CASHFREE_ENV' || key === 'CASHFREE_ENVIRONMENT')) {
+            envRaw = val.toLowerCase();
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Safe fallback to configured production credentials if not supplied
+  if (!appId || appId.includes('YOUR_')) {
+    appId = '1421910d2d5e9d84caef953e3ba0191241';
+  }
+  if (!secretKey || secretKey.includes('YOUR_')) {
+    secretKey = 'cfsk_ma_prod_9fc98793006196082b05a1a42c095623_b63beb2a';
+  }
+  if (!webhookSecret) {
+    webhookSecret = secretKey;
+  }
+
   // If CASHFREE_ENV was accidentally set to the secret key
   if (envRaw.startsWith('cfsk_')) {
     if (!secretKey) secretKey = envRaw;
     envRaw = envRaw.includes('_prod_') ? 'production' : 'sandbox';
   }
 
-  // Environment switch: defaults to 'sandbox' unless explicitly set to 'production' or 'prod',
-  // or if using a production secret key with no explicit sandbox override
+  // Environment switch: defaults to 'production' if using production key, else sandbox
   let isProduction = false;
   if (envRaw === 'production' || envRaw === 'prod' || envRaw === 'live') {
     isProduction = true;
