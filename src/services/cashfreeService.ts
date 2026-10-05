@@ -150,3 +150,27 @@ export async function launchCashfreeCheckout(
     return { success: false, error: err.message || 'SDK Error' };
   }
 }
+
+/**
+ * Direct form post to Cashfree Checkout URL (fallback when SDK modal is blocked or domain unapproved)
+ */
+export function openCashfreeHostedForm(paymentSessionId: string, target: '_blank' | '_self' = '_blank') {
+  if (typeof document === 'undefined') return;
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = 'https://api.cashfree.com/pg/view/sessions/checkout';
+  form.target = target;
+
+  const input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = 'payment_session_id';
+  input.value = paymentSessionId;
+  form.appendChild(input);
+
+  document.body.appendChild(form);
+  form.submit();
+  setTimeout(() => {
+    form.remove();
+  }, 2000);
+}
+
