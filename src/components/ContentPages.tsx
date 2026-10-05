@@ -14,7 +14,6 @@ import {
   Globe, 
   Mail, 
   Layers, 
-  Sparkles,
   Server,
   Smartphone
 } from 'lucide-react';
@@ -257,7 +256,7 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
             <section className="p-6 rounded-2xl bg-gradient-to-b from-sky-950/40 to-slate-900/60 border border-sky-500/30 space-y-6">
               <div>
                 <div className="flex items-center gap-2 text-sky-400 text-xs uppercase font-black tracking-wider mb-1">
-                  <Sparkles className="w-4 h-4" />
+                  <Layers className="w-4 h-4" />
                   Official Brand Assets
                 </div>
                 <h3 className="text-xl font-black text-white">Download ShareInAir Logos</h3>

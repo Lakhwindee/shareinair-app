@@ -8,7 +8,6 @@ import {
   Eye,
   Folder,
   HardDrive,
-  Sparkles,
   RefreshCw,
   Image as ImageIcon,
   Video,
@@ -156,7 +155,7 @@ export const FilesTab: React.FC<FilesTabProps> = ({
             disabled={isCleaning}
             className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
           >
-            <Sparkles className={`w-3.5 h-3.5 text-amber-500 ${isCleaning ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-amber-500 ${isCleaning ? 'animate-spin' : ''}`} />
             {isCleaning ? 'Scanning Disk...' : 'Purge Orphaned Temp Files'}
           </button>
         </div>

@@ -5,7 +5,6 @@ import {
   Trash2,
   CheckCircle2,
   Eye,
-  MousePointer,
   ShieldCheck,
   Image as ImageIcon,
   ExternalLink,
@@ -13,7 +12,6 @@ import {
   Pause,
   Upload,
   Layers,
-  Sparkles,
   Shuffle,
   RefreshCw,
   AlertCircle,
@@ -23,6 +21,11 @@ import {
   TrendingUp,
   BarChart3,
   X,
+  Check,
+  CreditCard,
+  User,
+  Calendar,
+  Lock,
 } from 'lucide-react';
 import {
   PromotionCampaign,
@@ -53,16 +56,16 @@ interface AdsTabProps {
   isSuperAdmin: boolean;
 }
 
-type SubTab = 'house_wallpapers' | 'user_campaigns' | 'shuffler_simulator';
+type SubTab = 'user_campaigns' | 'house_wallpapers' | 'shuffler_simulator';
+type UserFilterTab = 'all' | 'pending' | 'active' | 'paused' | 'rejected';
 
 export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdmin }) => {
   const [houseCampaigns, setHouseCampaigns] = useState<PromotionCampaign[]>(() => getAdminHouseCampaigns());
   const [userCampaigns, setUserCampaigns] = useState<PromotionCampaign[]>(() => getSavedUserCampaigns());
   const [currentPlaylist, setCurrentPlaylist] = useState<PromotionCampaign[]>(() => getAllActiveCampaigns());
-  const [activeSubTab, setActiveSubTab] = useState<SubTab>(() => {
-    const saved = getSavedUserCampaigns();
-    return saved.length > 0 ? 'user_campaigns' : 'house_wallpapers';
-  });
+  const [activeSubTab, setActiveSubTab] = useState<SubTab>('user_campaigns');
+  const [userFilter, setUserFilter] = useState<UserFilterTab>('all');
+  const [previewCampaign, setPreviewCampaign] = useState<PromotionCampaign | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -135,7 +138,6 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
         setImageUrl(res.imageUrl);
       }
     } catch {
-      // Fallback to reader
       const reader = new FileReader();
       reader.onload = (event) => {
         const base64 = event.target?.result as string;
@@ -216,7 +218,43 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
     await reloadData();
   };
 
-  // User campaigns management
+  // User campaigns review and status management
+  const handleApproveCampaign = async (camp: PromotionCampaign) => {
+    const updated: PromotionCampaign = {
+      ...camp,
+      status: 'active',
+      reviewedAt: Date.now(),
+    };
+    try {
+      await updateAdminCampaignStatusApi(camp.id, 'active');
+    } catch {}
+    saveUserCampaign(updated);
+    if (previewCampaign?.id === camp.id) {
+      setPreviewCampaign(updated);
+    }
+    await reloadData();
+    onRefresh();
+  };
+
+  const handleRejectCampaign = async (camp: PromotionCampaign) => {
+    const reason = prompt('Optional rejection reason / feedback for advertiser:', 'Visual does not meet clarity or brand guidelines');
+    const updated: PromotionCampaign = {
+      ...camp,
+      status: 'rejected',
+      reviewNotes: reason || 'Declined by editorial review team.',
+      reviewedAt: Date.now(),
+    };
+    try {
+      await updateAdminCampaignStatusApi(camp.id, 'rejected');
+    } catch {}
+    saveUserCampaign(updated);
+    if (previewCampaign?.id === camp.id) {
+      setPreviewCampaign(updated);
+    }
+    await reloadData();
+    onRefresh();
+  };
+
   const handleToggleUserStatus = async (camp: PromotionCampaign) => {
     const nextStatus: 'active' | 'paused' = camp.status === 'paused' ? 'active' : 'paused';
     const updated: PromotionCampaign = { ...camp, status: nextStatus };
@@ -224,6 +262,9 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
       await updateAdminCampaignStatusApi(camp.id, nextStatus);
     } catch {}
     saveUserCampaign(updated);
+    if (previewCampaign?.id === camp.id) {
+      setPreviewCampaign(updated);
+    }
     await reloadData();
   };
 
@@ -233,14 +274,60 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
       await deleteAdminCampaignApi(id);
     } catch {}
     deleteUserCampaign(id);
+    if (previewCampaign?.id === id) {
+      setPreviewCampaign(null);
+    }
     await reloadData();
+    onRefresh();
   };
 
-  const activeUserCount = userCampaigns.filter((c) => c.status !== 'paused').length;
+  const pendingUserCampaigns = userCampaigns.filter((c) => c.status === 'pending_approval' || (c.status as string) === 'pending');
+  const activeUserCount = userCampaigns.filter((c) => c.status === 'active').length;
   const activeHouseCount = houseCampaigns.filter((c) => c.status !== 'paused').length;
+
+  const filteredUserCampaigns = userCampaigns.filter((c) => {
+    if (userFilter === 'pending') return c.status === 'pending_approval' || (c.status as string) === 'pending';
+    if (userFilter === 'active') return c.status === 'active';
+    if (userFilter === 'paused') return c.status === 'paused';
+    if (userFilter === 'rejected') return c.status === 'rejected';
+    return true;
+  });
 
   return (
     <div className="space-y-6 animate-in fade-in duration-150">
+      {/* ================= PENDING APPROVAL NOTIFICATION BANNER ================= */}
+      {pendingUserCampaigns.length > 0 && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-transparent border border-amber-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg animate-pulse">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center font-bold text-base shadow-md shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                <span>{pendingUserCampaigns.length} Campaign(s) Awaiting Admin Editorial Approval</span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-extrabold uppercase">
+                  Action Required
+                </span>
+              </h4>
+              <p className="text-xs text-amber-200/90 mt-0.5">
+                Paid advertiser submissions are queued for review. Approve them below to take their takeover flight live immediately.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSubTab('user_campaigns');
+              setUserFilter('pending');
+            }}
+            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-bold shadow-md cursor-pointer transition-all shrink-0"
+          >
+            Review Pending Submissions ({pendingUserCampaigns.length}) ➔
+          </button>
+        </div>
+      )}
+
       {/* ================= HEADER & STATS SUMMARY ================= */}
       <div className="p-6 bg-slate-900/80 border border-slate-800 rounded-3xl backdrop-blur-xl shadow-xl space-y-6">
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
@@ -249,42 +336,38 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
                 Master Background Engine
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Shuffler Active
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Live & Synchronized
               </span>
             </div>
             <h2 className="text-xl font-bold text-white mt-1.5 flex items-center gap-2">
               <Megaphone className="w-5 h-5 text-indigo-400" />
-              <span>Wallpaper Takeovers & Ad Shuffler Console</span>
+              <span>Wallpaper Takeovers & Advertiser Flights</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-              When no user has an active campaign, the system automatically displays these Admin Panel house pictures without exposing promotional banners. When users launch campaigns, the shuffler smoothly interleaves them.
+            <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+              Control full-bleed background wallpapers across all visitor screens. Review user advertiser submissions, approve paid flights, and curate house editorial wallpapers.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isSuperAdmin && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsCreating(true)}
-                  className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg shadow-indigo-900/40 transition-all cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add House Wallpaper</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetHouseDefaults}
-                  className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 border border-slate-700/60 transition-colors cursor-pointer"
-                  title="Reset to original curated wallpaper pack"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Restore Defaults</span>
-                </button>
-              </>
-            )}
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={reloadData}
+              disabled={isLoading}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white text-xs font-bold flex items-center gap-2 transition-colors border border-slate-700/60 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Sync Server Data</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCreating(true)}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-2 transition-colors shadow-md cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>+ Add House Wallpaper</span>
+            </button>
           </div>
         </div>
 
@@ -292,68 +375,110 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-800/80">
           <button
             type="button"
-            onClick={() => setActiveSubTab('house_wallpapers')}
-            className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
-              activeSubTab === 'house_wallpapers'
-                ? 'bg-slate-900 border-indigo-500/60 shadow-md shadow-indigo-950/50'
+            onClick={() => setActiveSubTab('user_campaigns')}
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+              activeSubTab === 'user_campaigns'
+                ? 'bg-amber-950/40 border-amber-500/50 shadow-md ring-1 ring-amber-500/30'
                 : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
             }`}
           >
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center shrink-0">
-              <ImageIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-lg font-bold text-white font-mono">{activeHouseCount} Active</div>
-              <div className="text-[11px] text-slate-400">Admin House Wallpapers</div>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
+                <Megaphone className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1.5">
+                  <span>Advertiser Submissions</span>
+                  {pendingUserCampaigns.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-stone-950 text-[9px] font-extrabold animate-pulse">
+                      {pendingUserCampaigns.length} PENDING
+                    </span>
+                  )}
+                </div>
+                <div className="text-xl font-bold text-white mt-0.5">
+                  {userCampaigns.length}{' '}
+                  <span className="text-xs font-normal text-slate-400">
+                    ({activeUserCount} live)
+                  </span>
+                </div>
+              </div>
             </div>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveSubTab('user_campaigns')}
-            className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
-              activeSubTab === 'user_campaigns'
-                ? 'bg-slate-900 border-amber-500/60 shadow-md shadow-amber-950/50'
+            onClick={() => setActiveSubTab('house_wallpapers')}
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+              activeSubTab === 'house_wallpapers'
+                ? 'bg-indigo-950/40 border-indigo-500/50 shadow-md ring-1 ring-indigo-500/30'
                 : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
             }`}
           >
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0">
-              <Megaphone className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-lg font-bold text-amber-300 font-mono">{activeUserCount} Live</div>
-              <div className="text-[11px] text-slate-400">User-Submitted Ads ({userCampaigns.length})</div>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center shrink-0">
+                <ImageIcon className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  Admin House Wallpapers
+                </div>
+                <div className="text-xl font-bold text-white mt-0.5">
+                  {houseCampaigns.length}{' '}
+                  <span className="text-xs font-normal text-slate-400">
+                    ({activeHouseCount} active)
+                  </span>
+                </div>
+              </div>
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveSubTab('shuffler_simulator')}
-            className={`p-4 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
               activeSubTab === 'shuffler_simulator'
-                ? 'bg-slate-900 border-emerald-500/60 shadow-md shadow-emerald-950/50'
+                ? 'bg-emerald-950/40 border-emerald-500/50 shadow-md ring-1 ring-emerald-500/30'
                 : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
             }`}
           >
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
-              <Shuffle className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-sm font-bold text-emerald-300 truncate">
-                {activeUserCount === 0
-                  ? '100% House Fallback'
-                  : activeUserCount === 1
-                  ? 'Smart Interleaved (50/50)'
-                  : `${activeUserCount} Flights Rotation`}
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
+                <Shuffle className="w-5 h-5" />
               </div>
-              <div className="text-[11px] text-slate-400">Current Shuffler Mode</div>
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  Live Wallpaper Queue
+                </div>
+                <div className="text-xl font-bold text-white mt-0.5">
+                  {currentPlaylist.length}{' '}
+                  <span className="text-xs font-normal text-slate-400">slides queued</span>
+                </div>
+              </div>
             </div>
           </button>
         </div>
       </div>
 
-      {/* ================= SUB-TABS NAVIGATION ================= */}
+      {/* ================= SUB-NAVIGATION TABS ================= */}
       <div className="flex items-center gap-2 border-b border-slate-800 pb-px overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('user_campaigns')}
+          className={`px-4 py-2.5 rounded-t-xl font-bold text-xs transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
+            activeSubTab === 'user_campaigns'
+              ? 'bg-slate-900 border-slate-800 text-white shadow-sm relative -bottom-[1px]'
+              : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-900/40'
+          }`}
+        >
+          <Megaphone className="w-4 h-4 text-amber-400" />
+          <span>Advertiser Flights & Approvals ({userCampaigns.length})</span>
+          {pendingUserCampaigns.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-stone-950 text-[10px] font-extrabold animate-pulse">
+              {pendingUserCampaigns.length} pending
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveSubTab('house_wallpapers')}
@@ -365,24 +490,6 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
         >
           <ImageIcon className="w-4 h-4 text-indigo-400" />
           <span>Admin House Wallpapers ({houseCampaigns.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('user_campaigns')}
-          className={`px-4 py-2.5 rounded-t-xl font-bold text-xs transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
-            activeSubTab === 'user_campaigns'
-              ? 'bg-slate-900 border-slate-800 text-white shadow-sm relative -bottom-[1px]'
-              : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Megaphone className="w-4 h-4 text-amber-400" />
-          <span>Advertiser-Submitted Flights ({userCampaigns.length})</span>
-          {userCampaigns.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-              {userCampaigns.length}
-            </span>
-          )}
         </button>
 
         <button
@@ -405,7 +512,7 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <div>
               <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-400" />
+                <ImageIcon className="w-4 h-4 text-indigo-400" />
                 <span>Upload New Admin House Wallpaper / Editorial Takeover</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -479,126 +586,414 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
 
               <div className="md:col-span-2">
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Wallpaper Image Source (Direct URL or Upload File) *
+                  Description / Tagline
                 </label>
-                <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g. High-altitude panorama captured with medium format camera."
+                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-2">
+                <label className="block text-xs font-semibold text-slate-300">
+                  Full-Bleed Wallpaper Visual (Upload High-Res JPG/PNG or Enter URL) *
+                </label>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
-                    type="text"
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                    placeholder="https://images.unsplash.com/..."
-                    required
-                    className="flex-1 px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono"
-                  />
-                  <input
-                    ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    ref={fileInputRef}
                     onChange={handleImageFileUpload}
+                    accept="image/*"
                     className="hidden"
                   />
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2.5 bg-slate-800 hover:bg-slate-750 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border border-slate-700 cursor-pointer shrink-0"
+                    disabled={isUploadingImage}
+                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                   >
-                    <Upload className="w-4 h-4 text-indigo-400" />
-                    <span>Upload Image File</span>
+                    <Upload className="w-4 h-4" />
+                    <span>{isUploadingImage ? 'Uploading Visual...' : 'Upload Image File'}</span>
                   </button>
-                </div>
-                {uploadError && (
-                  <p className="text-[11px] text-rose-400 mt-1">{uploadError}</p>
-                )}
-              </div>
 
-              {/* Image Live Preview */}
-              {imageUrl && (
-                <div className="md:col-span-2 relative h-40 rounded-2xl overflow-hidden border border-slate-800 bg-slate-950">
-                  <img
-                    src={imageUrl}
-                    alt="Preview"
-                    className="w-full h-full object-cover"
-                    onError={() => setUploadError('Image failed to load. Please check the URL.')}
+                  <input
+                    type="url"
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    placeholder="Or paste direct image URL (https://...)"
+                    required
+                    className="flex-1 px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-4">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                        {sponsor || 'Sponsor Preview'}
+                </div>
+
+                {uploadError && (
+                  <p className="text-xs text-rose-400 font-semibold">{uploadError}</p>
+                )}
+
+                {imageUrl && (
+                  <div className="relative h-36 rounded-xl overflow-hidden border border-slate-800 mt-2 bg-slate-950">
+                    <img
+                      src={imageUrl}
+                      alt="Preview"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-3">
+                      <span className="text-[11px] text-slate-200 font-mono truncate">
+                        Preview: {title || 'Untitled'} &bull; {sponsor}
                       </span>
-                      <h4 className="text-sm font-bold text-white">{title || 'Headline Preview'}</h4>
                     </div>
                   </div>
-                </div>
-              )}
-
-              <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Short Tagline & Story Description
-                </label>
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={2}
-                  placeholder="Pure untamed wilderness captured in breathtaking morning light..."
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-                />
+                )}
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  CTA Button Label
+                  CTA Button Text
                 </label>
                 <input
                   type="text"
                   value={ctaText}
                   onChange={(e) => setCtaText(e.target.value)}
-                  placeholder="e.g. Explore Gallery"
+                  placeholder="e.g. View Project"
                   className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  CTA Destination Landing Page
+                  CTA Destination URL
                 </label>
                 <input
                   type="url"
                   value={ctaLink}
                   onChange={(e) => setCtaLink(e.target.value)}
-                  placeholder="https://brand.com"
+                  placeholder="https://..."
                   className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
               <button
                 type="button"
                 onClick={() => setIsCreating(false)}
-                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-750 text-slate-300 rounded-xl text-xs font-semibold"
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-900/40"
+                className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-colors cursor-pointer"
               >
-                Save & Add to System Shuffler
+                Publish House Wallpaper
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* ================= TAB 1: ADMIN HOUSE WALLPAPERS ================= */}
+      {/* ================= TAB 1: USER ADVERTISER CAMPAIGNS & APPROVALS ================= */}
+      {activeSubTab === 'user_campaigns' && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-amber-950/20 border border-amber-500/20 text-xs text-amber-200/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold text-white block">Advertiser Submissions & Editorial Moderation</span>
+                Review campaign visuals submitted after user checkout. Once approved, campaigns immediately enter the live full-screen wallpaper rotation.
+              </div>
+            </div>
+
+            {/* Sub-filters */}
+            <div className="flex items-center gap-1.5 bg-slate-950/80 p-1 rounded-xl border border-slate-800 shrink-0">
+              <button
+                type="button"
+                onClick={() => setUserFilter('all')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  userFilter === 'all' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                All ({userCampaigns.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setUserFilter('pending')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer ${
+                  userFilter === 'pending'
+                    ? 'bg-amber-400 text-stone-950 font-black'
+                    : 'text-amber-400 hover:bg-amber-400/10'
+                }`}
+              >
+                <span>Pending</span>
+                {pendingUserCampaigns.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-stone-950 text-amber-400 text-[9px] font-extrabold">
+                    {pendingUserCampaigns.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUserFilter('active')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  userFilter === 'active' ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Live ({activeUserCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setUserFilter('paused')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  userFilter === 'paused' ? 'bg-slate-800 text-slate-300' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Paused
+              </button>
+            </div>
+          </div>
+
+          {filteredUserCampaigns.length === 0 ? (
+            <div className="text-center py-16 px-4 rounded-3xl bg-slate-900/60 border border-slate-800">
+              <div className="w-14 h-14 mx-auto rounded-3xl bg-slate-800/80 text-slate-400 flex items-center justify-center mb-3">
+                <Megaphone className="w-7 h-7" />
+              </div>
+              <h3 className="text-base font-bold text-white">No Campaigns in Filter</h3>
+              <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
+                {userFilter === 'pending'
+                  ? 'All advertiser submissions have been reviewed and approved.'
+                  : 'No campaigns match the selected filter.'}
+              </p>
+            </div>
+          ) : (
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase tracking-wider text-[10px]">
+                    <tr>
+                      <th className="px-5 py-3.5">Advertiser & Campaign</th>
+                      <th className="px-5 py-3.5">Status & Review</th>
+                      <th className="px-5 py-3.5">Budget & Payment</th>
+                      <th className="px-5 py-3.5">Impressions / Clicks</th>
+                      <th className="px-5 py-3.5 text-right">Moderation Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {filteredUserCampaigns.map((camp) => {
+                      const isPending = camp.status === 'pending_approval' || (camp.status as string) === 'pending';
+                      const isPaused = camp.status === 'paused';
+                      const isRejected = camp.status === 'rejected';
+                      const isActive = camp.status === 'active';
+
+                      return (
+                        <tr key={camp.id} className="hover:bg-slate-800/40 transition-colors">
+                          {/* 1. Advertiser & Visual */}
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3">
+                              <div
+                                onClick={() => setPreviewCampaign(camp)}
+                                className="relative w-14 h-10 rounded-lg overflow-hidden border border-slate-700 shrink-0 bg-slate-950 cursor-pointer group"
+                              >
+                                <img
+                                  src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
+                                  alt={camp.title}
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
+                                  }}
+                                  className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                                />
+                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                  <Eye className="w-3.5 h-3.5 text-white" />
+                                </div>
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-white flex items-center gap-2">
+                                  <span className="truncate max-w-[200px]">{camp.title}</span>
+                                  <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 text-[9px] font-extrabold uppercase shrink-0">
+                                    {camp.badge || 'ADVERTISER'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[240px]">
+                                  {camp.sponsorOrArtist} &bull; {camp.category}
+                                </div>
+                                <div className="text-[10px] text-indigo-400 truncate max-w-[240px] flex items-center gap-1 mt-0.5">
+                                  <span>{camp.author?.name || 'Verified User'}</span>
+                                  <span>({camp.author?.handle})</span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 2. Status & Review */}
+                          <td className="px-5 py-4">
+                            {isPending && (
+                              <div className="space-y-1">
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
+                                  <Clock className="w-3 h-3" />
+                                  <span>Pending Approval</span>
+                                </span>
+                                <div className="text-[10px] text-amber-200/80">
+                                  Payment Received
+                                </div>
+                              </div>
+                            )}
+
+                            {isActive && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                                <span>Live Takeover</span>
+                              </span>
+                            )}
+
+                            {isPaused && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                                <Pause className="w-3 h-3 text-slate-400" />
+                                <span>Flight Paused</span>
+                              </span>
+                            )}
+
+                            {isRejected && (
+                              <div className="space-y-1">
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                                  <X className="w-3 h-3" />
+                                  <span>Rejected</span>
+                                </span>
+                                {camp.reviewNotes && (
+                                  <div className="text-[9px] text-rose-300/80 truncate max-w-[150px]">
+                                    {camp.reviewNotes}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
+                          {/* 3. Budget & Payment */}
+                          <td className="px-5 py-4">
+                            <div className="font-mono text-sm font-bold text-white">
+                              ${camp.schedule?.totalBudget || 700} USD
+                            </div>
+                            <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
+                              <CreditCard className="w-3 h-3 text-emerald-400" />
+                              <span>{camp.paymentDetails?.method || 'Card Checkout'}</span>
+                              <span className="text-emerald-400 font-bold">&bull; Paid</span>
+                            </div>
+                            {camp.paymentDetails?.transactionId && (
+                              <div className="text-[9px] font-mono text-slate-500 truncate max-w-[140px] mt-0.5">
+                                Txn: {camp.paymentDetails.transactionId}
+                              </div>
+                            )}
+                          </td>
+
+                          {/* 4. Impressions / Clicks */}
+                          <td className="px-5 py-4">
+                            <div className="font-mono text-slate-200">
+                              <span className="font-bold text-white">
+                                {(camp.impressions || 0).toLocaleString()}
+                              </span>{' '}
+                              <span className="text-[10px] text-slate-400">views</span>
+                            </div>
+                            <div className="font-mono text-emerald-400 text-[11px] mt-0.5">
+                              {(camp.clicks || 0).toLocaleString()} clicks
+                            </div>
+                          </td>
+
+                          {/* 5. Moderation Actions */}
+                          <td className="px-5 py-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {/* Preview visual button */}
+                              <button
+                                type="button"
+                                onClick={() => setPreviewCampaign(camp)}
+                                className="p-2 text-sky-400 hover:text-white bg-slate-800 hover:bg-sky-600/30 rounded-xl transition-colors cursor-pointer"
+                                title="Inspect visual and full flight details"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+
+                              {/* If pending approval: Approve and Reject buttons */}
+                              {isPending && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApproveCampaign(camp)}
+                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
+                                    title="Approve campaign & launch live"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Approve</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRejectCampaign(camp)}
+                                    className="px-2.5 py-1.5 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white rounded-xl font-bold text-xs flex items-center gap-1 transition-all cursor-pointer"
+                                    title="Reject campaign"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    <span>Reject</span>
+                                  </button>
+                                </>
+                              )}
+
+                              {/* If already approved / active / paused */}
+                              {(isActive || isPaused) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleUserStatus(camp)}
+                                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                                    isPaused
+                                      ? 'text-emerald-400 bg-slate-800 hover:bg-emerald-600/20'
+                                      : 'text-amber-400 bg-slate-800 hover:bg-amber-600/20'
+                                  }`}
+                                  title={isPaused ? 'Resume campaign' : 'Pause campaign'}
+                                >
+                                  {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                                </button>
+                              )}
+
+                              {/* Delete button */}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteUserCampaign(camp.id)}
+                                className="p-2 text-slate-400 hover:text-rose-400 bg-slate-800 hover:bg-rose-500/10 rounded-xl transition-colors cursor-pointer"
+                                title="Delete user campaign"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= TAB 2: ADMIN HOUSE WALLPAPERS ================= */}
       {activeSubTab === 'house_wallpapers' && (
         <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/20 text-xs text-indigo-300 flex items-start gap-3">
-            <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-white block">System House Fallback Wallpapers</span>
-              These {houseCampaigns.length} curated images rotate automatically on the home transfer page when no advertiser campaigns are active. To public visitors, they look like authentic high-end full-bleed art takeovers.
+          <div className="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/20 text-xs text-indigo-300 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold text-white block">System House Fallback Wallpapers</span>
+                These {houseCampaigns.length} curated images rotate automatically on the home transfer page when no advertiser campaigns are active.
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleResetHouseDefaults}
+              className="text-[11px] text-indigo-400 hover:text-indigo-200 underline font-semibold shrink-0 cursor-pointer"
+            >
+              Reset to Defaults
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -667,8 +1062,16 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => setPreviewCampaign(camp)}
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                          title="Full preview"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-sky-400" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleToggleHouseStatus(camp)}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white transition-colors"
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white transition-colors cursor-pointer"
                           title={isPaused ? 'Activate wallpaper' : 'Pause wallpaper'}
                         >
                           {isPaused ? (
@@ -680,7 +1083,7 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
                         <button
                           type="button"
                           onClick={() => handleDeleteHouse(camp.id)}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors"
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
                           title="Delete house wallpaper"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -692,118 +1095,6 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               );
             })}
           </div>
-        </div>
-      )}
-
-      {/* ================= TAB 2: USER CAMPAIGNS ================= */}
-      {activeSubTab === 'user_campaigns' && (
-        <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-amber-950/20 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-3">
-            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-white block">Real Advertiser Submissions</span>
-              These campaigns were booked by real users through the Advertiser Studio console. When active, the system automatically shuffles them with the Admin House Wallpapers.
-            </div>
-          </div>
-
-          {userCampaigns.length === 0 ? (
-            <div className="text-center py-16 px-4 rounded-3xl bg-slate-900/60 border border-slate-800">
-              <div className="w-14 h-14 mx-auto rounded-3xl bg-slate-800/80 text-slate-400 flex items-center justify-center mb-3">
-                <Megaphone className="w-7 h-7" />
-              </div>
-              <h3 className="text-base font-bold text-white">0 User Campaigns Active</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
-                Currently, no regular users have booked an active advertising flight. The background rotation is running 100% on your Admin House Wallpapers.
-              </p>
-            </div>
-          ) : (
-            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase tracking-wider text-[10px]">
-                    <tr>
-                      <th className="px-5 py-3.5">Advertiser & Campaign</th>
-                      <th className="px-5 py-3.5">Status</th>
-                      <th className="px-5 py-3.5">Budget</th>
-                      <th className="px-5 py-3.5">Impressions</th>
-                      <th className="px-5 py-3.5">Clicks</th>
-                      <th className="px-5 py-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {userCampaigns.map((camp) => {
-                      const isPaused = camp.status === 'paused';
-                      return (
-                        <tr key={camp.id} className="hover:bg-slate-800/40 transition-colors">
-                          <td className="px-5 py-4">
-                            <div className="flex items-center gap-3">
-                              <img
-                                src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
-                                alt={camp.title}
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
-                                }}
-                                className="w-12 h-9 rounded-lg object-cover border border-slate-700 shrink-0 bg-slate-950"
-                              />
-                              <div>
-                                <div className="font-bold text-white flex items-center gap-2">
-                                  <span>{camp.title}</span>
-                                  <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 text-[9px] font-extrabold uppercase">
-                                    {camp.badge || 'ADVERTISER'}
-                                  </span>
-                                </div>
-                                <div className="text-[10px] text-slate-400 mt-0.5">
-                                  {camp.sponsorOrArtist} &bull; {camp.category}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-5 py-4">
-                            {isPaused ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                                Paused
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                                Live on Screen
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-5 py-4 font-mono text-slate-200">
-                            ${camp.schedule?.totalBudget || 700}
-                          </td>
-                          <td className="px-5 py-4 font-mono text-slate-200">
-                            {(camp.impressions || 15400).toLocaleString()}
-                          </td>
-                          <td className="px-5 py-4 font-mono text-slate-200">
-                            {(camp.clicks || 820).toLocaleString()}
-                          </td>
-                          <td className="px-5 py-4 text-right space-x-2">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleUserStatus(camp)}
-                              className="p-1.5 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-750 rounded-lg transition-colors"
-                              title={isPaused ? 'Resume campaign' : 'Pause campaign'}
-                            >
-                              {isPaused ? <Play className="w-3.5 h-3.5 text-emerald-400" /> : <Pause className="w-3.5 h-3.5 text-amber-400" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUserCampaign(camp.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-400 bg-slate-800 hover:bg-rose-500/10 rounded-lg transition-colors"
-                              title="Delete user campaign"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -848,50 +1139,272 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               </h4>
               <button
                 type="button"
-                onClick={() => reloadData()}
-                className="px-3 py-1 bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
+                onClick={reloadData}
+                className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-semibold cursor-pointer"
               >
-                <RefreshCw className="w-3 h-3" />
+                <RefreshCw className="w-3.5 h-3.5" />
                 <span>Refresh Sequence</span>
               </button>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {currentPlaylist.map((camp, idx) => {
-                const isUserCamp = userCampaigns.some((u) => u.id === camp.id);
-                return (
-                  <div
-                    key={`${camp.id}-${idx}`}
-                    className="group relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950 flex flex-col shadow-sm"
-                  >
-                    <div className="relative h-28 w-full overflow-hidden">
-                      <img
-                        src={camp.imageUrl}
-                        alt={camp.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                      />
-                      <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
-                        <span className="px-1.5 py-0.2 rounded text-[8px] font-extrabold bg-black/70 text-white">
-                          #{idx + 1}
-                        </span>
-                        {isUserCamp ? (
-                          <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-amber-400 text-stone-950 uppercase">
-                            USER AD
-                          </span>
-                        ) : (
-                          <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-indigo-600 text-white uppercase">
-                            HOUSE
-                          </span>
-                        )}
+              {currentPlaylist.map((slide, idx) => (
+                <div
+                  key={`${slide.id}-${idx}`}
+                  onClick={() => setPreviewCampaign(slide)}
+                  className="group relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950 aspect-video shadow-md hover:border-indigo-500/50 transition-all cursor-pointer"
+                >
+                  <img
+                    src={slide.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
+                    alt={slide.title}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
+                    }}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex flex-col justify-between p-2">
+                    <div className="flex items-center justify-between">
+                      <span className="w-5 h-5 rounded-full bg-black/70 backdrop-blur-md text-[10px] font-bold text-white flex items-center justify-center">
+                        {idx + 1}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded text-[8px] font-extrabold uppercase ${
+                          slide.isUserCreated
+                            ? 'bg-amber-400 text-stone-950'
+                            : 'bg-indigo-500 text-white'
+                        }`}
+                      >
+                        {slide.isUserCreated ? 'User Ad' : 'Editorial'}
+                      </span>
+                    </div>
+
+                    <div className="truncate">
+                      <div className="text-[10px] font-bold text-white truncate">
+                        {slide.title}
+                      </div>
+                      <div className="text-[8px] text-slate-400 truncate">
+                        {slide.sponsorOrArtist}
                       </div>
                     </div>
-                    <div className="p-2">
-                      <div className="text-[11px] font-bold text-white truncate">{camp.title}</div>
-                      <div className="text-[9px] text-slate-400 truncate">{camp.sponsorOrArtist}</div>
-                    </div>
                   </div>
-                );
-              })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= DETAILED CAMPAIGN INSPECTOR & AUDIT MODAL ================= */}
+      {previewCampaign && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="relative w-full max-w-4xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-3xl overflow-hidden shadow-2xl flex flex-col text-slate-100">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-400 text-stone-950 flex items-center justify-center font-bold">
+                  <Eye className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <span>Campaign Visual & Flight Audit</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                        previewCampaign.status === 'active'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          : previewCampaign.status === 'pending_approval' || (previewCampaign.status as string) === 'pending'
+                          ? 'bg-amber-400 text-stone-950 animate-pulse'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {previewCampaign.status}
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    ID: {previewCampaign.id} &bull; Created {new Date(previewCampaign.createdAt || Date.now()).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPreviewCampaign(null)}
+                className="p-2 text-slate-400 hover:text-white rounded-xl bg-slate-800 hover:bg-slate-750 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {/* Full-bleed visual preview box */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                  <span>Full Wallpaper Takeover Visual</span>
+                  <a
+                    href={previewCampaign.imageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-indigo-400 hover:underline flex items-center gap-1"
+                  >
+                    <span>Open Raw Image File</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                <div className="relative w-full h-72 sm:h-96 rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 shadow-inner">
+                  <img
+                    src={previewCampaign.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
+                    alt={previewCampaign.title}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/60 pointer-events-none" />
+
+                  {/* Overlay mock elements */}
+                  <div className="absolute top-4 left-4 flex items-center gap-2">
+                    <span className="px-3 py-1 rounded-full text-xs font-black uppercase bg-amber-400 text-stone-950 shadow-md">
+                      {previewCampaign.badge || 'SPONSORED'}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-black/60 text-xs text-white backdrop-blur-md">
+                      {previewCampaign.category}
+                    </span>
+                  </div>
+
+                  <div className="absolute bottom-4 left-4 right-4 p-4 rounded-2xl bg-black/70 backdrop-blur-md border border-white/10 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold uppercase text-amber-300">
+                        {previewCampaign.sponsorOrArtist}
+                      </div>
+                      <h4 className="text-base font-bold text-white truncate">{previewCampaign.title}</h4>
+                      <p className="text-xs text-slate-300 truncate">{previewCampaign.tagline}</p>
+                    </div>
+
+                    <a
+                      href={previewCampaign.ctaLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-4 py-2 rounded-xl bg-white hover:bg-stone-100 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-lg shrink-0"
+                    >
+                      <span>{previewCampaign.ctaText || 'Visit URL'}</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              {/* Campaign Specifications & Payment Data */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
+                <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+                  <div className="text-slate-400 font-semibold flex items-center gap-1.5">
+                    <DollarSign className="w-4 h-4 text-emerald-400" />
+                    <span>Total Flight Budget</span>
+                  </div>
+                  <div className="text-lg font-bold text-white font-mono">
+                    ${previewCampaign.schedule?.totalBudget || 700} USD
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    Daily allocation: ${previewCampaign.schedule?.dailyBudget || 200}/day
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+                  <div className="text-slate-400 font-semibold flex items-center gap-1.5">
+                    <CreditCard className="w-4 h-4 text-emerald-400" />
+                    <span>Payment Verification</span>
+                  </div>
+                  <div className="text-sm font-bold text-emerald-400 font-mono flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Paid & Verified</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    Method: {previewCampaign.paymentDetails?.method || 'Direct Checkout'}
+                  </div>
+                  {previewCampaign.paymentDetails?.transactionId && (
+                    <div className="text-[9px] font-mono text-slate-500 truncate">
+                      Txn: {previewCampaign.paymentDetails.transactionId}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+                  <div className="text-slate-400 font-semibold flex items-center gap-1.5">
+                    <User className="w-4 h-4 text-sky-400" />
+                    <span>Advertiser Account</span>
+                  </div>
+                  <div className="text-sm font-bold text-white truncate">
+                    {previewCampaign.author?.name || previewCampaign.sponsorOrArtist}
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {previewCampaign.author?.handle || '@advertiser'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer Review Controls */}
+            <div className="px-6 py-4 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                {previewCampaign.status === 'pending_approval' || (previewCampaign.status as string) === 'pending' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleApproveCampaign(previewCampaign)}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>Approve & Launch Flight Live ➔</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRejectCampaign(previewCampaign)}
+                      className="px-4 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-xs flex items-center gap-2 transition-all cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                      <span>Reject Visual</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleUserStatus(previewCampaign)}
+                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      {previewCampaign.status === 'paused' ? (
+                        <>
+                          <Play className="w-4 h-4 text-emerald-400" />
+                          <span>Resume Flight</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="w-4 h-4 text-amber-400" />
+                          <span>Pause Flight</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteUserCampaign(previewCampaign.id)}
+                      className="px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Delete</span>
+                    </button>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPreviewCampaign(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Close Audit
+              </button>
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Sparkles, ArrowRight, User } from 'lucide-react';
+import { RefreshCw, ArrowRight, User } from 'lucide-react';
 import { MEMBER_COLORS, getRandomNickname } from '../utils/memberUtils';
 
 interface MemberFolderSetupModalProps {
@@ -121,7 +121,7 @@ export const MemberFolderSetupModal: React.FC<MemberFolderSetupModalProps> = ({
                 }}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-400 hover:text-sky-300 transition-colors cursor-pointer"
               >
-                <Sparkles className="w-3 h-3" />
+                <RefreshCw className="w-3 h-3" />
                 <span>Randomize</span>
               </button>
             </div>

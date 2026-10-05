@@ -1,5 +1,5 @@
 import React, { useRef, useState, DragEvent, ChangeEvent } from 'react';
-import { UploadCloud, FileUp, Sparkles, Image, FileText, Film, Music, ShieldCheck } from 'lucide-react';
+import { UploadCloud, FileUp, Layers, Image, FileText, Film, Music, ShieldCheck } from 'lucide-react';
 
 import { getAllFileEntries } from '../utils/fileUtils';
 
@@ -132,7 +132,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
             <Music className="w-3 h-3 text-pink-400" /> Audio
           </span>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] font-medium text-slate-300">
-            <Sparkles className="w-3 h-3 text-amber-400" /> Any File Type
+            <Layers className="w-3 h-3 text-amber-400" /> Any File Type
           </span>
         </div>
 

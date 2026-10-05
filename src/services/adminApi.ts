@@ -253,7 +253,10 @@ export async function saveAdminCampaignApi(campaign: any): Promise<any> {
   });
 }
 
-export async function updateAdminCampaignStatusApi(id: string, status: 'active' | 'paused'): Promise<any> {
+export async function updateAdminCampaignStatusApi(
+  id: string,
+  status: 'active' | 'paused' | 'pending_approval' | 'rejected'
+): Promise<any> {
   return adminFetch(`/api/admin/campaigns/${encodeURIComponent(id)}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status }),

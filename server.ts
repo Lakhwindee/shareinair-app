@@ -1,3 +1,6 @@
+import dotenv from "dotenv";
+dotenv.config();
+
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -620,6 +623,8 @@ async function startServer() {
 
   // Cashfree Payment Gateway API
   app.use("/api/payments/cashfree", createCashfreeRouter());
+  app.use("/api/cashfree", createCashfreeRouter());
+
 
   // Dedicated download endpoint with Strict IDOR & Room Authorization Protection
   app.get("/api/rooms/:code/files/:fileId/download", async (req, res) => {
@@ -3107,12 +3112,12 @@ async function startServer() {
     }
   });
 
-  // Toggle campaign status (active vs paused)
+  // Toggle campaign status (active vs paused vs pending_approval vs rejected)
   app.patch("/api/campaigns/:id/status", (req, res) => {
     try {
       const { id } = req.params;
       const { status } = req.body;
-      const updated = updateCampaignStatus(id, status === "paused" ? "paused" : "active");
+      const updated = updateCampaignStatus(id, status);
       if (!updated) {
         return res.status(404).json({ error: "Campaign not found" });
       }
@@ -3178,10 +3183,6 @@ async function startServer() {
       res.status(500).json({ error: err.message || "Failed to process image upload" });
     }
   });
-
-  // Mount Cashfree Payment Gateway Router
-  app.use("/api/payments/cashfree", createCashfreeRouter());
-  app.use("/api/cashfree", createCashfreeRouter());
 
   // Mount Admin API Router
   app.use("/api/admin", createAdminRouter(rooms, saveRoomsToDisk, broadcastToRoom, uploadsDir));

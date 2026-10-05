@@ -1,7 +1,7 @@
 import React, { useState, KeyboardEvent, DragEvent, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Sparkles,
+  RefreshCw,
   ArrowRight,
   Shield,
   Zap,
@@ -242,7 +242,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                     className="flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/40 px-2 py-0.5 rounded-lg transition-colors cursor-pointer backdrop-blur-sm"
                     title="Generate random 6-character code"
                   >
-                    <Sparkles className={`w-3 h-3 ${isGenerating ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3 h-3 ${isGenerating ? 'animate-spin' : ''}`} />
                     <span>Generate</span>
                   </button>
                 </div>

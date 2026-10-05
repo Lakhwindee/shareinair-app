@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Sparkles, ArrowRight, X } from 'lucide-react';
+import { RefreshCw, ArrowRight, X } from 'lucide-react';
 import { MEMBER_COLORS, getRandomNickname } from '../utils/memberUtils';
 
 interface JoinRoomModalProps {
@@ -72,7 +72,7 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
                 onClick={() => setNickname(getRandomNickname())}
                 className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 transition-colors flex items-center gap-1 cursor-pointer"
               >
-                <Sparkles className="w-3 h-3" />
+                <RefreshCw className="w-3 h-3" />
                 Randomize
               </button>
             </div>

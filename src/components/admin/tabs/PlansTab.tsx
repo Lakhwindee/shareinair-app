@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Check, Sparkles, Shield, HardDrive, Save, CheckCircle2, DollarSign, Clock } from 'lucide-react';
+import { Check, Shield, HardDrive, Save, CheckCircle2, DollarSign, Clock } from 'lucide-react';
 import { AdminAppSettings } from '../../../types/admin';
 import { updateAdminSettings } from '../../../services/adminApi';
 

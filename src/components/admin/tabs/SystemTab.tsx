@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Cpu, HardDrive, Server, Sparkles, RefreshCw, CheckCircle2, Clock } from 'lucide-react';
+import { Cpu, HardDrive, Server, Zap, RefreshCw, CheckCircle2, Clock } from 'lucide-react';
 import { flushAdminCache } from '../../../services/adminApi';
 
 interface SystemTabProps {
@@ -85,7 +85,7 @@ export const SystemTab: React.FC<SystemTabProps> = ({
               disabled={isFlushing}
               className="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl transition-all shadow-md shadow-indigo-900/30 flex items-center gap-1.5"
             >
-              <Sparkles className={`w-3.5 h-3.5 ${isFlushing ? 'animate-spin' : ''}`} />
+              <Zap className={`w-3.5 h-3.5 ${isFlushing ? 'animate-spin' : ''}`} />
               {isFlushing ? 'Flushing...' : 'Flush Temp Buffer'}
             </button>
           )}

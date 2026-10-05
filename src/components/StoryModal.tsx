@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, ExternalLink, Sparkles, MapPin, Camera, User, Heart, Share2, Eye } from 'lucide-react';
+import { X, ExternalLink, Eye, MapPin, Camera, User, Heart, Share2 } from 'lucide-react';
 import { PromotionCampaign, recordCampaignClick } from '../data/promotions';
 
 interface StoryModalProps {
@@ -58,7 +58,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
             {/* Category badge */}
             <div className="absolute top-4 left-4 flex items-center gap-2">
               <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-black/60 backdrop-blur-md border border-white/20 text-white flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                <Eye className="w-3.5 h-3.5 text-cyan-400" />
                 <span>{campaign.badge}</span>
               </span>
               <span className="hidden sm:inline-block px-3 py-1 rounded-full text-xs font-semibold bg-white/20 backdrop-blur-md text-white border border-white/10">

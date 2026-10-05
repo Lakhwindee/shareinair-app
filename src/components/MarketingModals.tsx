@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Check, Zap, Shield, Mail, Globe, Sparkles } from 'lucide-react';
+import { X, Check, Zap, Shield, Mail, Globe, Crown, HelpCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface ModalProps {
@@ -229,7 +229,7 @@ export const PricingModal: React.FC<
                     <div className="mb-3">
                       <h3 className={`text-base font-extrabold flex items-center gap-1.5 ${plan.highlight ? 'text-white' : plan.ultra ? 'text-amber-300' : 'text-slate-900'}`}>
                         {plan.name}
-                        {plan.highlight && <Sparkles className="w-3.5 h-3.5 text-sky-400" />}
+                        {plan.highlight && <Crown className="w-3.5 h-3.5 text-sky-400" />}
                       </h3>
                       <div className="mt-1 flex flex-col gap-0.5">
                         <span className={`text-xs font-bold ${plan.highlight || plan.ultra ? 'text-sky-300' : 'text-indigo-600'}`}>
@@ -362,7 +362,7 @@ export const AboutModal: React.FC<ModalProps> = ({ isOpen, onClose }) => {
                   Whether you're a photographer sending high-resolution galleries, a video editor delivering final cuts, or just someone sharing memories with family, AirShare provides a reliable, fast, and gorgeous delivery experience.
                 </p>
 
-                {/* Legal Entity Information (For Cashfree / Merchant Verification Compliance) */}
+                {/* Legal Entity Information */}
                 <div className="mt-6 p-5 bg-slate-50 rounded-2xl border border-slate-200 text-slate-800">
                   <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 mb-2">Legal Business Entity Information</h3>
                   <div className="space-y-1.5 text-xs text-slate-700">
@@ -497,7 +497,7 @@ export const FAQModal: React.FC<ModalProps> = ({ isOpen, onClose }) => {
             <div className="sticky top-0 bg-white/90 backdrop-blur-md px-6 py-5 border-b border-slate-100 flex items-center justify-between z-10">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center text-amber-600">
-                  <Sparkles className="w-5 h-5" />
+                  <HelpCircle className="w-5 h-5" />
                 </div>
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">Frequently Asked Questions</h2>

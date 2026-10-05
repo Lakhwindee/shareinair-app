@@ -7,7 +7,6 @@ import {
   Filter,
   DownloadCloud,
   FileCheck,
-  Sparkles,
 } from 'lucide-react';
 import { FileCategory, FileItem } from '../types';
 import { FileCard } from './FileCard';

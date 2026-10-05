@@ -17,7 +17,6 @@ import {
   Activity,
   UserX,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import {
   updateAdminAnonymousUser,

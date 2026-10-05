@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import {
   Megaphone,
-  Sparkles,
   PlusCircle,
   CheckCircle2,
   ExternalLink,
@@ -47,18 +46,20 @@ import {
   uploadCampaignVisual,
   syncCampaignsFromServer,
   FALLBACK_CAMPAIGN_WALLPAPER,
+  PaymentSuccessResult,
 } from '../data/promotions';
 import { auth, signInWithGoogle, logoutUser } from '../services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { ConfirmModal } from './ConfirmModal';
 import { AdvertiserAnalyticsView } from './AdvertiserAnalyticsView';
+import { CashfreePaymentModal } from './CashfreePaymentModal';
 
 interface AdvertiserDashboardPageProps {
   onBackToTransfer?: () => void;
   onShowToast: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type TabType = 'create_campaign' | 'analytics' | 'my_campaigns' | 'ad_model';
+type TabType = 'create_campaign' | 'analytics' | 'my_campaigns';
 
 const CATEGORIES = [
   'Tech & AI',
@@ -153,16 +154,19 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     const stored = getUserUploadedWallpapers();
     return stored.length > 0 ? stored[0].imageUrl : '';
   });
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState<string>(() => {
     const stored = getUserUploadedWallpapers();
     return stored.length > 0 ? stored[0].id : '';
   });
+  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
 
   // Flight & Budget State
   const [selectedFlightId, setSelectedFlightId] = useState<string>('flight_7d');
   const [customHours, setCustomHours] = useState<number>(48);
   const [dailyBudget, setDailyBudget] = useState<number>(200);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -324,78 +328,83 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
   const [isUploadingVisual, setIsUploadingVisual] = useState(false);
 
-  // Custom File Upload for Wallpaper
+  // Custom File Upload for Wallpaper (Supports Multiple Images)
   const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      onShowToast('Invalid File', 'Please upload a valid image file (JPG, PNG, WEBP)', 'error');
-      return;
-    }
-
-    if (file.size > 25 * 1024 * 1024) {
-      onShowToast('File Too Large', 'Maximum image size is 25MB', 'error');
-      return;
-    }
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
 
     setIsUploadingVisual(true);
-    onShowToast('Uploading Visual...', 'Saving high-resolution wallpaper to advertiser network', 'info');
+    onShowToast('Uploading Visuals...', `Processing ${files.length} artwork(s) for your campaign rotation`, 'info');
+
+    const uploadedUrls: string[] = [...imageUrls];
 
     try {
-      const uploadRes = await uploadCampaignVisual(file);
-      if (uploadRes.success && uploadRes.imageUrl) {
-        const customId = 'custom-' + Date.now();
-        const newPreset: WallpaperPreset = {
-          id: customId,
-          name: brandName.trim() ? `${brandName.trim()} Ad` : file.name.replace(/\.[^/.]+$/, ''),
-          category: category || 'Custom Ad',
-          imageUrl: uploadRes.imageUrl,
-          previewUrl: uploadRes.imageUrl,
-          recommendedColor: '#0ea5e9',
-        };
-        const updated = addUserUploadedWallpaper(newPreset);
-        setWallpapers(updated);
-        setSelectedPresetId(customId);
-        setImageUrl(uploadRes.imageUrl);
-        onShowToast(
-          'Visual Artwork Uploaded & Ready! 🎨',
-          'Your brand visual is locked and ready for the wallpaper flight',
-          'success'
-        );
-      }
-    } catch (err: any) {
-      console.warn('Direct upload failed, falling back to local encoding:', err);
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (typeof event.target?.result === 'string') {
-          const dataUrl = event.target.result;
-          const customId = 'custom-' + Date.now();
-          const newPreset: WallpaperPreset = {
-            id: customId,
-            name: brandName.trim() ? `${brandName.trim()} Ad` : 'My Custom Ad',
-            category: category || 'Custom Ad',
-            imageUrl: dataUrl,
-            previewUrl: dataUrl,
-            recommendedColor: '#0ea5e9',
-          };
-          const updated = addUserUploadedWallpaper(newPreset);
-          setWallpapers(updated);
-          setSelectedPresetId(customId);
-          setImageUrl(dataUrl);
-          onShowToast('Visual Selected', 'Visual ready for flight', 'success');
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (!file.type.startsWith('image/')) continue;
+        if (file.size > 25 * 1024 * 1024) continue;
+
+        try {
+          const uploadRes = await uploadCampaignVisual(file);
+          if (uploadRes.success && uploadRes.imageUrl) {
+            uploadedUrls.push(uploadRes.imageUrl);
+            const customId = 'custom-' + Date.now() + '-' + i;
+            const newPreset: WallpaperPreset = {
+              id: customId,
+              name: `${brandName.trim() || 'Brand'} Slide ${uploadedUrls.length}`,
+              category: category || 'Custom Ad',
+              imageUrl: uploadRes.imageUrl,
+              previewUrl: uploadRes.imageUrl,
+              recommendedColor: '#0ea5e9',
+            };
+            addUserUploadedWallpaper(newPreset);
+          }
+        } catch {
+          await new Promise<void>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              if (typeof event.target?.result === 'string') {
+                const dataUrl = event.target.result;
+                uploadedUrls.push(dataUrl);
+                const customId = 'custom-' + Date.now() + '-' + i;
+                const newPreset: WallpaperPreset = {
+                  id: customId,
+                  name: `${brandName.trim() || 'Brand'} Slide ${uploadedUrls.length}`,
+                  category: category || 'Custom Ad',
+                  imageUrl: dataUrl,
+                  previewUrl: dataUrl,
+                  recommendedColor: '#0ea5e9',
+                };
+                addUserUploadedWallpaper(newPreset);
+              }
+              resolve();
+            };
+            reader.readAsDataURL(file);
+          });
         }
-      };
-      reader.readAsDataURL(file);
+      }
+
+      setWallpapers(getUserUploadedWallpapers());
+      setImageUrls(uploadedUrls);
+      if (uploadedUrls.length > 0) {
+        setImageUrl(uploadedUrls[0]);
+        setSelectedPresetId('multi-uploaded');
+      }
+      onShowToast(
+        'Multi-Slide Campaign Ready! 🎨',
+        `${uploadedUrls.length} artworks locked in for sequential rotation`,
+        'success'
+      );
     } finally {
       setIsUploadingVisual(false);
       e.target.value = '';
     }
   };
 
-  // Campaign Form Submission
+  // Campaign Form Submission - validates and opens payment checkout
   const handleCreateCampaign = (e: React.FormEvent) => {
     e.preventDefault();
+    setHasAttemptedSubmit(true);
 
     if (!brandName.trim()) {
       onShowToast('Missing Brand Name', 'Please specify your brand or advertiser name', 'error');
@@ -416,6 +425,24 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       return;
     }
 
+    const finalImageUrl =
+      imageUrl && imageUrl.trim()
+        ? imageUrl.trim()
+        : wallpapers.length > 0 && wallpapers[0].imageUrl
+        ? wallpapers[0].imageUrl
+        : '';
+
+    if (!finalImageUrl) {
+      onShowToast('Visual Artwork Required', 'Please upload or select a brand wallpaper image before proceeding to payment', 'error');
+      return;
+    }
+
+    // Open Cashfree Checkout Modal
+    setIsPaymentModalOpen(true);
+  };
+
+  // Called after payment is verified and confirmed
+  const handlePaymentSuccess = (paymentResult: PaymentSuccessResult) => {
     setIsSubmitting(true);
 
     const now = Date.now();
@@ -443,12 +470,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
         ? wallpapers[0].imageUrl
         : '';
 
-    if (!finalImageUrl) {
-      setIsSubmitting(false);
-      onShowToast('Visual Artwork Required', 'Please upload or select a brand wallpaper image before launching the flight', 'error');
-      return;
-    }
-
     const newCampaign: PromotionCampaign = {
       id: `campaign-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       title: campaignTitle.trim(),
@@ -467,9 +488,12 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       ctaLink: ctaLink.trim().startsWith('http') ? ctaLink.trim() : `https://${ctaLink.trim()}`,
       badge: badgeText.trim().toUpperCase() || 'SPONSORED',
       imageUrl: finalImageUrl,
+      imageUrls: imageUrls.length > 0 ? imageUrls : [finalImageUrl],
       isUserCreated: true,
-      status: 'active',
-      impressions: 1,
+      status: 'pending_approval',
+      paymentStatus: 'paid',
+      paymentDetails: paymentResult,
+      impressions: 0,
       clicks: 0,
       createdAt: now,
       plan: 'custom',
@@ -490,8 +514,8 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
     setIsSubmitting(false);
     onShowToast(
-      'Campaign Booked & Live! 🚀',
-      `"${newCampaign.title}" is now active in the wallpaper rotation!`,
+      'Campaign Launched! 🚀',
+      `"${newCampaign.title}" has been booked and submitted for live wallpaper rotation!`,
       'success'
     );
     setActiveTab('my_campaigns');
@@ -769,18 +793,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                   </span>
                 )}
               </button>
-
-              <button
-                onClick={() => setActiveTab('ad_model')}
-                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
-                  activeTab === 'ad_model'
-                    ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
-                    : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
-                }`}
-              >
-                <Info className="w-4 h-4 text-amber-700" />
-                <span>ShareInAir Ad Economics</span>
-              </button>
             </div>
 
             {/* TAB 1: CREATE FLIGHT */}
@@ -788,7 +800,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
               <form noValidate onSubmit={handleCreateCampaign} className="space-y-6">
                 <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm flex items-start gap-4">
                   <div className="p-3 rounded-2xl bg-amber-100 text-amber-900 shrink-0">
-                    <Sparkles className="w-6 h-6" />
+                    <Megaphone className="w-6 h-6" />
                   </div>
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-stone-900">
@@ -815,8 +827,15 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                           value={brandName}
                           onChange={(e) => setBrandName(e.target.value)}
                           placeholder="e.g. Nike, Figma, Apple, Spotify"
-                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
+                          className={`w-full px-4 py-3 rounded-2xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
+                            hasAttemptedSubmit && !brandName.trim()
+                              ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
+                              : 'border-[#d6cec0] focus:border-stone-900'
+                          }`}
                         />
+                        {hasAttemptedSubmit && !brandName.trim() && (
+                          <p className="text-[11px] font-bold text-rose-600 mt-1">Brand name is required.</p>
+                        )}
                       </div>
 
                       <div>
@@ -829,8 +848,15 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                           value={campaignTitle}
                           onChange={(e) => setCampaignTitle(e.target.value)}
                           placeholder="e.g. Polestar 4: Electric SUV Coupé"
-                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
+                          className={`w-full px-4 py-3 rounded-2xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
+                            hasAttemptedSubmit && !campaignTitle.trim()
+                              ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
+                              : 'border-[#d6cec0] focus:border-stone-900'
+                          }`}
                         />
+                        {hasAttemptedSubmit && !campaignTitle.trim() && (
+                          <p className="text-[11px] font-bold text-rose-600 mt-1">Campaign headline is required.</p>
+                        )}
                       </div>
                     </div>
 
@@ -846,7 +872,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                               Promotion Redirect Link (Destination URL) *
                             </label>
                             <p className="text-[11px] text-stone-600">
-                              जब कोई यूजर इस फोटो/प्रमोशन पर क्लिक करेगा, तो वो इस वेबसाइट/लिंक पर सीधा रिडायरेक्ट होगा।
+                              When a user clicks on this wallpaper promotion, they will be redirected directly to this website URL.
                             </p>
                           </div>
                         </div>
@@ -874,13 +900,20 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                             value={ctaLink}
                             onChange={(e) => setCtaLink(e.target.value)}
                             placeholder="https://yourbrand.com/offer"
-                            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 font-mono text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                            className={`w-full px-4 py-2.5 rounded-2xl bg-white border text-stone-900 font-mono text-xs focus:outline-none shadow-sm ${
+                              hasAttemptedSubmit && (!ctaLink.trim() || !ctaLink.includes('.'))
+                                ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
+                                : 'border-[#d6cec0] focus:border-stone-900'
+                            }`}
                           />
+                          {hasAttemptedSubmit && (!ctaLink.trim() || !ctaLink.includes('.')) && (
+                            <p className="text-[11px] font-bold text-rose-600 mt-1">Valid website URL is required.</p>
+                          )}
                         </div>
 
                         <div>
                           <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                            CTA Button Text (बटन का नाम)
+                            CTA Button Label
                           </label>
                           <input
                             type="text"
@@ -983,6 +1016,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       <input
                         ref={fileInputRef}
                         type="file"
+                        multiple
                         accept="image/*"
                         onChange={handleImageFileUpload}
                         className="hidden"
@@ -1274,15 +1308,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                           <span className="font-bold text-white">{currentFlight.shareOfVoice}</span>
                         </div>
                       </div>
-
-                      <button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="w-full py-4 px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-sm shadow-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all transform hover:-translate-y-0.5"
-                      >
-                        <Sparkles className="w-5 h-5 text-stone-950" />
-                        <span>Book & Launch Campaign Live</span>
-                      </button>
                     </div>
 
                     {/* Interactive Live Wallpaper Simulation */}
@@ -1364,6 +1389,35 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                     </div>
                   </div>
                 </div>
+
+                {/* PROMINENT SUBMIT & PAYMENT BAR AT THE VERY BOTTOM OF THE ENTIRE FORM */}
+                <div className="p-6 rounded-3xl bg-gradient-to-r from-stone-900 via-stone-950 to-stone-900 text-white shadow-2xl flex flex-col md:flex-row items-center justify-between gap-5 border border-stone-800 mt-6">
+                  <div className="space-y-1 text-center md:text-left">
+                    <div className="flex items-center justify-center md:justify-start gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-400 text-stone-950">
+                        Ready for Submission
+                      </span>
+                      <span className="text-xs text-stone-300 font-mono">
+                        ${totalBudget.toLocaleString()} USD &bull; {estimatedImpressions.toLocaleString()} Guaranteed Views
+                      </span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-bold text-white">
+                      Proceed to Payment & Submit for Admin Editorial Review
+                    </h3>
+                    <p className="text-xs text-stone-400">
+                      After checkout, our admin team reviews your visual and approves your flight to go live across all screens.
+                    </p>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || isUploadingVisual}
+                    className="w-full md:w-auto px-8 py-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-sm shadow-xl flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 transition-all transform hover:scale-[1.02] active:scale-95 shrink-0"
+                  >
+                    <Lock className="w-4 h-4 text-stone-950" />
+                    <span>Pay ${totalBudget.toLocaleString()} & Submit Campaign ➔</span>
+                  </button>
+                </div>
               </form>
             )}
 
@@ -1383,7 +1437,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                   <div>
                     <h2 className="text-xl font-bold text-stone-900">Your Active Wallpaper Flights</h2>
                     <p className="text-xs text-stone-600 mt-0.5">
-                      Monitor flight runtimes, delivered impressions, click-through performance, and spend.
+                      Monitor flight runtimes, delivered impressions, click-through performance, and review status.
                     </p>
                   </div>
 
@@ -1415,7 +1469,11 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                 ) : (
                   <div className="space-y-4">
                     {userCampaigns.map((camp) => {
+                      const isPending = camp.status === 'pending_approval';
+                      const isRejected = camp.status === 'rejected';
                       const isPaused = camp.status === 'paused';
+                      const isActive = camp.status === 'active';
+
                       const schedule = camp.schedule;
                       const totalBudgetVal = schedule?.totalBudget || 700;
                       const hoursLeft = schedule?.endDate
@@ -1426,10 +1484,16 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         <div
                           key={camp.id}
                           className={`p-5 sm:p-6 rounded-3xl bg-white border transition-all flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 shadow-sm ${
-                            isPaused ? 'border-[#e0d6c5] opacity-80' : 'border-[#e5dfd5]'
+                            isPending
+                              ? 'border-amber-300 bg-amber-50/20'
+                              : isRejected
+                              ? 'border-rose-300 bg-rose-50/20'
+                              : isPaused
+                              ? 'border-[#e0d6c5] opacity-80'
+                              : 'border-[#e5dfd5]'
                           }`}
                         >
-                          <div className="flex items-center gap-5 min-w-0">
+                          <div className="flex items-center gap-5 min-w-0 flex-1">
                             <div className="relative w-28 h-20 rounded-2xl overflow-hidden border border-[#d6cec0] shrink-0 bg-stone-900 shadow-sm flex items-center justify-center">
                               <img
                                 src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
@@ -1441,33 +1505,52 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                                 referrerPolicy="no-referrer"
                               />
                             </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-stone-950 bg-amber-400 uppercase">
                                   {camp.badge || 'SPONSORED'}
                                 </span>
                                 <span className="text-xs font-bold text-stone-700">
                                   {camp.sponsorOrArtist}
                                 </span>
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1.5 ${
-                                    isPaused
-                                      ? 'bg-stone-200 text-stone-700'
-                                      : 'bg-emerald-100 text-emerald-800'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full ${
-                                      isPaused ? 'bg-stone-500' : 'bg-emerald-600 animate-pulse'
-                                    }`}
-                                  />
-                                  <span>{isPaused ? 'Paused' : 'Running Live'}</span>
-                                </span>
+
+                                {/* Dynamic Status Badge */}
+                                {isPending && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-ping" />
+                                    <span>Pending Admin Approval ⏳</span>
+                                  </span>
+                                )}
+                                {isActive && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                                    <span>Running Live 🟢</span>
+                                  </span>
+                                )}
+                                {isPaused && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200 text-stone-700 flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-stone-500" />
+                                    <span>Paused ⏸️</span>
+                                  </span>
+                                )}
+                                {isRejected && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                                    <span>Review Rejected ❌</span>
+                                  </span>
+                                )}
                               </div>
 
                               <h3 className="text-base font-bold text-stone-900 truncate mt-1">
                                 {camp.title}
                               </h3>
+
+                              {isPending && (
+                                <div className="mt-1.5 p-2 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-900 flex items-center gap-1.5">
+                                  <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                  <span>Payment received (${totalBudgetVal}). Submitted for Admin Review. Once approved, it will go live!</span>
+                                </div>
+                              )}
 
                               <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5">
                                 <span className="flex items-center gap-1 font-mono">
@@ -1495,49 +1578,48 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                             <div className="flex items-center gap-6 text-center">
                               <div>
                                 <div className="text-base font-bold text-stone-900 font-mono">
-                                  {(camp.impressions || 15000).toLocaleString()}
+                                  {(camp.impressions || 0).toLocaleString()}
                                 </div>
                                 <div className="text-[11px] text-stone-500">Impressions</div>
                               </div>
 
                               <div>
                                 <div className="text-base font-bold text-sky-700 font-mono">
-                                  {(camp.clicks || 1200).toLocaleString()}
+                                  {(camp.clicks || 0).toLocaleString()}
                                 </div>
                                 <div className="text-[11px] text-stone-500">Clicks</div>
                               </div>
 
                               <div>
                                 <div className="text-base font-bold text-emerald-700 font-mono">
-                                  {Math.round(
-                                    ((camp.clicks || 1200) / (camp.impressions || 15000)) *
-                                      100 *
-                                      10
-                                  ) / 10}
-                                  %
+                                  {camp.impressions && camp.impressions > 0
+                                    ? (Math.round(((camp.clicks || 0) / camp.impressions) * 100 * 10) / 10) + '%'
+                                    : '0%'}
                                 </div>
                                 <div className="text-[11px] text-stone-500">CTR</div>
                               </div>
                             </div>
 
                             <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => handleToggleCampaignStatus(camp)}
-                                className="px-3 py-2 rounded-xl bg-[#f5f1e8] hover:bg-[#ebe3d5] text-stone-800 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                title={isPaused ? 'Resume Flight' : 'Pause Flight'}
-                              >
-                                {isPaused ? (
-                                  <>
-                                    <Play className="w-3.5 h-3.5 text-emerald-700 fill-current" />
-                                    <span>Resume</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Pause className="w-3.5 h-3.5 text-stone-700 fill-current" />
-                                    <span>Pause</span>
-                                  </>
-                                )}
-                              </button>
+                              {!isPending && !isRejected && (
+                                <button
+                                  onClick={() => handleToggleCampaignStatus(camp)}
+                                  className="px-3 py-2 rounded-xl bg-[#f5f1e8] hover:bg-[#ebe3d5] text-stone-800 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                                  title={isPaused ? 'Resume Flight' : 'Pause Flight'}
+                                >
+                                  {isPaused ? (
+                                    <>
+                                      <Play className="w-3.5 h-3.5 text-emerald-700 fill-current" />
+                                      <span>Resume</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Pause className="w-3.5 h-3.5 text-stone-700 fill-current" />
+                                      <span>Pause</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
 
                               <button
                                 onClick={() => handleDeleteCampaign(camp.id)}
@@ -1555,58 +1637,33 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                 )}
               </div>
             )}
-
-            {/* TAB 4: AD ECONOMICS */}
-            {activeTab === 'ad_model' && (
-              <div className="space-y-6">
-                <div className="p-8 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                    ShareInAir Advertising Framework
-                  </span>
-                  <h2 className="text-2xl font-bold text-stone-900 mt-1">
-                    Why Full-Screen Background Wallpaper Advertising Generates 4x Higher Engagement
-                  </h2>
-                  <p className="text-sm text-stone-600 mt-2.5 leading-relaxed max-w-3xl">
-                    ShareInAir delivers an immersive wallpaper advertising model. Instead of cluttered banner strips and disruptive popups, advertisers receive 100% share of voice across the entire viewport while users wait for file transfers.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="p-6 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
-                    <div className="w-10 h-10 rounded-2xl bg-sky-100 text-sky-800 flex items-center justify-center mb-4">
-                      <Eye className="w-5 h-5" />
-                    </div>
-                    <h3 className="text-base font-bold text-stone-900">100% Share of Voice</h3>
-                    <p className="text-xs text-stone-600 mt-2 leading-relaxed">
-                      Zero competing ads on screen. Your high-definition brand visual and campaign messaging own the entire canvas.
-                    </p>
-                  </div>
-
-                  <div className="p-6 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
-                    <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center mb-4">
-                      <Zap className="w-5 h-5" />
-                    </div>
-                    <h3 className="text-base font-bold text-stone-900">90+ Seconds Active Dwell Time</h3>
-                    <p className="text-xs text-stone-600 mt-2 leading-relaxed">
-                      Users actively focus on the screen waiting for upload and download progress, creating unmatched brand recall compared to rapid social feeds.
-                    </p>
-                  </div>
-
-                  <div className="p-6 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
-                    <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mb-4">
-                      <ShieldCheck className="w-5 h-5" />
-                    </div>
-                    <h3 className="text-base font-bold text-stone-900">Direct Click Redirection</h3>
-                    <p className="text-xs text-stone-600 mt-2 leading-relaxed">
-                      Clicking anywhere on the background wallpaper instantly transports users to your destination landing page.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         )}
       </main>
+
+      {/* Cashfree Payment Checkout Modal */}
+      <CashfreePaymentModal
+        isOpen={isPaymentModalOpen}
+        onClose={() => setIsPaymentModalOpen(false)}
+        customAmount={totalBudget}
+        customTitle={campaignTitle || 'Wallpaper Takeover Flight'}
+        customDurationLabel={selectedFlightId === 'flight_custom' ? `${effectiveHours} Hours Flight` : currentFlight.label}
+        customImpressions={estimatedImpressions}
+        customCpm={cpmRate}
+        customBrand={brandName || 'Verified Advertiser'}
+        currentUser={currentUser}
+        onPaymentSuccess={(_planId, orderId) => {
+          setIsPaymentModalOpen(false);
+          handlePaymentSuccess({
+            transactionId: orderId,
+            amount: totalBudget,
+            currency: 'INR',
+            paymentMethod: 'Cashfree PG',
+            paidAt: Date.now(),
+          });
+        }}
+        onShowToast={onShowToast}
+      />
 
       {/* Logout Warning Confirmation Modal */}
       <ConfirmModal

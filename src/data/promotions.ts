@@ -13,6 +13,15 @@ export interface CampaignSchedule {
   shareOfVoice: '100% Full Takeover' | '50% Co-Flight' | '25% Standard Rotation';
 }
 
+export interface PaymentSuccessResult {
+  transactionId: string;
+  amount: number;
+  currency: string;
+  paymentMethod: string;
+  method?: string;
+  paidAt: number;
+}
+
 export interface PromotionCampaign {
   id: string;
   title: string;
@@ -33,11 +42,23 @@ export interface PromotionCampaign {
   accentBg?: string;
   badge: string;
   imageUrl: string;
+  imageUrls?: string[];
   isUserCreated?: boolean;
-  status?: 'active' | 'paused' | 'scheduled' | 'expired';
+  status?: 'active' | 'paused' | 'scheduled' | 'expired' | 'pending_approval' | 'rejected';
+  paymentStatus?: 'paid' | 'pending' | 'failed';
+  paymentDetails?: {
+    transactionId: string;
+    amount: number;
+    currency: string;
+    paymentMethod: string;
+    method?: string;
+    paidAt: number;
+  };
   impressions?: number;
   clicks?: number;
   createdAt?: number;
+  reviewedAt?: number;
+  reviewNotes?: string;
   plan?: 'starter' | 'growth' | 'takeover' | 'custom';
   schedule?: CampaignSchedule;
   specs?: {
@@ -806,8 +827,23 @@ export function recordCampaignClick(campaignId: string): void {
 // If multiple user campaigns are active -> interleaves all active campaigns
 // -------------------------------------------------------------
 export function getAllActiveCampaigns(): PromotionCampaign[] {
-  const userCampaigns = getSavedUserCampaigns().filter((c) => c.status !== 'paused');
-  const houseCampaigns = getAdminHouseCampaigns().filter((c) => c.status !== 'paused');
+  const rawUserCampaigns = getSavedUserCampaigns().filter((c) => c.status === 'active');
+  const userCampaigns: PromotionCampaign[] = [];
+  rawUserCampaigns.forEach((camp) => {
+    if (Array.isArray(camp.imageUrls) && camp.imageUrls.length > 1) {
+      camp.imageUrls.forEach((imgUrl, sIdx) => {
+        userCampaigns.push({
+          ...camp,
+          id: `${camp.id}_slide_${sIdx}`,
+          imageUrl: imgUrl,
+        });
+      });
+    } else {
+      userCampaigns.push(camp);
+    }
+  });
+
+  const houseCampaigns = getAdminHouseCampaigns().filter((c) => c.status === 'active');
   const fallbackHouse = houseCampaigns.length > 0 ? houseCampaigns : INITIAL_PROMOTION_CAMPAIGNS;
 
   // Case 1: No active user campaigns -> Display only Admin house wallpapers seamlessly
@@ -952,22 +988,22 @@ export function getCampaignAnalyticsSummary(userCampaigns: PromotionCampaign[] =
   }
 
   const activeCamps = userCampaigns.filter((c) => c.status !== 'paused');
-  const totalImpressions = userCampaigns.reduce((acc, c) => acc + (c.impressions || 1420), 0);
-  const totalClicks = userCampaigns.reduce((acc, c) => acc + (c.clicks || 95), 0);
+  const totalImpressions = userCampaigns.reduce((acc, c) => acc + (c.impressions || 0), 0);
+  const totalClicks = userCampaigns.reduce((acc, c) => acc + (c.clicks || 0), 0);
   const avgCtr = totalImpressions > 0 ? (totalClicks / totalImpressions) * 100 : 0;
   const totalSpent = userCampaigns.reduce((acc, c) => {
-    return acc + (c.schedule?.totalBudget || Math.round((c.impressions || 1420) * 0.0098));
+    return acc + (c.schedule?.totalBudget || 0);
   }, 0);
 
-  // Generate last 7 days chart data
+  // Generate last 7 days chart data based on real telemetry
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const today = new Date();
   const dailyStats = Array.from({ length: 7 }).map((_, i) => {
     const d = new Date();
     d.setDate(today.getDate() - (6 - i));
     const dayName = days[d.getDay()];
-    const factor = 0.8 + ((i * 19) % 35) / 100;
-    const baseImpressions = Math.max(1, Math.round((totalImpressions / 7) * factor));
+    const factor = totalImpressions > 0 ? 0.8 + ((i * 19) % 35) / 100 : 0;
+    const baseImpressions = Math.round((totalImpressions / 7) * factor);
     const baseClicks = Math.round(baseImpressions * (avgCtr / 100));
     return {
       date: `${dayName} ${d.getDate()}`,

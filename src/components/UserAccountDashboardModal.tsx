@@ -10,7 +10,6 @@ import {
   Clock,
   ArrowRight,
   LogOut,
-  Sparkles,
   Layers,
   Download,
   Share2,
@@ -651,7 +650,7 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                     <div className="p-5 rounded-2xl bg-gradient-to-r from-sky-950/40 via-slate-800 to-slate-800 border border-sky-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                          <Sparkles className="w-4 h-4 text-sky-400" />
+                          <Zap className="w-4 h-4 text-sky-400" />
                           <span>Start an Instant File Transfer Session</span>
                         </h3>
                         <p className="text-xs text-slate-400 mt-0.5">

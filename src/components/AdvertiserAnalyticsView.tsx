@@ -14,7 +14,7 @@ import {
   Laptop,
   Tablet,
   CheckCircle2,
-  Sparkles,
+  Zap,
   ExternalLink,
   Activity,
   ArrowUpRight,
@@ -226,7 +226,7 @@ export const AdvertiserAnalyticsView: React.FC<AdvertiserAnalyticsViewProps> = (
               Average CTR %
             </span>
             <div className="p-2 rounded-xl bg-emerald-100 text-emerald-800">
-              <Sparkles className="w-4 h-4" />
+              <Zap className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-3">

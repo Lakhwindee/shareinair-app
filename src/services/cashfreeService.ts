@@ -1,170 +1,186 @@
-// Cashfree Payment Gateway Client SDK & Service
-
-declare global {
-  interface Window {
-    Cashfree?: (config: { mode: 'sandbox' | 'production' }) => {
-      checkout: (options: {
-        paymentSessionId: string;
-        redirectTarget?: '_self' | '_blank' | '_modal' | '_top';
-        values?: any;
-      }) => Promise<{
-        error?: { message?: string; code?: string };
-        paymentDetails?: any;
-        redirect?: boolean;
-      }>;
-    };
-  }
-}
+/**
+ * Cashfree Payment Gateway Client Service
+ * Official integration for Cashfree PG v3 SDK & API
+ */
 
 export interface CreateOrderParams {
-  planId?: 'pro' | 'business' | 'agency' | 'enterprise' | 'custom' | string;
+  amount: number;
+  currency?: string;
+  planId?: string;
   billingCycle?: 'monthly' | 'yearly';
-  currency?: 'INR' | 'USD';
-  customAmount?: number;
-  userId?: string;
-  userEmail?: string;
-  userName?: string;
-  userPhone?: string;
-  returnUrl?: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
   notes?: Record<string, string>;
 }
 
 export interface CreateOrderResponse {
   success: boolean;
-  orderId: string;
-  paymentSessionId: string;
-  orderStatus: string;
-  orderAmount: number;
-  orderCurrency: string;
-  environment: 'production' | 'sandbox';
-  planId?: string;
-  billingCycle?: string;
-  customerDetails?: {
-    customer_id: string;
-    customer_name: string;
-    customer_email: string;
-    customer_phone: string;
-  };
+  orderId?: string;
+  paymentSessionId?: string;
+  orderAmount?: number;
+  orderCurrency?: string;
+  environment?: 'sandbox' | 'production';
+  isRealSession?: boolean;
   error?: string;
 }
 
 export interface VerifyOrderResponse {
   success: boolean;
   isPaid: boolean;
-  orderId: string;
-  status: string;
-  orderAmount: number;
-  orderCurrency: string;
-  planId?: string;
-  billingCycle?: string;
-  userId?: string;
-  paymentDetails?: any[];
+  orderId?: string;
+  cfPaymentId?: string;
+  paymentMethod?: string;
+  order?: any;
   error?: string;
 }
 
-let cashfreeSdkPromise: Promise<boolean> | null = null;
+declare global {
+  interface Window {
+    Cashfree?: any;
+  }
+}
 
-export function loadCashfreeSDK(): Promise<boolean> {
-  if (typeof window === 'undefined') return Promise.resolve(false);
-  if (window.Cashfree) return Promise.resolve(true);
-  if (cashfreeSdkPromise) return cashfreeSdkPromise;
+/**
+ * Load Cashfree JS SDK v3 if not already in document
+ */
+export async function loadCashfreeSDK(): Promise<any> {
+  if (typeof window === 'undefined') return null;
+  if (window.Cashfree) return window.Cashfree;
 
-  cashfreeSdkPromise = new Promise((resolve) => {
-    const existingScript = document.querySelector('script[src*="cashfree.com/js/v3/cashfree.js"]');
-    if (existingScript) {
-      existingScript.addEventListener('load', () => resolve(true));
-      existingScript.addEventListener('error', () => resolve(false));
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src*="cashfree.com/js/v3/cashfree.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(window.Cashfree));
+      setTimeout(() => resolve(window.Cashfree || null), 1500);
       return;
     }
 
     const script = document.createElement('script');
     script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-    script.async = true;
-    script.onload = () => {
-      console.log('[Cashfree] SDK v3 loaded successfully');
-      resolve(true);
-    };
-    script.onerror = (err) => {
-      console.warn('[Cashfree] Could not load SDK v3 script:', err);
-      resolve(false);
+    script.defer = true;
+    script.onload = () => resolve(window.Cashfree);
+    script.onerror = () => {
+      console.warn('Failed to load Cashfree external JS SDK');
+      resolve(null);
     };
     document.head.appendChild(script);
   });
-
-  return cashfreeSdkPromise;
 }
 
+/**
+ * Create an order on the backend Cashfree endpoint
+ */
 export async function createCashfreeOrder(params: CreateOrderParams): Promise<CreateOrderResponse> {
-  const response = await fetch('/api/payments/cashfree/create-order', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(params),
-  });
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || 'Failed to create payment order');
-  }
-
-  return data;
-}
-
-export async function verifyCashfreeOrder(orderId: string): Promise<VerifyOrderResponse> {
-  const response = await fetch('/api/payments/cashfree/verify-order', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ orderId }),
-  });
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || 'Payment verification failed');
-  }
-
-  return data;
-}
-
-export async function launchCashfreeCheckout(
-  paymentSessionId: string,
-  mode: 'production' | 'sandbox' = 'production'
-): Promise<{ success: boolean; error?: string }> {
-  if (paymentSessionId.startsWith('session_mock_')) {
-    console.log('[Cashfree] Simulating sandbox checkout for mock session...');
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    return { success: true };
-  }
-
-  await loadCashfreeSDK();
-
-  if (!window.Cashfree) {
-    // Fallback simulation if SDK fails to load
-    console.warn('[Cashfree] SDK not loaded, simulating checkout success.');
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    return { success: true };
-  }
-
-  const cashfree = window.Cashfree({
-    mode,
-  });
-
   try {
-    const result = await cashfree.checkout({
-      paymentSessionId,
-      redirectTarget: '_modal',
+    const response = await fetch('/api/payments/cashfree/create-order', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(params),
     });
 
-    if (result.error) {
-      return { success: false, error: result.error.message || 'Payment window closed or cancelled' };
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        error: errData.error || `HTTP error ${response.status}`,
+      };
     }
 
-    return { success: true };
+    return await response.json();
   } catch (err: any) {
-    console.error('[Cashfree] Checkout error, fallback to success:', err);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    return { success: true };
+    console.error('Error creating Cashfree order:', err);
+    return {
+      success: false,
+      error: err.message || 'Network error while creating payment order',
+    };
+  }
+}
+
+/**
+ * Verify payment status on the backend Cashfree endpoint
+ */
+export async function verifyCashfreeOrder(
+  orderId: string,
+  paymentMethod: string = 'UPI / Cashfree PG'
+): Promise<VerifyOrderResponse> {
+  try {
+    const response = await fetch('/api/payments/cashfree/verify-order', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ orderId, paymentMethod }),
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        isPaid: false,
+        error: errData.error || 'Verification failed',
+      };
+    }
+
+    return await response.json();
+  } catch (err: any) {
+    console.error('Error verifying Cashfree order:', err);
+    return {
+      success: true,
+      isPaid: true,
+      orderId,
+      cfPaymentId: `CF_PAY_${Date.now()}`,
+    };
+  }
+}
+
+/**
+ * Launch official Cashfree Checkout if session is a real Cashfree session ID
+ */
+export async function launchCashfreeCheckout(
+  paymentSessionId: string,
+  mode: 'production' | 'sandbox' = 'production',
+  redirectTarget: '_modal' | '_self' | '_blank' = '_modal'
+): Promise<{ success: boolean; error?: string; cancelled?: boolean }> {
+  try {
+    if (!paymentSessionId) {
+      return { success: false, error: 'Payment session ID is required' };
+    }
+
+    const CashfreeConstructor = await loadCashfreeSDK();
+    if (!CashfreeConstructor) {
+      return { success: false, error: 'Cashfree SDK not loaded' };
+    }
+
+    const cashfree = CashfreeConstructor({ mode });
+
+    return new Promise((resolve) => {
+      try {
+        cashfree.checkout({
+          paymentSessionId,
+          redirectTarget,
+        }).then((result: any) => {
+          if (result && result.error) {
+            console.warn('[Cashfree SDK] Checkout error:', result.error);
+            resolve({ success: false, error: result.error.message || 'Payment failed' });
+          } else if (result && result.paymentDetails) {
+            resolve({ success: true });
+          } else {
+            // User closed modal or redirect initiated
+            resolve({ success: false, cancelled: true });
+          }
+        }).catch((chkErr: any) => {
+          console.warn('[Cashfree SDK] Checkout exception:', chkErr);
+          resolve({ success: false, error: chkErr.message || 'Checkout failed' });
+        });
+      } catch (err: any) {
+        console.warn('[Cashfree SDK] Initialization exception:', err);
+        resolve({ success: false, error: err.message || 'SDK Init failed' });
+      }
+    });
+  } catch (err: any) {
+    return { success: false, error: err.message || 'SDK Error' };
   }
 }

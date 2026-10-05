@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle, Lock, Sparkles } from 'lucide-react';
+import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle, Lock } from 'lucide-react';
 import { getStoredMemberProfile, getRandomNickname } from '../utils/memberUtils';
 
 interface GenerateCodeStepProps {

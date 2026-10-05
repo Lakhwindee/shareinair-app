@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Sparkles, Megaphone, ShieldCheck, HeartHandshake, Eye, CheckCircle2 } from 'lucide-react';
+import { X, Megaphone, ShieldCheck, HeartHandshake, Eye, CheckCircle2 } from 'lucide-react';
 
 interface PromoteInfoModalProps {
   isOpen: boolean;

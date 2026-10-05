@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   AlertTriangle,
   RefreshCw,
-  Sparkles,
   Zap,
   BarChart3,
   Database,

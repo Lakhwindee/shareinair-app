@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
   Megaphone,
-  Sparkles,
   TrendingUp,
   Eye,
   PlusCircle,
@@ -48,11 +47,13 @@ import {
   uploadCampaignVisual,
   syncCampaignsFromServer,
   FALLBACK_CAMPAIGN_WALLPAPER,
+  PaymentSuccessResult,
 } from '../data/promotions';
 import { auth, signInWithGoogle, logoutUser } from '../services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { ConfirmModal } from './ConfirmModal';
 import { AdvertiserAnalyticsView } from './AdvertiserAnalyticsView';
+import { CashfreePaymentModal } from './CashfreePaymentModal';
 
 interface CampaignStudioModalProps {
   isOpen: boolean;
@@ -64,7 +65,7 @@ interface CampaignStudioModalProps {
   onShowToast: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type TabType = 'create_campaign' | 'analytics' | 'my_campaigns' | 'ad_model';
+type TabType = 'create_campaign' | 'analytics' | 'my_campaigns';
 
 const CATEGORIES = [
   'Tech & AI',
@@ -140,12 +141,14 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
     const stored = getUserUploadedWallpapers();
     return stored.length > 0 ? stored[0].id : '';
   });
+  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
 
   // ShareInAir Flight & Budget State
   const [selectedFlightId, setSelectedFlightId] = useState<string>('flight_7d');
   const [customHours, setCustomHours] = useState<number>(48);
   const [dailyBudget, setDailyBudget] = useState<number>(200);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -330,6 +333,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
   // Campaign Form Submission
   const handleCreateCampaign = (e: React.FormEvent) => {
     e.preventDefault();
+    setHasAttemptedSubmit(true);
 
     if (!brandName.trim()) {
       onShowToast('Missing Brand Name', 'Please specify your brand or advertiser name', 'error');
@@ -383,6 +387,37 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
       return;
     }
 
+    setIsSubmitting(false);
+    setIsPaymentModalOpen(true);
+  };
+
+  const handlePaymentSuccess = (paymentResult: PaymentSuccessResult) => {
+    setIsSubmitting(true);
+    const now = Date.now();
+    const flightEnd = now + effectiveHours * 60 * 60 * 1000;
+
+    const schedule: CampaignSchedule = {
+      durationHours: effectiveHours,
+      durationLabel: selectedFlightId === 'flight_custom' ? `${effectiveHours} Hours Flight` : currentFlight.label,
+      startDate: now,
+      endDate: flightEnd,
+      cpmRate,
+      budgetType: 'daily',
+      dailyBudget,
+      totalBudget,
+      targetImpressions: estimatedImpressions,
+      estimatedClicks,
+      currency: '$',
+      shareOfVoice: currentFlight.shareOfVoice,
+    };
+
+    const finalImageUrl =
+      imageUrl && imageUrl.trim()
+        ? imageUrl.trim()
+        : wallpapers.length > 0 && wallpapers[0].imageUrl
+        ? wallpapers[0].imageUrl
+        : '';
+
     const newCampaign: PromotionCampaign = {
       id: `campaign-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       title: campaignTitle.trim(),
@@ -402,8 +437,10 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
       badge: badgeText.trim().toUpperCase() || 'SPONSORED',
       imageUrl: finalImageUrl,
       isUserCreated: true,
-      status: 'active',
-      impressions: 1,
+      status: 'pending_approval',
+      paymentStatus: 'paid',
+      paymentDetails: paymentResult,
+      impressions: 0,
       clicks: 0,
       createdAt: now,
       plan: 'custom',
@@ -422,13 +459,10 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
     // Sync to server API immediately
     syncCampaignsFromServer().catch(() => {});
 
-    // Notify parent to add to rotation & set active
-    onCampaignCreated(newCampaign);
-
     setIsSubmitting(false);
     onShowToast(
       'Campaign Launched! 🚀',
-      `"${newCampaign.title}" is now active on the background!`,
+      `"${newCampaign.title}" has been booked and submitted for live wallpaper rotation!`,
       'success'
     );
     setActiveTab('my_campaigns');
@@ -538,7 +572,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                 title="Open Fullscreen Advertiser Studio"
               >
                 <span>Full Page Studio</span>
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <ExternalLink className="w-3.5 h-3.5 text-amber-600" />
               </button>
 
               <button
@@ -683,80 +717,15 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
               </div>
             </div>
           ) : (
-            /* ================= SIGNED IN: CAMPAIGN STUDIO DASHBOARD ================= */
+            /* ================= SIGNED IN: DEDICATED CAMPAIGN SUBMISSION & BOOKING FORM ================= */
             <>
-              {/* TAB NAVIGATION */}
-              <div className="px-5 sm:px-8 pt-3 pb-0 bg-[#f5f1e8] border-b border-[#e5dfd5] flex items-center justify-between gap-2 overflow-x-auto shrink-0">
-                <div className="flex items-center gap-1 sm:gap-2">
-                  <button
-                    id="tab-create-campaign"
-                    onClick={() => setActiveTab('create_campaign')}
-                    className={`px-3 sm:px-4 py-2.5 rounded-t-2xl font-bold text-xs sm:text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
-                      activeTab === 'create_campaign'
-                        ? 'bg-[#fbf9f5] border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
-                        : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
-                    }`}
-                  >
-                    <PlusCircle className="w-4 h-4 text-amber-700" />
-                    <span>Create & Book Ad</span>
-                  </button>
-
-                  <button
-                    id="tab-my-campaigns"
-                    onClick={() => setActiveTab('my_campaigns')}
-                    className={`px-3 sm:px-4 py-2.5 rounded-t-2xl font-bold text-xs sm:text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
-                      activeTab === 'my_campaigns'
-                        ? 'bg-[#fbf9f5] border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
-                        : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
-                    }`}
-                  >
-                    <Megaphone className="w-4 h-4 text-emerald-700" />
-                    <span>My Campaigns</span>
-                    {userCampaigns.length > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-stone-900 text-white text-[10px]">
-                        {userCampaigns.length}
-                      </span>
-                    )}
-                  </button>
-
-                  <button
-                    id="tab-analytics"
-                    onClick={() => setActiveTab('analytics')}
-                    className={`px-3 sm:px-4 py-2.5 rounded-t-2xl font-bold text-xs sm:text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
-                      activeTab === 'analytics'
-                        ? 'bg-[#fbf9f5] border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
-                        : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
-                    }`}
-                  >
-                    <BarChart3 className="w-4 h-4 text-sky-700" />
-                    <span>Analytics & Clicks</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                  </button>
-
-                  <button
-                    id="tab-ad-model"
-                    onClick={() => setActiveTab('ad_model')}
-                    className={`px-3 sm:px-4 py-2.5 rounded-t-2xl font-bold text-xs sm:text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x ${
-                      activeTab === 'ad_model'
-                        ? 'bg-[#fbf9f5] border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
-                        : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
-                    }`}
-                  >
-                    <Info className="w-4 h-4 text-amber-700" />
-                    <span>How Wallpaper Ads Work</span>
-                  </button>
-                </div>
-              </div>
-
               {/* MODAL MAIN CONTENT */}
               <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-7 space-y-6 bg-[#fbf9f5]">
-                {/* ----------------- TAB 1: CREATE & LAUNCH NEW CAMPAIGN ----------------- */}
-                {activeTab === 'create_campaign' && (
-                  <form noValidate onSubmit={handleCreateCampaign} className="space-y-6">
+                <form noValidate onSubmit={handleCreateCampaign} className="space-y-6">
                     {/* Intro Banner */}
                     <div className="p-4 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm flex items-start gap-3.5">
                       <div className="p-2.5 rounded-xl bg-amber-100 text-amber-900 shrink-0 mt-0.5">
-                        <Sparkles className="w-5 h-5" />
+                        <Megaphone className="w-5 h-5" />
                       </div>
                       <div>
                         <h4 className="text-sm font-bold text-stone-900">
@@ -784,8 +753,15 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                               value={brandName}
                               onChange={(e) => setBrandName(e.target.value)}
                               placeholder="e.g. Nike, Figma, Polestar, Apple"
-                              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 focus:ring-1 focus:ring-stone-900 shadow-sm"
+                              className={`w-full px-3.5 py-2.5 rounded-xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
+                                hasAttemptedSubmit && !brandName.trim()
+                                  ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
+                                  : 'border-[#d6cec0] focus:border-stone-900 focus:ring-1 focus:ring-stone-900'
+                              }`}
                             />
+                            {hasAttemptedSubmit && !brandName.trim() && (
+                              <p className="text-[11px] font-bold text-rose-600 mt-1">Brand name is required.</p>
+                            )}
                           </div>
 
                           <div>
@@ -799,8 +775,15 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                               value={campaignTitle}
                               onChange={(e) => setCampaignTitle(e.target.value)}
                               placeholder="e.g. Pure Electric Performance: Polestar 4"
-                              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 focus:ring-1 focus:ring-stone-900 shadow-sm"
+                              className={`w-full px-3.5 py-2.5 rounded-xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
+                                hasAttemptedSubmit && !campaignTitle.trim()
+                                  ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
+                                  : 'border-[#d6cec0] focus:border-stone-900 focus:ring-1 focus:ring-stone-900'
+                              }`}
                             />
+                            {hasAttemptedSubmit && !campaignTitle.trim() && (
+                              <p className="text-[11px] font-bold text-rose-600 mt-1">Campaign headline is required.</p>
+                            )}
                           </div>
                         </div>
 
@@ -816,7 +799,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                                   Promotion Redirect Link (Destination Website URL) *
                                 </label>
                                 <p className="text-[11px] text-stone-600">
-                                  जब कोई यूजर आपकी पिक्चर/प्रमोशन पर क्लिक करेगा, तो वो इस वेबसाइट पर सीधा रिडायरेक्ट होगा।
+                                  When a user clicks on your wallpaper promotion, they will be redirected directly to this website URL.
                                 </p>
                               </div>
                             </div>
@@ -845,13 +828,20 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                                 value={ctaLink}
                                 onChange={(e) => setCtaLink(e.target.value)}
                                 placeholder="https://yourbrand.com/offer"
-                                className="w-full px-3 py-2 rounded-xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-xs font-mono"
+                                className={`w-full px-3 py-2 rounded-xl bg-white border text-stone-900 text-xs focus:outline-none shadow-xs font-mono ${
+                                  hasAttemptedSubmit && (!ctaLink.trim() || !ctaLink.includes('.'))
+                                    ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
+                                    : 'border-[#d6cec0] focus:border-stone-900'
+                                }`}
                               />
+                              {hasAttemptedSubmit && (!ctaLink.trim() || !ctaLink.includes('.')) && (
+                                <p className="text-[11px] font-bold text-rose-600 mt-1">Valid website URL is required.</p>
+                              )}
                             </div>
 
                             <div>
                               <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                                CTA Button Text (बटन का नाम)
+                                CTA Button Label
                               </label>
                               <input
                                 id="input-campaign-cta-text"
@@ -1315,281 +1305,36 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                             </div>
                           </div>
                         </div>
-
-                        {/* Launch Button */}
-                        <div>
-                          <button
-                            id="btn-publish-campaign"
-                            type="submit"
-                            disabled={isSubmitting}
-                            className="w-full py-3.5 px-5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-sm shadow-xl shadow-stone-900/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all transform hover:-translate-y-0.5"
-                          >
-                            <Sparkles className="w-4 h-4 text-amber-300" />
-                            <span>Launch Campaign Flight Now</span>
-                          </button>
-                        </div>
                       </div>
                     </div>
-                  </form>
-                )}
 
-                {/* ----------------- TAB 2: MY CAMPAIGNS & LIVE STATS ----------------- */}
-                {activeTab === 'my_campaigns' && (
-                  <div className="space-y-6">
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-[#e5dfd5]">
-                      <div>
-                        <h3 className="text-base font-bold text-stone-900">Your Active Wallpaper Flights</h3>
-                        <p className="text-xs text-stone-600">
-                          Monitor flight hours, spent budget, delivered impressions, and CTR analytics.
+                    {/* Prominent Bottom Submit Bar */}
+                    <div className="p-5 rounded-2xl bg-stone-900 text-white shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4 border border-stone-800 mt-4">
+                      <div className="space-y-0.5 text-center sm:text-left">
+                        <div className="text-xs font-bold text-white flex items-center justify-center sm:justify-start gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[9px] font-extrabold uppercase">
+                            Ready to Submit
+                          </span>
+                          <span className="font-mono text-stone-300">
+                            ${totalBudget.toLocaleString()} USD &bull; {estimatedImpressions.toLocaleString()} Guaranteed Views
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-400">
+                          Complete checkout to send your campaign for editorial review and live background placement.
                         </p>
                       </div>
 
                       <button
-                        id="btn-new-campaign-from-list"
-                        onClick={() => setActiveTab('create_campaign')}
-                        className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="w-full sm:w-auto px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
                       >
-                        <PlusCircle className="w-4 h-4 text-amber-300" />
-                        <span>+ Book New Flight</span>
+                        <Lock className="w-3.5 h-3.5 text-stone-950" />
+                        <span>Pay & Submit Ad ➔</span>
                       </button>
                     </div>
-
-                    {userCampaigns.length === 0 ? (
-                      <div className="text-center py-16 px-4 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
-                        <div className="w-14 h-14 mx-auto rounded-3xl bg-amber-100 text-amber-900 flex items-center justify-center mb-3">
-                          <Megaphone className="w-7 h-7" />
-                        </div>
-                        <h4 className="text-base font-bold text-stone-900">No Custom Campaigns Yet</h4>
-                        <p className="text-xs text-stone-600 max-w-sm mx-auto mt-1 mb-5">
-                          Launch your first full-screen wallpaper advertisement to showcase your brand with 100% share of voice.
-                        </p>
-                        <button
-                          id="btn-empty-create-campaign"
-                          onClick={() => setActiveTab('create_campaign')}
-                          className="px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-md cursor-pointer"
-                        >
-                          Create First Campaign 🚀
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-4">
-                        {userCampaigns.map((camp) => {
-                          const isPaused = camp.status === 'paused';
-                          const schedule = camp.schedule;
-                          const totalBudgetVal = schedule?.totalBudget || 700;
-                          const hoursLeft = schedule?.endDate
-                            ? Math.max(0, Math.round((schedule.endDate - Date.now()) / (1000 * 60 * 60)))
-                            : 120;
-
-                          return (
-                            <div
-                              key={camp.id}
-                              className={`p-4 sm:p-5 rounded-2xl bg-white border transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm ${
-                                isPaused ? 'border-[#e0d6c5] opacity-75' : 'border-[#e5dfd5]'
-                              }`}
-                            >
-                              <div className="flex items-center gap-4 min-w-0">
-                                <div className="relative w-24 h-18 rounded-xl overflow-hidden border border-[#d6cec0] shrink-0 bg-stone-900 shadow-sm flex items-center justify-center">
-                                  <img
-                                    src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
-                                    alt={camp.title}
-                                    onError={(e) => {
-                                      (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
-                                    }}
-                                    className="w-full h-full object-cover"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold text-stone-950 bg-amber-400 uppercase">
-                                      {camp.badge || 'SPONSORED'}
-                                    </span>
-                                    <span className="text-xs font-bold text-stone-700">
-                                      {camp.sponsorOrArtist}
-                                    </span>
-                                    <span
-                                      className={`px-2 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 ${
-                                        isPaused
-                                          ? 'bg-stone-200 text-stone-700'
-                                          : 'bg-emerald-100 text-emerald-800'
-                                      }`}
-                                    >
-                                      <span
-                                        className={`w-1.5 h-1.5 rounded-full ${
-                                          isPaused ? 'bg-stone-500' : 'bg-emerald-600 animate-pulse'
-                                        }`}
-                                      />
-                                      <span>{isPaused ? 'Paused' : 'Running Live'}</span>
-                                    </span>
-                                  </div>
-
-                                  <h4 className="text-sm font-bold text-stone-900 truncate mt-1">
-                                    {camp.title}
-                                  </h4>
-
-                                  <div className="flex items-center gap-3 text-[11px] text-stone-500 mt-1">
-                                    <span className="flex items-center gap-1 font-mono">
-                                      <Timer className="w-3 h-3 text-amber-700" />
-                                      <span>{hoursLeft > 0 ? `${hoursLeft} hrs remaining` : 'Completed Flight'}</span>
-                                    </span>
-                                    <span>&bull;</span>
-                                    <span className="font-mono">${totalBudgetVal} Budget</span>
-                                    <span>&bull;</span>
-                                    <a
-                                      href={camp.ctaLink}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="text-stone-700 hover:text-stone-900 underline flex items-center gap-0.5"
-                                    >
-                                      <span>{camp.ctaLink.replace(/^https?:\/\//, '')}</span>
-                                      <ExternalLink className="w-2.5 h-2.5" />
-                                    </a>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Analytics & Control Buttons */}
-                              <div className="flex flex-wrap items-center justify-between md:justify-end gap-4 w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-[#f0eae0]">
-                                <div className="flex items-center gap-4 text-center">
-                                  <div>
-                                    <div className="text-sm font-bold text-stone-900 font-mono">
-                                      {(camp.impressions || 15000).toLocaleString()}
-                                    </div>
-                                    <div className="text-[10px] text-stone-500">Impressions</div>
-                                  </div>
-
-                                  <div>
-                                    <div className="text-sm font-bold text-sky-700 font-mono">
-                                      {(camp.clicks || 1200).toLocaleString()}
-                                    </div>
-                                    <div className="text-[10px] text-stone-500">Clicks</div>
-                                  </div>
-
-                                  <div>
-                                    <div className="text-sm font-bold text-emerald-700 font-mono">
-                                      {Math.round(
-                                        ((camp.clicks || 1200) / (camp.impressions || 15000)) *
-                                          100 *
-                                          10
-                                      ) / 10}
-                                      %
-                                    </div>
-                                    <div className="text-[10px] text-stone-500">CTR</div>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    id={`btn-toggle-status-${camp.id}`}
-                                    onClick={() => handleToggleCampaignStatus(camp)}
-                                    className="p-2 rounded-xl bg-[#f5f1e8] hover:bg-[#ebe3d5] text-stone-700 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                                    title={isPaused ? 'Resume Flight' : 'Pause Flight'}
-                                  >
-                                    {isPaused ? (
-                                      <Play className="w-3.5 h-3.5 text-emerald-700 fill-current" />
-                                    ) : (
-                                      <Pause className="w-3.5 h-3.5 text-stone-700 fill-current" />
-                                    )}
-                                  </button>
-
-                                  <button
-                                    id={`btn-apply-custom-${camp.id}`}
-                                    onClick={() => {
-                                      const idx = allCampaigns.findIndex((c) => c.id === camp.id);
-                                      if (idx !== -1) {
-                                        onSelectCampaign(idx);
-                                      } else {
-                                        onCampaignCreated(camp);
-                                      }
-                                      onShowToast(
-                                        'Wallpaper Applied',
-                                        `Now displaying "${camp.title}" on active background`,
-                                        'success'
-                                      );
-                                    }}
-                                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                                  >
-                                    <Eye className="w-3.5 h-3.5 text-amber-300" />
-                                    <span>Show on Screen</span>
-                                  </button>
-
-                                  <button
-                                    id={`btn-delete-campaign-${camp.id}`}
-                                    onClick={() => handleDeleteCampaign(camp.id)}
-                                    className="p-2 rounded-xl bg-[#f5f1e8] hover:bg-rose-100 text-stone-500 hover:text-rose-700 transition-colors cursor-pointer"
-                                    title="Delete Campaign"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* ----------------- TAB: ANALYTICS & LIVE METRICS ----------------- */}
-                {activeTab === 'analytics' && (
-                  <AdvertiserAnalyticsView
-                    campaigns={userCampaigns}
-                    onShowToast={onShowToast}
-                    onNavigateToCreate={() => setActiveTab('create_campaign')}
-                  />
-                )}
-
-                {/* ----------------- TAB 4: THE SHAREINAIR ADVERTISING MODEL ----------------- */}
-                {activeTab === 'ad_model' && (
-                  <div className="space-y-6">
-                    <div className="p-6 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                        Advertising Business Model
-                      </span>
-                      <h3 className="text-xl font-bold text-stone-900 mt-1">
-                        How ShareInAir Full-Bleed Wallpaper Advertising Generates 4x Higher ROI
-                      </h3>
-                      <p className="text-sm text-stone-600 mt-2 leading-relaxed">
-                        ShareInAir provides a dedicated full-screen wallpaper advertising format. Instead of annoying banner ads and pop-ups, users see stunning full-bleed brand visuals while uploading or downloading files.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="p-5 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm">
-                        <div className="w-9 h-9 rounded-xl bg-sky-100 text-sky-800 flex items-center justify-center mb-3">
-                          <Eye className="w-5 h-5" />
-                        </div>
-                        <h4 className="text-sm font-bold text-stone-900">100% Share of Voice</h4>
-                        <p className="text-xs text-stone-600 mt-1.5 leading-relaxed">
-                          Zero competing ads on screen. Your high-res visual and campaign message own the entire background behind the transfer box.
-                        </p>
-                      </div>
-
-                      <div className="p-5 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm">
-                        <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center mb-3">
-                          <Zap className="w-5 h-5" />
-                        </div>
-                        <h4 className="text-sm font-bold text-stone-900">High Dwell Time (~90s)</h4>
-                        <p className="text-xs text-stone-600 mt-1.5 leading-relaxed">
-                          Users look at the screen while files upload and download, generating 4x to 8x higher brand recall than 2-second social media feeds.
-                        </p>
-                      </div>
-
-                      <div className="p-5 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm">
-                        <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center mb-3">
-                          <ShieldCheck className="w-5 h-5" />
-                        </div>
-                        <h4 className="text-sm font-bold text-stone-900">Interactive Click-Through</h4>
-                        <p className="text-xs text-stone-600 mt-1.5 leading-relaxed">
-                          The entire background wallpaper is clickable. Clicking anywhere redirects high-intent users directly to your destination page.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+                  </form>
+                </div>
 
               {/* MODAL FOOTER */}
               <div className="px-5 sm:px-7 py-3 bg-[#f5f1e8] border-t border-[#e5dfd5] flex flex-wrap items-center justify-between gap-3 text-xs text-stone-600 shrink-0">
@@ -1606,6 +1351,30 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                   Close Studio
                 </button>
               </div>
+
+              {/* Secure Cashfree Checkout & Payment Modal */}
+              <CashfreePaymentModal
+                isOpen={isPaymentModalOpen}
+                onClose={() => setIsPaymentModalOpen(false)}
+                customAmount={totalBudget}
+                customTitle={campaignTitle.trim() || 'Wallpaper Takeover Flight'}
+                customDurationLabel={selectedFlightId === 'flight_custom' ? `${effectiveHours} Hours Flight` : currentFlight.label}
+                customImpressions={estimatedImpressions}
+                customCpm={cpmRate}
+                customBrand={brandName.trim() || 'Verified Brand'}
+                currentUser={currentUser}
+                onPaymentSuccess={(_planId, orderId) => {
+                  setIsPaymentModalOpen(false);
+                  handlePaymentSuccess({
+                    transactionId: orderId,
+                    amount: totalBudget,
+                    currency: 'INR',
+                    paymentMethod: 'Cashfree PG',
+                    paidAt: Date.now(),
+                  });
+                }}
+                onShowToast={onShowToast}
+              />
 
               {/* Logout Warning Confirmation Modal */}
               <ConfirmModal

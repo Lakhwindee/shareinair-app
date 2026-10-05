@@ -7,7 +7,6 @@ import {
   Smartphone,
   Laptop,
   Zap,
-  Sparkles,
   ArrowRight,
   Share2,
   Lock,

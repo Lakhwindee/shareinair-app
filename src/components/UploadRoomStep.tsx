@@ -22,7 +22,6 @@ import {
   FolderOpen,
   FolderPlus,
   Users,
-  Sparkles,
   ArrowLeft,
   ChevronRight,
   Crown,

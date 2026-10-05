@@ -1,5 +1,5 @@
 import React from 'react';
-import { Radio, Sparkles, Layers, Info, Wifi, Cloud, Share2, User, LogIn, Crown } from 'lucide-react';
+import { Radio, Eye, Layers, Info, Wifi, Cloud, Share2, User, LogIn, Crown } from 'lucide-react';
 import { PromotionCampaign } from '../data/promotions';
 import { StorageIndicator } from './StorageIndicator';
 import { ShareInAirLogo } from './ShareInAirLogo';
@@ -67,7 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="hidden md:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/60 hover:bg-slate-900/90 border border-slate-700/60 text-xs text-slate-300 backdrop-blur-md transition-all cursor-pointer shadow-md group"
             title="Click to view featured campaign story"
           >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <Eye className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <span className="text-slate-400 text-[11px] uppercase font-bold tracking-wider">Spotlight:</span>
             <span className="text-white font-semibold truncate group-hover:text-cyan-300 transition-colors">
               {currentCampaign.title}

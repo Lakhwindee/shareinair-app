@@ -36,7 +36,15 @@ export interface PromotionCampaign {
   badge?: string;
   imageUrl: string;
   isUserCreated?: boolean;
-  status: 'active' | 'paused';
+  status: 'active' | 'paused' | 'pending_approval' | 'rejected';
+  paymentStatus?: 'paid' | 'pending' | 'failed';
+  paymentDetails?: {
+    transactionId: string;
+    amount: number;
+    currency: string;
+    paymentMethod: string;
+    paidAt: number;
+  };
   impressions: number;
   clicks: number;
   createdAt: number;
@@ -230,7 +238,10 @@ export function deleteCampaign(id: string): PromotionCampaign[] {
   return campaignsStore;
 }
 
-export function updateCampaignStatus(id: string, status: 'active' | 'paused'): PromotionCampaign | null {
+export function updateCampaignStatus(
+  id: string,
+  status: 'active' | 'paused' | 'pending_approval' | 'rejected'
+): PromotionCampaign | null {
   const item = campaignsStore.find((c) => c.id === id);
   if (!item) return null;
   item.status = status;

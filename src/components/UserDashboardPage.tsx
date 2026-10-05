@@ -10,7 +10,6 @@ import {
   Clock,
   ArrowRight,
   LogOut,
-  Sparkles,
   Layers,
   Download,
   Share2,
@@ -94,6 +93,23 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
   // Cashfree Payment Modal State
   const [showCashfreeModal, setShowCashfreeModal] = useState(false);
   const [cashfreePlanId, setCashfreePlanId] = useState<string>('pro');
+
+  // Direct Plan Upgrade Handler
+  const handleUpgradeDirect = async (newPlanId: 'pro' | 'business' | 'enterprise') => {
+    try {
+      if (currentUser?.uid) {
+        await updateUserProfileDoc(currentUser.uid, { plan: newPlanId });
+      }
+      try {
+        localStorage.setItem('airshare_is_pro', 'true');
+        localStorage.setItem('airshare_plan', newPlanId);
+      } catch {}
+      onShowToast('Upgrade Complete 🎉', `Your account is upgraded to ${newPlanId.toUpperCase()}!`, 'success');
+    } catch (err: any) {
+      console.error('Upgrade error:', err);
+      onShowToast('Upgrade Error', err?.message || 'Failed to update plan', 'error');
+    }
+  };
 
   // Profile Edit State
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -1309,7 +1325,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
         userProfile={userProfile}
         onPaymentSuccess={(planId) => {
           setShowCashfreeModal(false);
-          onShowToast('Upgrade Complete', `Your account is upgraded to ${planId.toUpperCase()}!`, 'success');
+          handleUpgradeDirect(planId as any);
         }}
         onShowToast={onShowToast}
       />

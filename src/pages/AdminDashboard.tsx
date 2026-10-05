@@ -18,7 +18,6 @@ import {
   X,
   RefreshCw,
   Bell,
-  Sparkles,
   ShieldAlert,
   UserCheck,
 } from 'lucide-react';

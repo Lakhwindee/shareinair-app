@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, type Variants } from 'motion/react';
-import { Folder, Sparkles, Loader2, HelpCircle } from 'lucide-react';
+import { Folder, Loader2, HelpCircle } from 'lucide-react';
 import { FileItem, Room, RoomMember, ToastMessage, HostedRoomSummary } from './types';
 import { safeFetchJson, isStaticDeployment } from './utils/apiUtils';
 import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFiles } from './utils/fileUtils';
@@ -113,10 +113,52 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [showUserDashboard, setShowUserDashboard] = useState<boolean>(false);
   const [pendingPlan, setPendingPlan] = useState<'pro' | 'business' | 'agency' | 'enterprise' | null>(null);
+
+  // Cashfree Payment Gateway Modal States
   const [showCashfreeModal, setShowCashfreeModal] = useState<boolean>(false);
   const [cashfreePlanId, setCashfreePlanId] = useState<string>('pro');
   const [cashfreeCycle, setCashfreeCycle] = useState<'monthly' | 'yearly'>('monthly');
+
+  // Plan Activation Handler
+  const handleActivatePlan = (planId: string, _cycle?: 'monthly' | 'yearly') => {
+    setIsPro(planId !== 'free');
+    try {
+      localStorage.setItem('airshare_is_pro', planId !== 'free' ? 'true' : 'false');
+      localStorage.setItem('airshare_plan', planId);
+    } catch {}
+    if (currentUser?.uid) {
+      updateUserProfileDoc(currentUser.uid, { plan: planId as any });
+    }
+    addToast(
+      'Plan Activated! 🎉',
+      `Welcome to ${planId.toUpperCase()}! Your high-speed cloud capacity is now active.`,
+      'success'
+    );
+  };
+
   const [showGmailModal, setShowGmailModal] = useState<boolean>(false);
+
+  // Check for Cashfree Return URL redirects
+  useEffect(() => {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('payment') === 'success') {
+        const plan = urlParams.get('plan') || 'pro';
+        const orderId = urlParams.get('order_id') || '';
+        handleActivatePlan(plan);
+        addToast(
+          'Payment Verified! 🎉',
+          `Cashfree transaction ${orderId ? `(${orderId})` : ''} confirmed! Your ${plan.toUpperCase()} plan is now active.`,
+          'success'
+        );
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('payment');
+        cleanUrl.searchParams.delete('order_id');
+        cleanUrl.searchParams.delete('plan');
+        window.history.replaceState(null, '', cleanUrl.toString());
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     let unsubProfile: (() => void) | null = null;
@@ -4087,17 +4129,9 @@ export default function App() {
             billingCycle={cashfreeCycle}
             currentUser={currentUser}
             userProfile={userProfile}
-            onPaymentSuccess={(planId) => {
-              setIsPro(true);
-              try {
-                localStorage.setItem('airshare_is_pro', 'true');
-                localStorage.setItem('airshare_plan', planId);
-              } catch {}
-              addToast(
-                'Payment Verified & Plan Active!',
-                `Welcome to ${planId.toUpperCase()}! Your high-speed cloud capacity is unlocked.`,
-                'success'
-              );
+            onPaymentSuccess={(planId, _orderId) => {
+              setShowCashfreeModal(false);
+              handleActivatePlan(planId, cashfreeCycle);
             }}
             onShowToast={addToast}
           />
@@ -4160,6 +4194,7 @@ export default function App() {
       onCampaignChange={setActiveCampaignIndex}
       isPausedCampaigns={isPausedCampaigns}
       onTogglePauseCampaigns={() => setIsPausedCampaigns((prev) => !prev)}
+      isExternalModalOpen={showCashfreeModal || showPricingModal}
       onOpenCampaignStudio={() => {
         try {
           const url = new URL(window.location.href);
@@ -4623,7 +4658,6 @@ export default function App() {
               setPendingPlan(null);
               setCashfreePlanId(planToActivate);
               setShowCashfreeModal(true);
-              addToast('Signed In', `Please complete checkout to activate ${planToActivate.toUpperCase()}!`, 'info');
             } else {
               addToast('Signed In', 'Welcome to ShareInAir!', 'success');
             }
@@ -4665,7 +4699,7 @@ export default function App() {
           }} 
         />
 
-        {/* Cashfree Official PG Modal */}
+        {/* Cashfree Payment Gateway Modal */}
         <CashfreePaymentModal
           isOpen={showCashfreeModal}
           onClose={() => setShowCashfreeModal(false)}
@@ -4673,17 +4707,9 @@ export default function App() {
           billingCycle={cashfreeCycle}
           currentUser={currentUser}
           userProfile={userProfile}
-          onPaymentSuccess={(planId) => {
-            setIsPro(true);
-            try {
-              localStorage.setItem('airshare_is_pro', 'true');
-              localStorage.setItem('airshare_plan', planId);
-            } catch {}
-            addToast(
-              'Payment Verified & Plan Active!',
-              `Welcome to ${planId.toUpperCase()}! Your high-speed cloud capacity is unlocked.`,
-              'success'
-            );
+          onPaymentSuccess={(planId, _orderId) => {
+            setShowCashfreeModal(false);
+            handleActivatePlan(planId, cashfreeCycle);
           }}
           onShowToast={addToast}
         />

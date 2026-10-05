@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Mail, Send, ShieldCheck, KeyRound, CheckCircle2, AlertCircle, Loader2, Sparkles } from 'lucide-react';
+import { X, Mail, Send, ShieldCheck, KeyRound, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { sendOtpEmail, sendRoomTransferEmail, getGmailAccessToken } from '../services/gmail';
 import { signInWithGoogle } from '../services/firebase';
 

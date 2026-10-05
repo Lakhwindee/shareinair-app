@@ -1211,7 +1211,7 @@ export function createAdminRouter(
     const session = (req as any).adminSession as AdminSession;
     const { id } = req.params;
     const { status } = req.body;
-    const updated = updateCampaignStatus(id, status === 'paused' ? 'paused' : 'active');
+    const updated = updateCampaignStatus(id, status);
     if (!updated) {
       res.status(404).json({ error: 'Campaign not found' });
       return;
