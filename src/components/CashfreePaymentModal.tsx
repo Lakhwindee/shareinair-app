@@ -13,6 +13,7 @@ import {
   Zap,
   AlertCircle,
   RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 import {
   getCashfreeConfig,
@@ -286,41 +287,44 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-2xl overflow-y-auto">
+        {/* Ambient Backlight Glows */}
+        <div className="fixed w-96 h-96 rounded-full bg-sky-500/15 blur-3xl pointer-events-none -top-10 -left-10 animate-pulse" />
+        <div className="fixed w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl pointer-events-none -bottom-10 -right-10 animate-pulse" />
+
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
+          initial={{ opacity: 0, scale: 0.94, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="relative w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl text-white overflow-hidden my-auto max-h-[92vh] flex flex-col font-sans"
+          exit={{ opacity: 0, scale: 0.94, y: 16 }}
+          transition={{ type: 'spring', damping: 28, stiffness: 380 }}
+          className="relative w-full max-w-lg bg-gradient-to-b from-slate-900/80 via-slate-900/65 to-slate-950/85 backdrop-blur-2xl border border-white/10 rounded-3xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85),0_0_35px_rgba(56,189,248,0.1),inset_0_1px_1px_rgba(255,255,255,0.2)] text-white overflow-hidden my-auto max-h-[92vh] flex flex-col font-sans ring-1 ring-white/5"
         >
-          {/* Top Brand Bar */}
-          <div className="px-6 py-4 bg-slate-950/90 border-b border-slate-800/80 flex items-center justify-between shrink-0">
+          {/* Top Specular Reflection Highlight */}
+          <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-sky-400/50 to-transparent pointer-events-none" />
+
+          {/* Top Glass Header */}
+          <div className="px-6 py-4.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between shrink-0 backdrop-blur-md">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-md">
-                <ShieldCheck className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400/20 via-blue-500/20 to-indigo-600/30 border border-sky-400/30 flex items-center justify-center text-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.25)]">
+                <ShieldCheck className="w-5 h-5 text-sky-300" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-black tracking-wide text-white">CASHFREE PAYMENTS</span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                      gatewayConfig.environment === 'production'
-                        ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-                        : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                    }`}
-                  >
-                    {gatewayConfig.environment.toUpperCase()}
+                  <span className="text-sm font-black tracking-wider text-white">CASHFREE PAYMENTS</span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 backdrop-blur-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                    <span>{gatewayConfig.environment.toUpperCase()}</span>
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400">Official Server-Verified Payment Gateway</p>
+                <p className="text-[11px] text-slate-400 font-medium">Official Server-Verified Payment Gateway</p>
               </div>
             </div>
 
             <button
               onClick={onClose}
               disabled={isProcessing}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] hover:border-white/20 text-slate-400 hover:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-50"
+              title="Close"
             >
               <X className="w-4 h-4" />
             </button>
@@ -330,15 +334,22 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           <div className="p-6 overflow-y-auto flex-1 space-y-5">
             {/* STEP 1: REVIEW & CHECKOUT */}
             {step === 'review' && (
-              <div className="space-y-5">
-                {/* Order Summary Card */}
-                <div className="p-5 rounded-2xl bg-slate-950/70 border border-slate-800/90 relative overflow-hidden">
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.2 }}
+                className="space-y-5"
+              >
+                {/* Frosted Glass Order Summary Card */}
+                <div className="p-5 rounded-2xl bg-gradient-to-br from-white/[0.07] via-white/[0.03] to-transparent border border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative overflow-hidden group">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-sky-500/10 text-sky-400 text-[11px] font-bold uppercase tracking-wider mb-2 border border-sky-500/20">
-                        {isCustomCampaign ? 'Ad Takeover Flight' : 'Cloud Storage Subscription'}
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 text-[10.5px] font-bold uppercase tracking-wider mb-2 border border-sky-400/20 backdrop-blur-xs">
+                        <Sparkles className="w-3 h-3 text-sky-400" />
+                        <span>{isCustomCampaign ? 'Ad Takeover Flight' : 'Cloud Storage Subscription'}</span>
                       </div>
-                      <h3 className="text-xl font-black text-white">{displayTitle}</h3>
+                      <h3 className="text-xl font-black text-white tracking-tight">{displayTitle}</h3>
                       <p className="text-xs text-slate-400 mt-1">
                         {isCustomCampaign
                           ? `${customDurationLabel || 'Live Flight'} • ~${(customImpressions || 1000).toLocaleString()} Verified Views`
@@ -347,35 +358,37 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     </div>
 
                     <div className="text-left sm:text-right shrink-0">
-                      <div className="text-3xl font-black text-emerald-400 tracking-tight">{displayAmount}</div>
-                      <div className="text-xs text-slate-400 mt-0.5">
+                      <div className="text-3xl font-black bg-gradient-to-r from-emerald-300 via-teal-200 to-cyan-300 bg-clip-text text-transparent drop-shadow-[0_2px_12px_rgba(52,211,153,0.3)]">
+                        {displayAmount}
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-medium mt-0.5">
                         {isCustomCampaign ? 'All-inclusive total' : `${billingCycle === 'yearly' ? 'Billed annually' : 'Billed monthly'}`}
                       </div>
                     </div>
                   </div>
 
-                  {/* Campaign Specs Grid */}
+                  {/* Campaign Specs Grid if Custom */}
                   {isCustomCampaign && (
-                    <div className="mt-4 pt-4 border-t border-slate-800/60 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                      <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800/50">
+                    <div className="mt-4 pt-4 border-t border-white/[0.08] grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                         <div className="text-slate-400 text-[11px] flex items-center gap-1">
                           <Clock className="w-3 h-3 text-sky-400" /> Duration
                         </div>
                         <div className="font-bold text-white mt-0.5">{customDurationLabel || '48h'}</div>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800/50">
+                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                         <div className="text-slate-400 text-[11px] flex items-center gap-1">
                           <Eye className="w-3 h-3 text-emerald-400" /> Impressions
                         </div>
                         <div className="font-bold text-white mt-0.5">~{(customImpressions || 1000).toLocaleString()}</div>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800/50">
+                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                         <div className="text-slate-400 text-[11px] flex items-center gap-1">
                           <Zap className="w-3 h-3 text-amber-400" /> Rate (CPM)
                         </div>
                         <div className="font-bold text-white mt-0.5">${(customCpm || 2.5).toFixed(2)}</div>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800/50">
+                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                         <div className="text-slate-400 text-[11px] flex items-center gap-1">
                           <Layers className="w-3 h-3 text-indigo-400" /> Takeover
                         </div>
@@ -391,7 +404,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     <Shield className="w-3.5 h-3.5 text-sky-400" /> Customer & Billing Information
                   </h4>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                         Full Name / Business
@@ -401,7 +414,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="e.g. Maninder Singh"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-hidden focus:border-sky-500 transition-colors"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
                       />
                     </div>
 
@@ -414,7 +427,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         value={customerEmail}
                         onChange={(e) => setCustomerEmail(e.target.value)}
                         placeholder="receipts@brand.com"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-hidden focus:border-sky-500 transition-colors"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
                       />
                     </div>
 
@@ -423,14 +436,14 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         Mobile Number
                       </label>
                       <div className="relative">
-                        <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">+91</span>
+                        <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold select-none">+91</span>
                         <input
                           type="tel"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                           placeholder="9876543210"
                           maxLength={10}
-                          className="w-full pl-11 pr-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-hidden focus:border-sky-500 transition-colors"
+                          className="w-full pl-11 pr-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
                         />
                       </div>
                     </div>
@@ -439,88 +452,107 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
                 {/* Error Banner if any */}
                 {errorMessage && (
-                  <div className="p-3.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-300 space-y-1">
+                  <motion.div
+                    initial={{ opacity: 0, y: -5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300 space-y-1 backdrop-blur-md"
+                  >
                     <div className="font-bold flex items-center gap-1.5">
-                      <AlertCircle className="w-4 h-4 text-rose-400" />
+                      <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
                       <span>Cashfree Error {errorCode ? `(${errorCode})` : ''}</span>
                     </div>
                     <p className="text-rose-200">{errorMessage}</p>
-                  </div>
+                  </motion.div>
                 )}
 
                 {/* Primary Payment Trigger */}
-                <div className="pt-2">
+                <div className="pt-2 space-y-2">
                   <button
                     onClick={handleProceedToCashfreeCheckout}
                     disabled={isProcessing}
-                    className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-600 to-sky-600 hover:from-sky-400 hover:to-indigo-500 text-white font-extrabold text-sm sm:text-base transition-all shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="relative overflow-hidden w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:via-blue-500 hover:to-indigo-500 text-white font-extrabold text-sm sm:text-base transition-all duration-300 shadow-[0_0_30px_rgba(14,165,233,0.35)] hover:shadow-[0_0_45px_rgba(14,165,233,0.6)] hover:scale-[1.01] active:scale-[0.98] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 group"
                   >
+                    {/* Shimmer light sweep */}
+                    <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 bg-gradient-to-r from-transparent via-white/20 to-transparent pointer-events-none" />
+
                     {isProcessing ? (
                       <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <RefreshCw className="w-4 h-4 animate-spin text-white" />
                         <span>Connecting to Cashfree Gateway...</span>
                       </>
                     ) : (
                       <>
-                        <Lock className="w-4 h-4" />
+                        <Lock className="w-4 h-4 text-sky-200" />
                         <span>Pay {displayAmount} via Cashfree</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 text-sky-200" />
                       </>
                     )}
                   </button>
+
+                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 pt-1">
+                    <Lock className="w-3 h-3 text-emerald-400" />
+                    <span>256-bit Bank-Grade SSL Encrypted • Official Cashfree Checkout</span>
+                  </div>
                 </div>
-              </div>
+              </motion.div>
             )}
 
             {/* STEP 2: AWAITING PAYMENT VERIFICATION */}
             {step === 'awaiting' && (
-              <div className="py-6 text-center space-y-5">
-                <div className="w-14 h-14 rounded-2xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center mx-auto animate-pulse">
-                  <Clock className="w-7 h-7" />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.2 }}
+                className="py-6 text-center space-y-5"
+              >
+                <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-sky-500/20 border border-indigo-400/30 text-indigo-400 flex items-center justify-center mx-auto shadow-[0_0_30px_rgba(99,102,241,0.25)]">
+                  <div className="absolute inset-0 rounded-2xl border border-sky-400/30 animate-ping pointer-events-none" />
+                  <Clock className="w-8 h-8 text-sky-300" />
                 </div>
 
                 <div>
-                  <h4 className="text-xl font-black text-white">Cashfree Payment in Progress</h4>
-                  <p className="text-xs text-slate-300 mt-1 max-w-sm mx-auto">
-                    Please complete payment in the Cashfree checkout window. Once done, verify payment below.
+                  <h4 className="text-xl font-black text-white tracking-tight">Cashfree Payment in Progress</h4>
+                  <p className="text-xs text-slate-300 mt-1 max-w-sm mx-auto leading-relaxed">
+                    Please complete payment in the Cashfree checkout window. Once completed, click below to verify.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-left text-xs max-w-md mx-auto space-y-2">
+                <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] backdrop-blur-md text-left text-xs max-w-md mx-auto space-y-2.5">
                   <div className="flex justify-between text-slate-400">
                     <span>Order Reference:</span>
-                    <span className="font-mono text-white">{activeOrderId}</span>
+                    <span className="font-mono text-white font-medium">{activeOrderId}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Amount:</span>
-                    <span className="font-bold text-white">{displayAmount}</span>
+                    <span className="font-bold text-emerald-400">{displayAmount}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Environment:</span>
-                    <span className="font-mono uppercase text-sky-400">{gatewayConfig.environment}</span>
+                    <span className="font-mono uppercase text-sky-400 font-semibold">{gatewayConfig.environment}</span>
                   </div>
                 </div>
 
                 {errorMessage && (
-                  <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-300 text-left max-w-md mx-auto">
+                  <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-300 text-left max-w-md mx-auto backdrop-blur-md">
                     <strong>Cashfree Notice:</strong> {errorMessage}
                   </div>
                 )}
 
-                <div className="space-y-2.5 max-w-md mx-auto">
+                <div className="space-y-3 max-w-md mx-auto">
                   <button
                     onClick={() => handleVerifyPaymentStatus()}
                     disabled={isProcessing}
-                    className="w-full py-3.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm transition-all shadow-[0_0_25px_rgba(16,185,129,0.3)] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 hover:scale-[1.01] active:scale-[0.98]"
                   >
                     {isProcessing ? (
                       <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <RefreshCw className="w-4 h-4 animate-spin text-white" />
                         <span>Verifying with Cashfree Server...</span>
                       </>
                     ) : (
                       <>
-                        <CheckCircle2 className="w-4 h-4" />
+                        <CheckCircle2 className="w-4 h-4 text-emerald-200" />
                         <span>Verify Payment Status</span>
                       </>
                     )}
@@ -529,34 +561,40 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setStep('review')}
-                    className="text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer pt-1"
+                    className="text-xs text-slate-400 hover:text-white transition-colors cursor-pointer pt-1"
                   >
                     Cancel / Back to Order Details
                   </button>
                 </div>
-              </div>
+              </motion.div>
             )}
 
             {/* STEP 3: PAYMENT FAILED / CANCELLED */}
             {step === 'failed' && (
-              <div className="py-6 text-center space-y-5">
-                <div className="w-14 h-14 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
-                  <AlertCircle className="w-7 h-7" />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.2 }}
+                className="py-6 text-center space-y-5"
+              >
+                <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto shadow-[0_0_30px_rgba(244,63,94,0.25)]">
+                  <AlertCircle className="w-8 h-8 text-rose-400" />
                 </div>
 
                 <div>
-                  <h4 className="text-xl font-black text-white">Payment Unsuccessful</h4>
-                  <p className="text-xs text-slate-300 mt-1 max-w-sm mx-auto">
-                    Cashfree reported that the payment was not completed or failed.
+                  <h4 className="text-xl font-black text-white tracking-tight">Payment Unsuccessful</h4>
+                  <p className="text-xs text-slate-300 mt-1 max-w-sm mx-auto leading-relaxed">
+                    Cashfree reported that the transaction was not completed or was declined.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/30 text-left text-xs max-w-md mx-auto space-y-2">
+                <div className="p-4 rounded-2xl bg-rose-950/25 border border-rose-500/30 text-left text-xs max-w-md mx-auto space-y-2.5 backdrop-blur-md">
                   <div className="flex justify-between text-slate-400">
                     <span>Order ID:</span>
                     <span className="font-mono text-white">{activeOrderId || 'N/A'}</span>
                   </div>
-                  <div className="text-rose-300 pt-1 border-t border-rose-500/20">
+                  <div className="text-rose-300 pt-2 border-t border-rose-500/20">
                     <span className="font-bold block mb-0.5">Cashfree Reason:</span>
                     <span>{errorMessage || 'Payment was not authorized.'}</span>
                   </div>
@@ -569,42 +607,49 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                       setErrorMessage(null);
                       getCashfreeConfig().then((cfg) => setGatewayConfig(cfg));
                     }}
-                    className="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition-colors cursor-pointer"
+                    className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold text-xs transition-all shadow-md cursor-pointer hover:scale-105 active:scale-95"
                   >
                     Try Again
                   </button>
                   <button
                     onClick={onClose}
-                    className="px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold text-xs transition-colors cursor-pointer"
+                    className="px-6 py-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-300 hover:text-white font-semibold text-xs transition-all cursor-pointer"
                   >
                     Close
                   </button>
                 </div>
-              </div>
+              </motion.div>
             )}
 
             {/* STEP 4: PAYMENT VERIFIED & COMPLETE */}
             {step === 'success' && (
-              <div className="py-6 text-center space-y-5">
-                <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-500 flex items-center justify-center text-emerald-400 mx-auto shadow-xl shadow-emerald-500/10">
-                  <CheckCircle2 className="w-10 h-10" />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.3 }}
+                className="py-6 text-center space-y-5"
+              >
+                <div className="relative w-18 h-18 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 mx-auto shadow-[0_0_40px_rgba(52,211,153,0.35)]">
+                  <div className="absolute inset-0 rounded-full border border-emerald-400/40 animate-ping pointer-events-none" />
+                  <CheckCircle2 className="w-10 h-10 text-emerald-300" />
                 </div>
 
                 <div>
-                  <h3 className="text-2xl font-black text-white">Payment Verified & Activated!</h3>
+                  <h3 className="text-2xl font-black text-white tracking-tight">Payment Verified & Activated!</h3>
                   <p className="text-sm text-slate-300 mt-1">
-                    Your Cashfree payment was confirmed directly by the server.
+                    Your Cashfree payment was verified directly by the server.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-left max-w-md mx-auto text-xs space-y-2.5">
+                <div className="p-4.5 rounded-2xl bg-white/[0.04] border border-white/10 backdrop-blur-md text-left max-w-md mx-auto text-xs space-y-2.5">
                   <div className="flex justify-between text-slate-400">
                     <span>Order ID:</span>
                     <span className="font-mono text-white">{activeOrderId}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Cashfree Txn Ref:</span>
-                    <span className="font-mono text-emerald-400">{activeTxnId}</span>
+                    <span className="font-mono text-emerald-400 font-semibold">{activeTxnId}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Payment Method:</span>
@@ -622,11 +667,11 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
                 <button
                   onClick={onClose}
-                  className="px-8 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm transition-all shadow-lg shadow-emerald-600/20 cursor-pointer"
+                  className="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-extrabold text-sm transition-all shadow-[0_0_30px_rgba(16,185,129,0.35)] cursor-pointer hover:scale-105 active:scale-95"
                 >
                   Continue to ShareInAir
                 </button>
-              </div>
+              </motion.div>
             )}
           </div>
         </motion.div>
