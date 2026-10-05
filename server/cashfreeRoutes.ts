@@ -283,15 +283,23 @@ export function createCashfreeRouter(): Router {
             paymentSessionId = cfData.payment_session_id;
             isRealSession = true;
           } else {
-            // Clean fallback to sandbox session without tripping monitor alerts
-            paymentSessionId = `session_sandbox_${orderId}`;
+            return res.status(cfResponse.status || 400).json({
+              success: false,
+              error: cfData?.message || 'Cashfree order creation failed.',
+              code: cfData?.code,
+            });
           }
         } catch (apiErr: any) {
-          paymentSessionId = `session_sandbox_${orderId}`;
+          return res.status(500).json({
+            success: false,
+            error: apiErr.message || 'Error connecting to Cashfree API',
+          });
         }
       } else {
-        // No external keys provided yet -> initialize official Cashfree interactive sandbox session
-        paymentSessionId = `session_sandbox_${orderId}`;
+        return res.status(400).json({
+          success: false,
+          error: 'Cashfree App ID and Secret Key are not configured in environment.',
+        });
       }
 
       // Store order record

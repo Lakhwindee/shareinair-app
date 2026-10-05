@@ -2,6 +2,7 @@
  * Cashfree Payment Gateway Client Service
  * Official integration for Cashfree PG v3 SDK & API
  */
+import { load as loadCashfreeOfficial } from '@cashfreepayments/cashfree-js';
 
 export interface CreateOrderParams {
   amount: number;
@@ -33,39 +34,6 @@ export interface VerifyOrderResponse {
   paymentMethod?: string;
   order?: any;
   error?: string;
-}
-
-declare global {
-  interface Window {
-    Cashfree?: any;
-  }
-}
-
-/**
- * Load Cashfree JS SDK v3 if not already in document
- */
-export async function loadCashfreeSDK(): Promise<any> {
-  if (typeof window === 'undefined') return null;
-  if (window.Cashfree) return window.Cashfree;
-
-  return new Promise((resolve) => {
-    const existing = document.querySelector('script[src*="cashfree.com/js/v3/cashfree.js"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(window.Cashfree));
-      setTimeout(() => resolve(window.Cashfree || null), 1500);
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-    script.defer = true;
-    script.onload = () => resolve(window.Cashfree);
-    script.onerror = () => {
-      console.warn('Failed to load Cashfree external JS SDK');
-      resolve(null);
-    };
-    document.head.appendChild(script);
-  });
 }
 
 /**
@@ -104,7 +72,7 @@ export async function createCashfreeOrder(params: CreateOrderParams): Promise<Cr
  */
 export async function verifyCashfreeOrder(
   orderId: string,
-  paymentMethod: string = 'UPI / Cashfree PG'
+  paymentMethod: string = 'Cashfree PG'
 ): Promise<VerifyOrderResponse> {
   try {
     const response = await fetch('/api/payments/cashfree/verify-order', {
@@ -137,7 +105,7 @@ export async function verifyCashfreeOrder(
 }
 
 /**
- * Launch official Cashfree Checkout if session is a real Cashfree session ID
+ * Launch official Cashfree Checkout using @cashfreepayments/cashfree-js
  */
 export async function launchCashfreeCheckout(
   paymentSessionId: string,
@@ -149,12 +117,11 @@ export async function launchCashfreeCheckout(
       return { success: false, error: 'Payment session ID is required' };
     }
 
-    const CashfreeConstructor = await loadCashfreeSDK();
-    if (!CashfreeConstructor) {
-      return { success: false, error: 'Cashfree SDK not loaded' };
+    // Initialize official Cashfree JS SDK in production mode
+    const cashfree = await loadCashfreeOfficial({ mode: 'production' });
+    if (!cashfree) {
+      return { success: false, error: 'Failed to initialize Cashfree SDK' };
     }
-
-    const cashfree = CashfreeConstructor({ mode });
 
     return new Promise((resolve) => {
       try {
@@ -168,7 +135,6 @@ export async function launchCashfreeCheckout(
           } else if (result && result.paymentDetails) {
             resolve({ success: true });
           } else {
-            // User closed modal or redirect initiated
             resolve({ success: false, cancelled: true });
           }
         }).catch((chkErr: any) => {
