@@ -35,7 +35,7 @@ export function getMailConfig(): MailConfig {
   // Fallback to environment variables
   return {
     service: 'gmail',
-    user: process.env.GMAIL_USER || 'manindersinghjudge@gmail.com',
+    user: process.env.GMAIL_USER || '',
     pass: process.env.GMAIL_APP_PASSWORD || '',
     senderName: process.env.MAIL_SENDER_NAME || 'ShareInAir File Transfer',
   };

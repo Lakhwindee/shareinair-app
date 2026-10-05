@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-dotenv.config();
+dotenv.config({ override: true });
 
 import express from "express";
 import path from "path";
@@ -569,8 +569,13 @@ async function startServer() {
     res.status(200).json({ status: "healthy", timestamp: Date.now() });
   });
 
-  // Body parser with 50mb limit for base64 file payloads
-  app.use(express.json({ limit: "50mb" }));
+  // Body parser with 50mb limit and raw body capture for webhook signature verification
+  app.use(express.json({
+    limit: "50mb",
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf.toString('utf-8');
+    }
+  }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
   // Dedicated direct file download with ?download=1 on /uploads/:filename with path traversal protection
