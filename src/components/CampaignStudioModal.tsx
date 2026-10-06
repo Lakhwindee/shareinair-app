@@ -54,6 +54,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { ConfirmModal } from './ConfirmModal';
 import { AdvertiserAnalyticsView } from './AdvertiserAnalyticsView';
 import { CashfreePaymentModal } from './CashfreePaymentModal';
+import { validateAndFitAdImage } from '../utils/adImageOptimizer';
 
 interface CampaignStudioModalProps {
   isOpen: boolean;
@@ -265,48 +266,61 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
 
   const [isUploadingVisual, setIsUploadingVisual] = useState(false);
 
-  // Custom File Upload for Wallpaper
+  // Custom File Upload for Wallpaper with 16:9 Screen Fit Auto-Optimizer
   const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!rawFile.type.startsWith('image/')) {
       onShowToast('Invalid File', 'Please upload a valid image file (JPG, PNG, WEBP)', 'error');
       return;
     }
 
-    if (file.size > 25 * 1024 * 1024) {
+    if (rawFile.size > 25 * 1024 * 1024) {
       onShowToast('File Too Large', 'Maximum image size is 25MB', 'error');
       return;
     }
 
     setIsUploadingVisual(true);
-    onShowToast('Uploading Visual...', 'Optimizing brand wallpaper visual', 'info');
+    onShowToast('Optimizing Screen Fit...', 'Formatting picture to 16:9 widescreen standard (1920x1080)', 'info');
 
     try {
+      // Automatically process and calibrate image to standard 16:9 widescreen canvas
+      const processed = await validateAndFitAdImage(rawFile);
+      const file = processed.file;
+
       const uploadRes = await uploadCampaignVisual(file);
-      if (uploadRes.success && uploadRes.imageUrl) {
-        const customId = 'custom-' + Date.now();
-        const newPreset: WallpaperPreset = {
-          id: customId,
-          name: brandName.trim() ? `${brandName.trim()} Ad` : file.name.replace(/\.[^/.]+$/, ''),
-          category: category || 'Custom Ad',
-          imageUrl: uploadRes.imageUrl,
-          previewUrl: uploadRes.imageUrl,
-          recommendedColor: '#0ea5e9',
-        };
-        const updated = addUserUploadedWallpaper(newPreset);
-        setWallpapers(updated);
-        setSelectedPresetId(customId);
-        setImageUrl(uploadRes.imageUrl);
+      const finalUrl = (uploadRes.success && uploadRes.imageUrl) ? uploadRes.imageUrl : processed.dataUrl;
+
+      const customId = 'custom-' + Date.now();
+      const newPreset: WallpaperPreset = {
+        id: customId,
+        name: brandName.trim() ? `${brandName.trim()} Ad` : rawFile.name.replace(/\.[^/.]+$/, ''),
+        category: category || 'Custom Ad',
+        imageUrl: finalUrl,
+        previewUrl: finalUrl,
+        recommendedColor: '#0ea5e9',
+      };
+      const updated = addUserUploadedWallpaper(newPreset);
+      setWallpapers(updated);
+      setSelectedPresetId(customId);
+      setImageUrl(finalUrl);
+
+      if (processed.wasCropped) {
         onShowToast(
-          'Artwork Uploaded & Selected! 🎨',
-          'Your brand visual is locked for the wallpaper flight',
+          'Screen Fit Optimized! 🎯',
+          `Auto-cropped from ${processed.originalDimensions} to 16:9 Full HD (${processed.width}x${processed.height}) for perfect display`,
+          'success'
+        );
+      } else {
+        onShowToast(
+          'Artwork Ready! 🎨',
+          `Perfect 16:9 Full HD wallpaper (${processed.width}x${processed.height}) locked for flight`,
           'success'
         );
       }
     } catch (err: any) {
-      console.warn('Direct upload failed, falling back to local encoding:', err);
+      console.warn('Processing/upload failed, falling back to direct reader:', err);
       const reader = new FileReader();
       reader.onload = (event) => {
         if (typeof event.target?.result === 'string') {
@@ -327,7 +341,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
           onShowToast('Visual Selected', 'Visual ready for flight', 'success');
         }
       };
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(rawFile);
     } finally {
       setIsUploadingVisual(false);
       e.target.value = '';
@@ -957,15 +971,15 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                             <div>
                               <label className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
                                 <Upload className="w-4 h-4 text-stone-800" />
-                                <span>Brand Ad Creative Visual (1080p / 4K) *</span>
+                                <span>Brand Ad Creative Visual (Fixed 16:9 Screen Fit) *</span>
                               </label>
                               <p className="text-[11px] text-stone-500 mt-0.5">
-                                1 Flight Booking includes exactly <strong>1 full-screen wallpaper takeover</strong>.
+                                Standard Desktop Full-Screen Format: <strong>1920x1080 (16:9 Full HD)</strong> or <strong>2560x1440 (2K) / 3840x2160 (4K)</strong>. Auto-fitted for perfect screen coverage.
                               </p>
                             </div>
 
-                            <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[10px] font-bold uppercase border border-stone-200">
-                              1 Creative Per Booking
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase border border-emerald-300">
+                              Fixed 16:9 Auto-Fit
                             </span>
                           </div>
 

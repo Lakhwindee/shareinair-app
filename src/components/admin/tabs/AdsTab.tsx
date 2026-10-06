@@ -43,6 +43,7 @@ import {
   uploadCampaignVisual,
   FALLBACK_CAMPAIGN_WALLPAPER,
 } from '../../../data/promotions';
+import { validateAndFitAdImage } from '../../../utils/adImageOptimizer';
 import {
   fetchAdminCampaigns,
   updateAdminCampaignStatusApi,
@@ -114,17 +115,17 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
     return () => window.removeEventListener('shareinair_campaigns_updated', handleUpdate);
   }, []);
 
-  // Handle local image file upload for admin wallpaper
+  // Handle local image file upload for admin wallpaper with 16:9 Screen Fit Auto-Optimizer
   const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!rawFile.type.startsWith('image/')) {
       setUploadError('Please select a valid image file (JPG, PNG, WebP).');
       return;
     }
 
-    if (file.size > 25 * 1024 * 1024) {
+    if (rawFile.size > 25 * 1024 * 1024) {
       setUploadError('Image size exceeds 25MB. Please choose a smaller visual.');
       return;
     }
@@ -133,9 +134,12 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
     setIsUploadingImage(true);
 
     try {
-      const res = await uploadCampaignVisual(file);
+      const processed = await validateAndFitAdImage(rawFile);
+      const res = await uploadCampaignVisual(processed.file);
       if (res.success && res.imageUrl) {
         setImageUrl(res.imageUrl);
+      } else {
+        setImageUrl(processed.dataUrl);
       }
     } catch {
       const reader = new FileReader();
@@ -143,7 +147,7 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
         const base64 = event.target?.result as string;
         setImageUrl(base64);
       };
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(rawFile);
     } finally {
       setIsUploadingImage(false);
       e.target.value = '';
