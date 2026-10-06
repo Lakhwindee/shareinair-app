@@ -1,68 +1,5 @@
 [
   {
-    "id": "campaign-order_1791254181433_lc4zp",
-    "title": "MusicLand StudioS Wallpaper Promotion",
-    "subtitle": "1-Hour $1 Test Flight (100% Share of Voice)",
-    "sponsorOrArtist": "MusicLand StudioS",
-    "category": "Tech & AI",
-    "tagline": "Official brand takeover flight by MusicLand StudioS",
-    "description": "Verified advertiser wallpaper takeover booked for $1.00 USD via Cashfree. Order ID: order_1791254181433_lc4zp",
-    "author": {
-      "name": "MusicLand StudioS",
-      "handle": "@musiclandstudios",
-      "location": "Verified Brand Flight",
-      "role": "Official Advertiser"
-    },
-    "ctaText": "Explore Offer",
-    "ctaLink": "https://shareinair.com",
-    "badge": "SPONSORED",
-    "imageUrl": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop",
-    "isUserCreated": true,
-    "status": "active",
-    "paymentStatus": "paid",
-    "paymentDetails": {
-      "transactionId": "6671096436",
-      "amount": 1,
-      "currency": "USD",
-      "paymentMethod": "UPI",
-      "paidAt": 1791254383265
-    },
-    "impressions": 0,
-    "clicks": 0,
-    "createdAt": 1791255076549,
-    "plan": "custom",
-    "schedule": {
-      "durationHours": 1,
-      "durationLabel": "1-Hour Test Flight ($1 USD)",
-      "startDate": 1791255076549,
-      "endDate": 1791258676549,
-      "cpmRate": 1,
-      "budgetType": "daily",
-      "dailyBudget": 1,
-      "totalBudget": 1,
-      "targetImpressions": 1000,
-      "estimatedClicks": 52,
-      "currency": "$",
-      "shareOfVoice": "100% Full Takeover"
-    }
-  },
-  {
-    "id": "test-flight-1",
-    "title": "Test Flight",
-    "isUserCreated": true,
-    "imageUrl": "/uploads/campaigns/ad_1790955639700_63eaea5f8f16.png",
-    "sponsorOrArtist": "Brand Test",
-    "category": "Tech",
-    "tagline": "Test",
-    "ctaText": "Test",
-    "ctaLink": "https://test.com",
-    "badge": "SPONSORED",
-    "status": "active",
-    "impressions": 320,
-    "clicks": 2,
-    "createdAt": 1727850000000
-  },
-  {
     "id": "campaign-alpine-glow",
     "title": "Alpine Glow & Emerald Lake",
     "subtitle": "High-Altitude Wilderness Collection",
@@ -81,7 +18,7 @@
     "badge": "CURATED SPOTLIGHT",
     "imageUrl": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop",
     "status": "active",
-    "impressions": 5033,
+    "impressions": 5115,
     "clicks": 342,
     "createdAt": 1718000000000,
     "specs": {
@@ -109,7 +46,7 @@
     "badge": "EDITORIAL CHOICE",
     "imageUrl": "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?q=85&w=2560&auto=format&fit=crop",
     "status": "active",
-    "impressions": 6196,
+    "impressions": 6265,
     "clicks": 521,
     "createdAt": 1718100000000,
     "specs": {
@@ -137,7 +74,7 @@
     "badge": "CULTURAL HERITAGE",
     "imageUrl": "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?q=85&w=2560&auto=format&fit=crop",
     "status": "active",
-    "impressions": 4015,
+    "impressions": 4082,
     "clicks": 298,
     "createdAt": 1718200000000,
     "specs": {

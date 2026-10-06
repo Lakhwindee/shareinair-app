@@ -939,29 +939,20 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
 
                           <div>
                             <label className="block text-xs font-bold text-stone-700 mb-1.5">
-                              Industry Category & Badge
+                              Industry Category
                             </label>
-                            <div className="flex gap-2">
-                              <select
-                                id="select-campaign-category"
-                                value={category}
-                                onChange={(e) => setCategory(e.target.value)}
-                                className="flex-1 px-3 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
-                              >
-                                {CATEGORIES.map((cat) => (
-                                  <option key={cat} value={cat}>
-                                    {cat}
-                                  </option>
-                                ))}
-                              </select>
-                              <input
-                                type="text"
-                                value={badgeText}
-                                onChange={(e) => setBadgeText(e.target.value)}
-                                placeholder="SPONSORED"
-                                className="w-28 px-2.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 uppercase font-bold shadow-sm"
-                              />
-                            </div>
+                            <select
+                              id="select-campaign-category"
+                              value={category}
+                              onChange={(e) => setCategory(e.target.value)}
+                              className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                            >
+                              {CATEGORIES.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
                           </div>
                         </div>
 
@@ -1322,10 +1313,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                             {/* Mockup Header */}
                             <div className="relative z-10 flex items-center justify-between">
                               <div className="flex items-center gap-1.5">
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold text-stone-950 bg-amber-400 uppercase tracking-wider shadow-sm">
-                                  {brandName || 'OFFICIAL BRAND'}
-                                </span>
-                                <span className="px-2 py-0.5 rounded bg-black/60 text-[9px] text-stone-200">
+                                <span className="px-2.5 py-0.5 rounded-lg bg-black/60 text-[9px] font-bold text-white backdrop-blur-xs">
                                   {category}
                                 </span>
                               </div>

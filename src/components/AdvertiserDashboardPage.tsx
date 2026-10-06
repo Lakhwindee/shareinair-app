@@ -1045,28 +1045,19 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                       <div>
                         <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Category & Badge
+                          Industry Category
                         </label>
-                        <div className="flex gap-2">
-                          <select
-                            value={category}
-                            onChange={(e) => setCategory(e.target.value)}
-                            className="flex-1 px-3.5 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
-                          >
-                            {CATEGORIES.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {cat}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            value={badgeText}
-                            onChange={(e) => setBadgeText(e.target.value)}
-                            placeholder="SPONSORED"
-                            className="w-32 px-3 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 text-xs uppercase font-bold text-center shadow-sm"
-                          />
-                        </div>
+                        <select
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value)}
+                          className="w-full px-3.5 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                        >
+                          {CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 
@@ -1450,10 +1441,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         {/* Top Bar with Brand & Duration */}
                         <div className="relative z-10 flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-bold text-stone-950 bg-amber-400 uppercase tracking-wider shadow-sm">
-                              {badgeText || 'SPONSORED'}
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-black/60 text-[9px] text-stone-200 backdrop-blur-xs">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-black/60 text-[9px] font-bold text-white backdrop-blur-xs">
                               {category}
                             </span>
                           </div>
@@ -1466,9 +1454,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         <div className="relative z-10 flex items-center justify-between gap-3 my-auto">
                           {/* Left Column: Client's Headline & Description */}
                           <div className="w-1/2 flex flex-col items-start text-left gap-1 pr-1">
-                            <span className="text-[8px] font-bold uppercase tracking-wider text-cyan-300 bg-black/50 px-1.5 py-0.2 rounded">
-                              Left Side Display
-                            </span>
                             <h4 className="text-sm sm:text-base font-black text-white leading-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] line-clamp-2">
                               {campaignTitle || 'Your Campaign Headline'}
                             </h4>
@@ -2006,9 +1991,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                                   {/* Badges on Thumbnail */}
                                   <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold text-stone-950 bg-amber-400 uppercase shadow-xs">
-                                      {camp.badge || 'SPONSORED'}
-                                    </span>
                                     <span className="px-2 py-0.5 rounded bg-black/70 text-[9px] font-medium text-white backdrop-blur-xs">
                                       {camp.category}
                                     </span>
@@ -2241,10 +2223,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
               {/* Simulation Header */}
               <div className="relative z-10 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-full text-xs font-black text-stone-950 bg-amber-400 uppercase tracking-wider shadow-md">
-                    {previewModalCampaign.badge || 'SPONSORED'}
-                  </span>
-                  <span className="px-2.5 py-1 rounded-lg bg-black/70 text-xs text-stone-200 backdrop-blur-md">
+                  <span className="px-2.5 py-1 rounded-lg bg-black/70 text-xs font-bold text-white backdrop-blur-md">
                     {previewModalCampaign.category}
                   </span>
                 </div>

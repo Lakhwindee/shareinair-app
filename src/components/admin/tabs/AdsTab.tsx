@@ -1268,10 +1268,7 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
 
                   {/* Overlay mock elements */}
                   <div className="absolute top-4 left-4 flex items-center gap-2">
-                    <span className="px-3 py-1 rounded-full text-xs font-black uppercase bg-amber-400 text-stone-950 shadow-md">
-                      {previewCampaign.badge || 'SPONSORED'}
-                    </span>
-                    <span className="px-2.5 py-1 rounded-lg bg-black/60 text-xs text-white backdrop-blur-md">
+                    <span className="px-3 py-1 rounded-lg bg-black/60 text-xs font-bold text-white backdrop-blur-md">
                       {previewCampaign.category}
                     </span>
                   </div>

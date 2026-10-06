@@ -337,7 +337,7 @@ export const INITIAL_PROMOTION_CAMPAIGNS: PromotionCampaign[] = [
     ctaLink: 'https://electronics.sony.com/imaging',
     accentColor: '#fb923c', // orange-400
     accentBg: 'rgba(251, 146, 60, 0.15)',
-    badge: 'SPONSORED EXHIBITION',
+    badge: 'CULTURAL HERITAGE',
     imageUrl: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?q=85&w=2560&auto=format&fit=crop',
     status: 'active',
     impressions: 149000,
@@ -497,7 +497,7 @@ export const INITIAL_PROMOTION_CAMPAIGNS: PromotionCampaign[] = [
     ctaLink: 'https://www.polestar.com',
     accentColor: '#38bdf8', // sky-400
     accentBg: 'rgba(56, 189, 248, 0.15)',
-    badge: 'SPONSORED',
+    badge: 'FEATURED DROP',
     imageUrl: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?q=85&w=2560&auto=format&fit=crop',
     status: 'active',
     impressions: 142800,
@@ -614,12 +614,13 @@ const DEFAULT_HOUSE_CAMPAIGN_IDS = new Set([
   'brand-santorini-aegean',
   'brand-cyber-tokyo',
   'brand-cosmic-milkyway',
+  'test-flight-1',
 ]);
 
 export function isHouseCampaign(c: PromotionCampaign): boolean {
   if (!c || !c.id) return false;
   if (DEFAULT_HOUSE_CAMPAIGN_IDS.has(c.id)) return true;
-  if (c.id.startsWith('admin-house-') || c.id.startsWith('house-')) return true;
+  if (c.id.startsWith('admin-house-') || c.id.startsWith('house-') || c.id.startsWith('test-')) return true;
   if (c.isUserCreated !== true) return true;
   return false;
 }
@@ -627,6 +628,8 @@ export function isHouseCampaign(c: PromotionCampaign): boolean {
 export function isUserCampaign(c: PromotionCampaign): boolean {
   if (!c || !c.id) return false;
   if (isHouseCampaign(c)) return false;
+  if (DEFAULT_HOUSE_CAMPAIGN_IDS.has(c.id)) return false;
+  if (c.id.startsWith('test-') || c.id === 'test-flight-1') return false;
   return c.isUserCreated === true;
 }
 

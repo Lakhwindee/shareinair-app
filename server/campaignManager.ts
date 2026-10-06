@@ -211,12 +211,13 @@ const DEFAULT_HOUSE_IDS = new Set([
   'brand-santorini-aegean',
   'brand-cyber-tokyo',
   'brand-cosmic-milkyway',
+  'test-flight-1',
 ]);
 
 export function isHouseCampaign(c: PromotionCampaign): boolean {
   if (!c || !c.id) return false;
   if (DEFAULT_HOUSE_IDS.has(c.id)) return true;
-  if (c.id.startsWith('admin-house-') || c.id.startsWith('house-')) return true;
+  if (c.id.startsWith('admin-house-') || c.id.startsWith('house-') || c.id.startsWith('test-')) return true;
   if (c.isUserCreated !== true) return true;
   return false;
 }
@@ -229,7 +230,7 @@ export function getAllCampaigns(): PromotionCampaign[] {
 }
 
 export function getUserCampaigns(): PromotionCampaign[] {
-  return getAllCampaigns().filter((c) => c.isUserCreated === true && !isHouseCampaign(c));
+  return getAllCampaigns().filter((c) => c.isUserCreated === true && !isHouseCampaign(c) && !c.id.startsWith('test-'));
 }
 
 export function getHouseCampaigns(): PromotionCampaign[] {
