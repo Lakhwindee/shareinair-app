@@ -604,6 +604,32 @@ if (typeof window !== 'undefined') {
   syncCampaignsFromServer().catch(() => {});
 }
 
+const DEFAULT_HOUSE_CAMPAIGN_IDS = new Set([
+  'campaign-alpine-glow',
+  'campaign-aurora-borealis',
+  'campaign-kyoto-pagoda',
+  'brand-alpine-emerald',
+  'brand-aurora-borealis',
+  'brand-kyoto-pagoda',
+  'brand-santorini-aegean',
+  'brand-cyber-tokyo',
+  'brand-cosmic-milkyway',
+]);
+
+export function isHouseCampaign(c: PromotionCampaign): boolean {
+  if (!c || !c.id) return false;
+  if (DEFAULT_HOUSE_CAMPAIGN_IDS.has(c.id)) return true;
+  if (c.id.startsWith('admin-house-') || c.id.startsWith('house-')) return true;
+  if (c.isUserCreated !== true) return true;
+  return false;
+}
+
+export function isUserCampaign(c: PromotionCampaign): boolean {
+  if (!c || !c.id) return false;
+  if (isHouseCampaign(c)) return false;
+  return c.isUserCreated === true;
+}
+
 export async function fetchUserCampaignsDirect(): Promise<PromotionCampaign[]> {
   try {
     const res = await fetch('/api/campaigns', { cache: 'no-store' });
@@ -615,18 +641,9 @@ export async function fetchUserCampaignsDirect(): Promise<PromotionCampaign[]> {
           imageUrl: c.imageUrl && c.imageUrl.trim() ? c.imageUrl : FALLBACK_CAMPAIGN_WALLPAPER,
         }));
         
-        // Comprehensive check for user campaigns
-        const users = cachedRemoteCampaigns.filter(
-          (c) =>
-            c.isUserCreated === true ||
-            (c.id && (c.id.startsWith('campaign-') || c.id.startsWith('test-flight') || c.id.startsWith('user-'))) ||
-            c.paymentDetails !== undefined ||
-            c.paymentStatus === 'paid' ||
-            c.author?.role === 'Official Advertiser'
-        );
-        const house = cachedRemoteCampaigns.filter(
-          (c) => !users.some((u) => u.id === c.id)
-        );
+        // Strict separation: House pictures belong only to Admin Panel, User campaigns belong to Advertisers
+        const users = cachedRemoteCampaigns.filter(isUserCampaign);
+        const house = cachedRemoteCampaigns.filter(isHouseCampaign);
 
         try {
           localStorage.setItem(USER_CAMPAIGNS_STORAGE_KEY, JSON.stringify(users));
@@ -686,10 +703,10 @@ export function getSavedUserCampaigns(): PromotionCampaign[] {
 
   // Check remote cache first
   if (cachedRemoteCampaigns && cachedRemoteCampaigns.length > 0) {
-    userList = cachedRemoteCampaigns.filter((c) => c.isUserCreated);
+    userList = cachedRemoteCampaigns.filter(isUserCampaign);
   }
 
-  // Also check local storage and merge by ID
+  // Also check local storage and merge by ID (strictly excluding any house campaigns)
   try {
     const raw = localStorage.getItem(USER_CAMPAIGNS_STORAGE_KEY);
     if (raw) {
@@ -698,11 +715,11 @@ export function getSavedUserCampaigns(): PromotionCampaign[] {
         const idMap = new Map<string, PromotionCampaign>();
         // Add remote ones first
         for (const u of userList) {
-          if (u && u.id) idMap.set(u.id, u);
+          if (u && u.id && isUserCampaign(u)) idMap.set(u.id, u);
         }
         // Add local ones if not in remote
         for (const l of localList) {
-          if (l && l.id && !idMap.has(l.id)) {
+          if (l && l.id && isUserCampaign(l) && !idMap.has(l.id)) {
             idMap.set(l.id, l);
           }
         }
@@ -711,8 +728,15 @@ export function getSavedUserCampaigns(): PromotionCampaign[] {
     }
   } catch {}
 
+  const sanitizedUsers = userList.filter(isUserCampaign);
+
+  // Clean local storage so house campaigns are permanently removed from USER_CAMPAIGNS_STORAGE_KEY
+  try {
+    localStorage.setItem(USER_CAMPAIGNS_STORAGE_KEY, JSON.stringify(sanitizedUsers));
+  } catch {}
+
   // Repair any broken image URLs so thumbnail is NEVER empty white
-  return userList.map((c) => ({
+  return sanitizedUsers.map((c) => ({
     ...c,
     imageUrl: c.imageUrl && c.imageUrl.trim() ? c.imageUrl : FALLBACK_CAMPAIGN_WALLPAPER,
   }));

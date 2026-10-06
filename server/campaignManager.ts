@@ -201,6 +201,26 @@ export function initCampaignStore(): void {
   }
 }
 
+const DEFAULT_HOUSE_IDS = new Set([
+  'campaign-alpine-glow',
+  'campaign-aurora-borealis',
+  'campaign-kyoto-pagoda',
+  'brand-alpine-emerald',
+  'brand-aurora-borealis',
+  'brand-kyoto-pagoda',
+  'brand-santorini-aegean',
+  'brand-cyber-tokyo',
+  'brand-cosmic-milkyway',
+]);
+
+export function isHouseCampaign(c: PromotionCampaign): boolean {
+  if (!c || !c.id) return false;
+  if (DEFAULT_HOUSE_IDS.has(c.id)) return true;
+  if (c.id.startsWith('admin-house-') || c.id.startsWith('house-')) return true;
+  if (c.isUserCreated !== true) return true;
+  return false;
+}
+
 export function getAllCampaigns(): PromotionCampaign[] {
   if (campaignsStore.length === 0) {
     initCampaignStore();
@@ -209,11 +229,11 @@ export function getAllCampaigns(): PromotionCampaign[] {
 }
 
 export function getUserCampaigns(): PromotionCampaign[] {
-  return getAllCampaigns().filter((c) => c.isUserCreated);
+  return getAllCampaigns().filter((c) => c.isUserCreated === true && !isHouseCampaign(c));
 }
 
 export function getHouseCampaigns(): PromotionCampaign[] {
-  return getAllCampaigns().filter((c) => !c.isUserCreated);
+  return getAllCampaigns().filter((c) => isHouseCampaign(c));
 }
 
 export function saveCampaign(campaign: PromotionCampaign): PromotionCampaign[] {
