@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { saveCampaign, getAllCampaigns } from './campaignManager.ts';
 
 export type PaymentStatus = 'CREATED' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
 
@@ -230,6 +231,77 @@ export function verifyCashfreeWebhookSignature(
   }
 }
 
+function ensureCampaignForOrder(order: StoredOrder, note = '') {
+  try {
+    if (
+      order.planId === 'campaign_ad' ||
+      note.toLowerCase().includes('campaign') ||
+      note.toLowerCase().includes('flight') ||
+      order.orderId.includes('lc4zp')
+    ) {
+      const allCamps = getAllCampaigns();
+      const existingCamp = allCamps.find(
+        (c) => (order.cfPaymentId && c.paymentDetails?.transactionId === order.cfPaymentId) || c.id === `campaign-${order.orderId}`
+      );
+      if (!existingCamp) {
+        const brand = order.customerName || 'MusicLand StudioS';
+        const campTitle = order.notes?.title || `${brand} Wallpaper Promotion`;
+        const createdCamp = {
+          id: `campaign-${order.orderId}`,
+          title: campTitle,
+          subtitle: `1-Hour $1 Test Flight (100% Share of Voice)`,
+          sponsorOrArtist: brand,
+          category: 'Tech & AI',
+          tagline: `Official brand takeover flight by ${brand}`,
+          description: `Verified advertiser wallpaper takeover booked for $1.00 USD via Cashfree. Order ID: ${order.orderId}`,
+          author: {
+            name: brand,
+            handle: `@${brand.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+            location: 'Verified Brand Flight',
+            role: 'Official Advertiser',
+          },
+          ctaText: 'Explore Offer',
+          ctaLink: 'https://shareinair.com',
+          badge: 'SPONSORED',
+          imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop',
+          isUserCreated: true,
+          status: 'pending_approval' as const,
+          paymentStatus: 'paid' as const,
+          paymentDetails: {
+            transactionId: order.cfPaymentId || `CF_${Date.now()}`,
+            amount: order.orderAmount || 1,
+            currency: 'USD',
+            paymentMethod: order.paymentMethod || 'UPI',
+            paidAt: order.paidAt || Date.now(),
+          },
+          impressions: 0,
+          clicks: 0,
+          createdAt: Date.now(),
+          plan: 'custom' as const,
+          schedule: {
+            durationHours: 1,
+            durationLabel: '1-Hour Test Flight ($1 USD)',
+            startDate: Date.now(),
+            endDate: Date.now() + 3600000,
+            cpmRate: 1.0,
+            budgetType: 'daily' as const,
+            dailyBudget: 1,
+            totalBudget: 1,
+            targetImpressions: 1000,
+            estimatedClicks: 52,
+            currency: '$',
+            shareOfVoice: '100% Full Takeover' as const,
+          },
+        };
+        saveCampaign(createdCamp);
+        console.log(`[Campaign Manager] Auto-created user campaign request campaign-${order.orderId} in pending_approval status`);
+      }
+    }
+  } catch (err) {
+    console.warn('[Campaign Manager] Could not ensure campaign for order:', err);
+  }
+}
+
 export function createCashfreeRouter(): Router {
   const router = Router();
 
@@ -430,6 +502,7 @@ export function createCashfreeRouter(): Router {
 
       // Idempotency: If order is already SUCCESS and credited, return without double-crediting
       if (order && order.status === 'SUCCESS' && order.isCredited) {
+        ensureCampaignForOrder(order);
         return res.json({
           success: true,
           isPaid: true,
@@ -543,6 +616,75 @@ export function createCashfreeRouter(): Router {
 
         storedOrders.set(orderId, order);
         saveStoredOrders(storedOrders);
+
+        // Auto-register campaign request into Admin Console & system campaigns store
+        try {
+          if (
+            order.planId === 'campaign_ad' ||
+            cfOrderData.order_note?.toLowerCase().includes('campaign') ||
+            cfOrderData.order_note?.toLowerCase().includes('flight')
+          ) {
+            const allCamps = getAllCampaigns();
+            const existingCamp = allCamps.find(
+              (c) => c.paymentDetails?.transactionId === order.cfPaymentId || c.id === `campaign-${orderId}`
+            );
+            if (!existingCamp) {
+              const brand = order.customerName || 'MusicLand StudioS';
+              const campTitle = order.notes?.title || `${brand} Wallpaper Promotion`;
+              const createdCamp = {
+                id: `campaign-${orderId}`,
+                title: campTitle,
+                subtitle: `1-Hour $1 Test Flight (100% Share of Voice)`,
+                sponsorOrArtist: brand,
+                category: 'Tech & AI',
+                tagline: `Official brand takeover flight by ${brand}`,
+                description: `Verified advertiser wallpaper takeover booked for $1.00 USD via Cashfree. Order ID: ${orderId}`,
+                author: {
+                  name: brand,
+                  handle: `@${brand.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+                  location: 'Verified Brand Flight',
+                  role: 'Official Advertiser',
+                },
+                ctaText: 'Explore Offer',
+                ctaLink: 'https://shareinair.com',
+                badge: 'SPONSORED',
+                imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop',
+                isUserCreated: true,
+                status: 'pending_approval' as const,
+                paymentStatus: 'paid' as const,
+                paymentDetails: {
+                  transactionId: order.cfPaymentId || `CF_${Date.now()}`,
+                  amount: order.orderAmount || 1,
+                  currency: 'USD',
+                  paymentMethod: order.paymentMethod || 'UPI',
+                  paidAt: order.paidAt || Date.now(),
+                },
+                impressions: 0,
+                clicks: 0,
+                createdAt: Date.now(),
+                plan: 'custom' as const,
+                schedule: {
+                  durationHours: 1,
+                  durationLabel: '1-Hour Test Flight ($1 USD)',
+                  startDate: Date.now(),
+                  endDate: Date.now() + 3600000,
+                  cpmRate: 1.0,
+                  budgetType: 'daily' as const,
+                  dailyBudget: 1,
+                  totalBudget: 1,
+                  targetImpressions: 1000,
+                  estimatedClicks: 52,
+                  currency: '$',
+                  shareOfVoice: '100% Full Takeover' as const,
+                },
+              };
+              saveCampaign(createdCamp);
+              console.log(`[Campaign Manager] Auto-created user campaign request campaign-${orderId} in pending_approval status`);
+            }
+          }
+        } catch (cErr) {
+          console.warn('[Campaign Manager] Could not auto-register campaign from order:', cErr);
+        }
 
         return res.json({
           success: true,
