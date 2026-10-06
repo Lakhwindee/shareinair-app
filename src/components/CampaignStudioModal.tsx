@@ -29,7 +29,11 @@ import {
   Radio,
   RefreshCw,
   Sparkles,
+  HelpCircle,
+  Crown,
+  User as UserIcon,
 } from 'lucide-react';
+import { ShareInAirLogo } from './ShareInAirLogo';
 import {
   PromotionCampaign,
   WALLPAPER_PRESETS,
@@ -853,7 +857,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                     </div>
 
                     {/* REAL 16:9 LIVE SIMULATION CANVAS */}
-                    <div className="relative w-full aspect-video min-h-[280px] sm:min-h-[380px] lg:min-h-[420px] overflow-hidden flex flex-col justify-between p-4 sm:p-7 lg:p-10">
+                    <div className="relative w-full aspect-video min-h-[280px] sm:min-h-[380px] lg:min-h-[420px] overflow-hidden flex flex-col justify-between py-4 px-3 sm:py-6 sm:px-5 lg:py-7 lg:pl-8 lg:pr-2.5">
                       {/* Background Wallpaper */}
                       {imageUrl ? (
                         <img
@@ -889,85 +893,89 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                       {/* Contrast Overlay */}
                       <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/60 pointer-events-none" />
 
-                      {/* TOP BAR */}
-                      <div className="relative z-10 flex items-center justify-between gap-3">
+                      {/* TOP BAR: REAL LIVE HEADER IN CORNERS */}
+                      <div className="relative z-10 flex items-center justify-between gap-3 w-full px-1">
                         <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-0.5 rounded-lg bg-black/60 backdrop-blur-md text-white text-[11px] font-bold border border-white/15 shadow-md">
-                            {category}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/30 text-emerald-300 text-[9px] font-mono border border-emerald-400/30 backdrop-blur-md">
-                            100% Full-Bleed Live
-                          </span>
+                          <ShareInAirLogo size="sm" allowUpload={false} />
                         </div>
 
-                        <div className="text-[11px] text-white/90 font-mono bg-black/60 px-2.5 py-0.5 rounded-lg border border-white/10 backdrop-blur-md shadow-md">
-                          {effectiveHours}h Flight &bull; {estimatedImpressions.toLocaleString()} Views
+                        <div className="flex items-center gap-2">
+                          <div className="text-[10px] font-semibold text-white/90 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/35 border border-white/20 backdrop-blur-sm shadow-sm">
+                            <HelpCircle className="w-3 h-3 text-sky-400" />
+                            <span>Guide</span>
+                          </div>
                         </div>
                       </div>
 
-                      {/* MIDDLE SECTION: LEFT STORY & HEADLINE vs RIGHT DOCKED SHAREINAIR ROOM */}
-                      <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 my-auto w-full">
-                        {/* Left Side: Headline & Story */}
-                        <div className="flex-1 max-w-lg text-left space-y-1.5 pr-2">
-                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[9px] font-extrabold uppercase tracking-wider border border-amber-400/30 backdrop-blur-xs">
-                            <span>{brandName || 'Brand Showcase'}</span>
-                          </div>
+                      {/* MIDDLE SECTION: LEFT HEADLINE & STORY vs RIGHT DOCKED SHAREINAIR ROOM (TIGHT TO BORDER) */}
+                      <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4 my-auto w-full">
+                        {/* Left Side: Headline & Story (Clean, no extra badges) */}
+                        <div className="flex-1 max-w-xl text-left space-y-1.5 pr-2">
+                          {campaignTitle ? (
+                            <h1 className="text-xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight leading-[1.12] drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]">
+                              {campaignTitle}
+                            </h1>
+                          ) : null}
 
-                          <h1 className="text-xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight leading-tight drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]">
-                            {campaignTitle || 'Your Campaign Headline'}
-                          </h1>
-
-                          <p className="text-xs sm:text-sm text-slate-100 font-serif italic drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] max-w-md leading-relaxed">
-                            &ldquo;{description || tagline || 'Your campaign description and brand story will be showcased here directly beneath your headline.'}&rdquo;
-                          </p>
+                          {(description || tagline) ? (
+                            <p className="text-xs sm:text-sm text-slate-100 font-serif italic drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] max-w-lg leading-relaxed">
+                              &ldquo;{description || tagline}&rdquo;
+                            </p>
+                          ) : null}
                         </div>
 
-                        {/* Right Side: Docked ShareInAir Transfer Module */}
-                        <div className="shrink-0 w-full sm:w-[220px] lg:w-[260px] p-4 rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-2.5">
+                        {/* Right Side: Docked ShareInAir Transfer Module (Tight against right border) */}
+                        <div className="shrink-0 w-full sm:w-[210px] lg:w-[240px] p-3.5 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-2 sm:ml-auto sm:mr-0">
                           <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
                             <span className="uppercase tracking-wider">ShareInAir Room</span>
-                            <span className="text-emerald-400 font-mono text-[9px]">● Encrypted</span>
+                            <span className="text-emerald-400 font-mono text-[9px] flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                              <span>Encrypted</span>
+                            </span>
                           </div>
 
-                          <div className="px-3 py-2 rounded-xl bg-slate-950/90 border border-slate-800 font-mono text-lg sm:text-xl font-black text-sky-400 tracking-widest shadow-inner">
+                          <div className="px-3 py-1.5 rounded-xl bg-slate-950/90 border border-slate-800 font-mono text-lg sm:text-xl font-black text-sky-400 tracking-widest shadow-inner">
                             482 937
                           </div>
 
                           <button
                             type="button"
-                            className="w-full py-2 rounded-xl bg-sky-500 text-stone-950 font-black text-[11px] shadow-md"
+                            className="w-full py-2 rounded-xl bg-sky-500 text-stone-950 font-black text-[11px] shadow-md cursor-default pointer-events-none"
                           >
                             Enter Room ➔
                           </button>
                         </div>
                       </div>
 
-                      {/* BOTTOM BAR */}
-                      <div className="relative z-10 p-2.5 sm:p-3 rounded-xl bg-stone-950/85 backdrop-blur-md border border-white/15 flex flex-wrap items-center justify-between gap-2 shadow-xl">
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
-                            <span>{brandName || 'Brand / Advertiser'}</span>
-                            <span className="px-1.5 py-0.2 rounded bg-white/15 text-stone-200 text-[9px] font-mono">
-                              Official Partner
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-stone-300 truncate font-mono mt-0.5">
-                            {ctaLink && ctaLink.includes('.') ? ctaLink : 'https://yourbrand.com/offer'}
-                          </p>
+                      {/* BOTTOM BAR: CLEAN REAL FOOTER IN CORNER/CENTER (NO DISTURBING BLACK ADS CARD) */}
+                      <div className="relative z-10 flex flex-col items-center justify-center gap-1 w-full pt-1">
+                        <div className="hidden sm:flex items-center px-3 py-0.5 rounded-full bg-white/95 backdrop-blur-md shadow-md border border-slate-100/50 gap-2.5 text-[9px] font-bold text-slate-700">
+                          <span className="text-indigo-600 flex items-center gap-1">
+                            <Megaphone className="w-2.5 h-2.5" />
+                            <span>Promote / Advertise</span>
+                          </span>
+                          <span className="text-slate-300">&bull;</span>
+                          <span className="text-amber-600 flex items-center gap-1">
+                            <Crown className="w-2.5 h-2.5" />
+                            <span>Upgrade Plan</span>
+                          </span>
+                          <span className="text-slate-300">&bull;</span>
+                          <span className="text-sky-600 flex items-center gap-1">
+                            <UserIcon className="w-2.5 h-2.5" />
+                            <span>Sign In</span>
+                          </span>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          {ctaLink && ctaLink.includes('.') && (
-                            <a
-                              href={ctaLink.startsWith('http') ? ctaLink : `https://${ctaLink}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-md transition-transform active:scale-95 cursor-pointer"
-                            >
-                              <span>{ctaText || 'Visit Website'}</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
+                        <div className="flex flex-wrap items-center justify-center gap-x-2 text-[8px] sm:text-[9px] text-slate-200/90 font-medium px-2.5 py-0.5 rounded-full bg-slate-900/70 backdrop-blur-md border border-white/10">
+                          <span>How It Works</span>
+                          <span className="text-white/30">&bull;</span>
+                          <span>About</span>
+                          <span className="text-white/30">&bull;</span>
+                          <span>FAQ</span>
+                          <span className="text-white/30">&bull;</span>
+                          <span>Pricing</span>
+                          <span className="text-white/30">&bull;</span>
+                          <span>Terms & Privacy</span>
                         </div>
                       </div>
                     </div>
