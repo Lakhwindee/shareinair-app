@@ -1312,7 +1312,8 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                             <span className="text-[10px] text-stone-500">Full-Screen Simulation</span>
                           </div>
 
-                          <div className="relative w-full h-64 sm:h-72 rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-3.5">
+                          {/* 16:9 Standard Full-Bleed Live Mockup */}
+                          <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-4">
                             {/* Wallpaper Image Background */}
                             {imageUrl ? (
                               <img

@@ -1452,7 +1452,8 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         </div>
                       </div>
 
-                      <div className="relative w-full h-72 rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-4">
+                      {/* 16:9 Standard Full-Bleed Live Mockup */}
+                      <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-4 sm:p-5">
                         {imageUrl ? (
                           <img
                             src={imageUrl}
