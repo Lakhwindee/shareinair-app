@@ -156,14 +156,17 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
 
   // Selected Flight Calculation
   const currentFlight =
-    FLIGHT_DURATION_OPTIONS.find((f) => f.id === selectedFlightId) || FLIGHT_DURATION_OPTIONS[2];
+    FLIGHT_DURATION_OPTIONS.find((f) => f.id === selectedFlightId) || FLIGHT_DURATION_OPTIONS[0];
   const effectiveHours = selectedFlightId === 'flight_custom' ? customHours : currentFlight.hours;
   const effectiveDays = Math.max(1, Math.round((effectiveHours / 24) * 10) / 10);
-  const totalBudget = Math.round(dailyBudget * (effectiveHours / 24));
+  const totalBudget =
+    currentFlight.fixedTotalBudget !== undefined
+      ? currentFlight.fixedTotalBudget
+      : Math.max(1, Math.round(dailyBudget * (effectiveHours / 24)));
   const cpmRate = currentFlight.cpm;
   const estimatedImpressions = Math.max(
-    1000,
-    Math.round((totalBudget / cpmRate) * 1000)
+    100,
+    Math.round((totalBudget / Math.max(0.1, cpmRate)) * 1000)
   );
   // High CTR is ~4.8% to 5.8% for full-screen wallpaper takeovers
   const estimatedClicks = Math.round(estimatedImpressions * 0.052);
@@ -1121,52 +1124,71 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                           )}
 
                           {/* Budget Controls */}
-                          <div className="p-4 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm space-y-3">
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                                  <DollarSign className="w-4 h-4 text-emerald-700" />
-                                  <span>Daily Budget Allocation</span>
-                                </label>
-                                <p className="text-[11px] text-stone-500">
-                                  Adjust how aggressively your wallpaper is served to active users
-                                </p>
-                              </div>
-
-                              <div className="flex items-center gap-1 bg-[#f5f1e8] px-3 py-1.5 rounded-xl border border-[#e0d6c5]">
-                                <span className="text-xs font-bold text-stone-500">$</span>
-                                <input
-                                  type="number"
-                                  min={25}
-                                  max={5000}
-                                  step={25}
-                                  value={dailyBudget}
-                                  onChange={(e) =>
-                                    setDailyBudget(Math.max(25, parseInt(e.target.value) || 25))
-                                  }
-                                  className="w-20 bg-transparent text-sm font-bold text-stone-900 text-right focus:outline-none"
-                                />
-                                <span className="text-xs text-stone-500 font-medium">/ day</span>
+                          {selectedFlightId === 'flight_test' ? (
+                            <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/80 shadow-xs space-y-2">
+                              <div className="flex items-center justify-between">
+                                <div>
+                                  <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                                    <DollarSign className="w-4 h-4 text-emerald-700" />
+                                    <span>$1 Test Flight (Verification Mode)</span>
+                                  </label>
+                                  <p className="text-[11px] text-stone-600">
+                                    Special 1-hour trial plan for testing live Cashfree gateway checkout and wallpaper activation.
+                                  </p>
+                                </div>
+                                <div className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm shadow-xs">
+                                  $1.00 USD
+                                </div>
                               </div>
                             </div>
+                          ) : (
+                            <div className="p-4 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm space-y-3">
+                              <div className="flex items-center justify-between">
+                                <div>
+                                  <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                                    <DollarSign className="w-4 h-4 text-emerald-700" />
+                                    <span>Daily Budget Allocation</span>
+                                  </label>
+                                  <p className="text-[11px] text-stone-500">
+                                    Adjust how aggressively your wallpaper is served to active users
+                                  </p>
+                                </div>
 
-                            {/* Slider */}
-                            <input
-                              type="range"
-                              min={25}
-                              max={1000}
-                              step={25}
-                              value={dailyBudget}
-                              onChange={(e) => setDailyBudget(parseInt(e.target.value))}
-                              className="w-full h-1.5 bg-[#e5dfd5] rounded-lg appearance-none cursor-pointer accent-stone-900"
-                            />
+                                <div className="flex items-center gap-1 bg-[#f5f1e8] px-3 py-1.5 rounded-xl border border-[#e0d6c5]">
+                                  <span className="text-xs font-bold text-stone-500">$</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={5000}
+                                    step={25}
+                                    value={dailyBudget}
+                                    onChange={(e) =>
+                                      setDailyBudget(Math.max(1, parseInt(e.target.value) || 1))
+                                    }
+                                    className="w-20 bg-transparent text-sm font-bold text-stone-900 text-right focus:outline-none"
+                                  />
+                                  <span className="text-xs text-stone-500 font-medium">/ day</span>
+                                </div>
+                              </div>
 
-                            <div className="flex items-center justify-between text-[10px] text-stone-400">
-                              <span>$25/day (Starter)</span>
-                              <span>$200/day (Standard Flight)</span>
-                              <span>$1,000/day (Maximum Domination)</span>
+                              {/* Slider */}
+                              <input
+                                type="range"
+                                min={25}
+                                max={1000}
+                                step={25}
+                                value={dailyBudget}
+                                onChange={(e) => setDailyBudget(parseInt(e.target.value))}
+                                className="w-full h-1.5 bg-[#e5dfd5] rounded-lg appearance-none cursor-pointer accent-stone-900"
+                              />
+
+                              <div className="flex items-center justify-between text-[10px] text-stone-400">
+                                <span>$25/day (Starter)</span>
+                                <span>$200/day (Standard Flight)</span>
+                                <span>$1,000/day (Maximum Domination)</span>
+                              </div>
                             </div>
-                          </div>
+                          )}
                         </div>
                       </div>
 
@@ -1368,7 +1390,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                   handlePaymentSuccess({
                     transactionId: orderId,
                     amount: totalBudget,
-                    currency: 'INR',
+                    currency: 'USD',
                     paymentMethod: 'Cashfree PG',
                     paidAt: Date.now(),
                   });

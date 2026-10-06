@@ -80,9 +80,22 @@ export interface FlightOption {
   description: string;
   badge?: string;
   shareOfVoice: '100% Full Takeover' | '50% Co-Flight' | '25% Standard Rotation';
+  fixedTotalBudget?: number;
 }
 
 export const FLIGHT_DURATION_OPTIONS: FlightOption[] = [
+  {
+    id: 'flight_test',
+    label: '1-Hour Test Flight ($1 USD)',
+    shortLabel: '$1 Test Flight',
+    hours: 1,
+    cpm: 1.0,
+    recommendedDailyBudget: 1,
+    fixedTotalBudget: 1,
+    description: 'Instant $1 test flight to verify live gateway checkout and wallpaper promotion.',
+    badge: '$1 TEST PLAN',
+    shareOfVoice: '100% Full Takeover',
+  },
   {
     id: 'flight_24h',
     label: '24 Hours (Flash Takeover)',

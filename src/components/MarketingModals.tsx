@@ -310,7 +310,7 @@ export const PricingModal: React.FC<
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Check className="w-4 h-4 text-sky-600" />
-                  <span>Instant Activation via Cashfree PG (UPI & Cards)</span>
+                  <span>Instant Account Activation & Fast Global Checkout</span>
                 </div>
               </div>
             </div>

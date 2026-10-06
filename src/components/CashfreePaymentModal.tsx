@@ -257,10 +257,10 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
       if (verifyRes.success && verifyRes.isPaid) {
         setIsProcessing(false);
-        setActiveTxnId(verifyRes.cfPaymentId || `CF_${Date.now()}`);
-        setActivePaymentMethod(verifyRes.paymentMethod || 'Cashfree PG');
+        setActiveTxnId(verifyRes.cfPaymentId || `TXN_${Date.now()}`);
+        setActivePaymentMethod(verifyRes.paymentMethod || 'Online Gateway');
         setStep('success');
-        onShowToast('Payment Confirmed! 🎉', 'Your Cashfree transaction has been verified by the server.', 'success');
+        onShowToast('Payment Confirmed! 🎉', 'Your transaction has been verified and activated.', 'success');
 
         // Apply plan upgrade callback
         setTimeout(() => {
@@ -268,17 +268,17 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         }, 500);
       } else {
         setIsProcessing(false);
-        // Show actual Cashfree state
+        // Show actual gateway state
         if (verifyRes.status === 'FAILED') {
           setStep('failed');
-          setErrorMessage(verifyRes.error || 'Cashfree reported payment failure.');
+          setErrorMessage(verifyRes.error || 'Payment authorization failed.');
         } else if (verifyRes.status === 'CANCELLED') {
           setStep('failed');
           setErrorMessage('Payment was cancelled or dropped by user.');
         } else {
           // Still pending
           setStep('awaiting');
-          onShowToast('Payment Pending', verifyRes.error || 'Payment not completed yet on Cashfree.', 'info');
+          onShowToast('Payment Pending', verifyRes.error || 'Payment not completed yet.', 'info');
         }
       }
     } catch (err: any) {
@@ -290,43 +290,43 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-2xl overflow-y-auto">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xl overflow-y-auto">
         {/* Ambient Backlight Glows */}
-        <div className="fixed w-96 h-96 rounded-full bg-sky-500/15 blur-3xl pointer-events-none -top-10 -left-10 animate-pulse" />
-        <div className="fixed w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl pointer-events-none -bottom-10 -right-10 animate-pulse" />
+        <div className="fixed w-96 h-96 rounded-full bg-sky-500/20 blur-3xl pointer-events-none -top-10 -left-10 animate-pulse" />
+        <div className="fixed w-96 h-96 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none -bottom-10 -right-10 animate-pulse" />
 
         <motion.div
-          initial={{ opacity: 0, scale: 0.94, y: 16 }}
+          initial={{ opacity: 0, scale: 0.92, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: 16 }}
-          transition={{ type: 'spring', damping: 28, stiffness: 380 }}
-          className="relative w-full max-w-lg bg-gradient-to-b from-slate-900/80 via-slate-900/65 to-slate-950/85 backdrop-blur-2xl border border-white/10 rounded-3xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85),0_0_35px_rgba(56,189,248,0.1),inset_0_1px_1px_rgba(255,255,255,0.2)] text-white overflow-hidden my-auto max-h-[92vh] flex flex-col font-sans ring-1 ring-white/5"
+          exit={{ opacity: 0, scale: 0.92, y: 20 }}
+          transition={{ type: 'spring', damping: 26, stiffness: 340 }}
+          className="relative w-full max-w-lg bg-slate-900/70 backdrop-blur-3xl border border-white/20 rounded-3xl shadow-[0_30px_90px_-20px_rgba(0,0,0,0.85),0_0_50px_rgba(56,189,248,0.15),inset_0_1px_2px_rgba(255,255,255,0.25)] text-white overflow-hidden my-auto max-h-[92vh] flex flex-col font-sans ring-1 ring-white/10"
         >
           {/* Top Specular Reflection Highlight */}
-          <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-sky-400/50 to-transparent pointer-events-none" />
+          <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-sky-400/60 to-transparent pointer-events-none" />
 
           {/* Top Glass Header */}
-          <div className="px-6 py-4.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between shrink-0 backdrop-blur-md">
+          <div className="px-6 py-4.5 bg-white/[0.03] border-b border-white/[0.1] flex items-center justify-between shrink-0 backdrop-blur-xl">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400/20 via-blue-500/20 to-indigo-600/30 border border-sky-400/30 flex items-center justify-center text-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.25)]">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400/25 via-blue-500/20 to-indigo-600/30 border border-sky-400/40 flex items-center justify-center text-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.25)]">
                 <ShieldCheck className="w-5 h-5 text-sky-300" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-black tracking-wider text-white">SECURE CHECKOUT</span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 backdrop-blur-xs">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 backdrop-blur-xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
                     <span>INTERNATIONAL</span>
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400 font-medium">256-Bit Encrypted International Checkout</p>
+                <p className="text-[11px] text-slate-300 font-medium">256-Bit Encrypted International Checkout</p>
               </div>
             </div>
 
             <button
               onClick={onClose}
               disabled={isProcessing}
-              className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] hover:border-white/20 text-slate-400 hover:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-50"
+              className="w-8 h-8 rounded-xl bg-white/[0.05] hover:bg-white/[0.15] border border-white/[0.1] hover:border-white/30 text-slate-300 hover:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-50"
               title="Close"
             >
               <X className="w-4 h-4" />
@@ -345,7 +345,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 className="space-y-5"
               >
                 {/* Frosted Glass Order Summary Card */}
-                <div className="p-5 rounded-2xl bg-gradient-to-br from-white/[0.07] via-white/[0.03] to-transparent border border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] relative overflow-hidden group">
+                <div className="p-5 rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.15)] relative overflow-hidden group">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 text-[10.5px] font-bold uppercase tracking-wider mb-2 border border-sky-400/20 backdrop-blur-xs">
@@ -417,7 +417,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="e.g. Maninder Singh"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] focus:bg-white/[0.08] border border-white/15 hover:border-white/25 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-400 transition-all outline-hidden backdrop-blur-md"
                       />
                     </div>
 
@@ -430,7 +430,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         value={customerEmail}
                         onChange={(e) => setCustomerEmail(e.target.value)}
                         placeholder="receipts@brand.com"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] focus:bg-white/[0.08] border border-white/15 hover:border-white/25 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-400 transition-all outline-hidden backdrop-blur-md"
                       />
                     </div>
 
@@ -443,7 +443,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="+1 (555) 000-0000"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] focus:bg-white/[0.08] border border-white/15 hover:border-white/25 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-400 transition-all outline-hidden backdrop-blur-md"
                       />
                     </div>
                   </div>
