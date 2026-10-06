@@ -259,7 +259,7 @@ export function createCashfreeRouter(): Router {
 
       const {
         amount,
-        currency = 'INR',
+        currency = 'USD',
         planId,
         billingCycle = 'monthly',
         userId,
@@ -269,17 +269,21 @@ export function createCashfreeRouter(): Router {
         notes,
       } = req.body;
 
+      const requestedCurrency = String(currency || 'USD').trim().toUpperCase();
+
       let finalAmount = Number(amount);
       if (!finalAmount || finalAmount <= 0) {
         if (planId && PLAN_PRICING[planId]) {
           const planInfo = PLAN_PRICING[planId];
-          finalAmount = billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly;
+          finalAmount = requestedCurrency === 'INR'
+            ? (billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly)
+            : (billingCycle === 'yearly' ? planInfo.usdYearly : planInfo.usdMonthly);
         } else {
-          finalAmount = 799;
+          finalAmount = requestedCurrency === 'INR' ? 799 : 9.99;
         }
       }
 
-      finalAmount = Math.max(1, Math.round(finalAmount * 100) / 100);
+      finalAmount = Math.max(0.5, Math.round(finalAmount * 100) / 100);
 
       // Cashfree Order ID (alphanumeric, max 45 chars)
       const orderId = `order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -287,7 +291,7 @@ export function createCashfreeRouter(): Router {
       const safeName = (customerName || 'Customer').trim().substring(0, 50);
       const safeEmail = (customerEmail || 'customer@example.com').trim().substring(0, 100);
       const rawPhone = (customerPhone || '9876543210').replace(/\D/g, '');
-      const safePhone = rawPhone.length >= 10 ? rawPhone.substring(rawPhone.length - 10) : '9876543210';
+      const safePhone = rawPhone.length >= 7 ? rawPhone.slice(-15) : '9876543210';
 
       const rawAppUrl = (process.env.APP_URL || '').trim();
       let hostUrl = rawAppUrl.startsWith('https://')
@@ -297,10 +301,14 @@ export function createCashfreeRouter(): Router {
       const returnUrl = `${hostUrl}/api/payments/cashfree/return?order_id={order_id}`;
       const notifyUrl = `${hostUrl}/api/payments/cashfree/webhook`;
 
-      const cfPayload = {
+      // Try initial currency requested (e.g. USD)
+      let cfCurrency = requestedCurrency;
+      let cfAmount = finalAmount;
+
+      let cfPayload = {
         order_id: orderId,
-        order_amount: finalAmount,
-        order_currency: 'INR',
+        order_amount: cfAmount,
+        order_currency: cfCurrency,
         customer_details: {
           customer_id: safeCustomerId,
           customer_name: safeName,
@@ -311,13 +319,13 @@ export function createCashfreeRouter(): Router {
           return_url: returnUrl,
           notify_url: notifyUrl,
         },
-        order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Campaign'} Order`,
+        order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Order'} (${finalAmount} ${requestedCurrency})`,
       };
 
-      console.log(`[Cashfree API] Creating order ${orderId} on ${config.baseUrl}/orders in ${config.env} mode...`);
+      console.log(`[Cashfree API] Creating order ${orderId} (${cfAmount} ${cfCurrency}) on ${config.baseUrl}/orders in ${config.env} mode...`);
 
       // Invoke official Cashfree Orders API
-      const cfResponse = await fetch(`${config.baseUrl}/orders`, {
+      let cfResponse = await fetch(`${config.baseUrl}/orders`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -328,7 +336,34 @@ export function createCashfreeRouter(): Router {
         body: JSON.stringify(cfPayload),
       });
 
-      const cfData: any = await cfResponse.json();
+      let cfData: any = await cfResponse.json();
+
+      // If merchant account does not have international currency enabled in Cashfree, fallback to standard exchange rate
+      if (
+        !cfResponse.ok &&
+        cfCurrency !== 'INR' &&
+        (cfData.message?.toLowerCase().includes('currency') || cfData.code === 'order_create_failed')
+      ) {
+        console.warn(`[Cashfree API] Currency ${cfCurrency} not enabled on merchant account. Converting to INR gateway charge seamlessly...`);
+        const USD_TO_INR_RATE = 86.5;
+        cfCurrency = 'INR';
+        cfAmount = Math.max(1, Math.round(finalAmount * USD_TO_INR_RATE * 100) / 100);
+        cfPayload.order_currency = 'INR';
+        cfPayload.order_amount = cfAmount;
+
+        cfResponse = await fetch(`${config.baseUrl}/orders`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-client-id': config.appId,
+            'x-client-secret': config.secretKey,
+            'x-api-version': config.apiVersion,
+          },
+          body: JSON.stringify(cfPayload),
+        });
+
+        cfData = await cfResponse.json();
+      }
 
       if (!cfResponse.ok || !cfData.payment_session_id) {
         console.error('[Cashfree API] Order creation rejected:', cfResponse.status, cfData);
@@ -340,11 +375,11 @@ export function createCashfreeRouter(): Router {
         });
       }
 
-      // Store in database with status CREATED
+      // Store in database with status CREATED and native requestedCurrency
       const newOrder: StoredOrder = {
         orderId,
         orderAmount: finalAmount,
-        orderCurrency: 'INR',
+        orderCurrency: requestedCurrency,
         paymentSessionId: cfData.payment_session_id,
         status: 'CREATED',
         planId,
@@ -370,7 +405,7 @@ export function createCashfreeRouter(): Router {
         orderId,
         paymentSessionId: cfData.payment_session_id,
         orderAmount: finalAmount,
-        orderCurrency: 'INR',
+        orderCurrency: requestedCurrency,
         environment: config.env,
       });
     } catch (err: any) {

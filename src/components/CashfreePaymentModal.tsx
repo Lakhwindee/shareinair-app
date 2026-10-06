@@ -161,17 +161,20 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   const planKey = selectedPlanId in PLAN_INFO ? selectedPlanId : 'pro';
   const planData = PLAN_INFO[planKey];
 
-  let amountINR = 799;
+  let amountUSD = 9.99;
   if (isCustomCampaign) {
-    amountINR = Math.max(1, Math.round(customAmount));
+    amountUSD = Math.max(1, Math.round(customAmount * 100) / 100);
   } else {
-    amountINR = billingCycle === 'yearly' ? planData.inrYearly : planData.inrMonthly;
+    amountUSD = billingCycle === 'yearly' ? planData.usdYearly : planData.usdMonthly;
   }
 
-  const displayAmount = `₹${amountINR.toLocaleString('en-IN')}`;
+  const displayAmount = `$${amountUSD.toLocaleString('en-US', {
+    minimumFractionDigits: amountUSD % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
   const displayTitle = isCustomCampaign ? (customTitle || 'Wallpaper Takeover Flight') : `${planData.name} Plan`;
 
-  // Real Cashfree Checkout trigger
+  // Real Checkout trigger
   const handleProceedToCashfreeCheckout = async () => {
     if (!customerEmail.trim() || !customerEmail.includes('@')) {
       onShowToast('Missing Email', 'Please enter a valid billing email address', 'error');
@@ -183,10 +186,10 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     setIsProcessing(true);
 
     try {
-      // 1. Create real order on Cashfree server API
+      // 1. Create real order on backend server API with USD currency
       const orderRes = await createCashfreeOrder({
-        amount: amountINR,
-        currency: 'INR',
+        amount: amountUSD,
+        currency: 'USD',
         planId: isCustomCampaign ? 'campaign_ad' : planKey,
         billingCycle,
         userId: currentUser?.uid,
@@ -202,7 +205,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       if (!orderRes.success || !orderRes.orderId || !orderRes.paymentSessionId) {
         setIsProcessing(false);
         setStep('failed');
-        setErrorMessage(orderRes.error || 'Failed to initialize Cashfree payment order.');
+        setErrorMessage(orderRes.error || 'Failed to initialize payment order.');
         setErrorCode(orderRes.code || 'ORDER_INIT_FAILED');
         return;
       }
@@ -210,7 +213,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       setActiveOrderId(orderRes.orderId);
       setActiveSessionId(orderRes.paymentSessionId);
 
-      // 2. Open Cashfree Official JS SDK Checkout Modal
+      // 2. Open Official JS SDK Checkout Modal
       const checkoutResult = await launchCashfreeCheckout(
         orderRes.paymentSessionId,
         gatewayConfig.environment,
@@ -223,18 +226,18 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       } else if (checkoutResult.cancelled) {
         setIsProcessing(false);
         setStep('awaiting');
-        onShowToast('Checkout Closed', 'You can finish payment in Cashfree or verify status when done.', 'info');
+        onShowToast('Checkout Closed', 'You can finish payment in the checkout window or verify status when done.', 'info');
       } else {
         setIsProcessing(false);
-        // Show real Cashfree SDK error
-        setErrorMessage(checkoutResult.error || 'Cashfree checkout encountered an issue.');
+        // Show real gateway error
+        setErrorMessage(checkoutResult.error || 'Checkout encountered an issue.');
         setStep('awaiting');
       }
     } catch (err: any) {
-      console.error('Error initiating Cashfree checkout:', err);
+      console.error('Error initiating checkout:', err);
       setIsProcessing(false);
       setStep('failed');
-      setErrorMessage(err.message || 'Error connecting to Cashfree API');
+      setErrorMessage(err.message || 'Error connecting to payment gateway');
     }
   };
 
@@ -310,13 +313,13 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-black tracking-wider text-white">CASHFREE PAYMENTS</span>
+                  <span className="text-sm font-black tracking-wider text-white">SECURE CHECKOUT</span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 backdrop-blur-xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                    <span>{gatewayConfig.environment.toUpperCase()}</span>
+                    <span>INTERNATIONAL</span>
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400 font-medium">Official Server-Verified Payment Gateway</p>
+                <p className="text-[11px] text-slate-400 font-medium">256-Bit Encrypted International Checkout</p>
               </div>
             </div>
 
@@ -435,17 +438,13 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                       <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                         Mobile Number
                       </label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold select-none">+91</span>
-                        <input
-                          type="tel"
-                          value={customerPhone}
-                          onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                          placeholder="9876543210"
-                          maxLength={10}
-                          className="w-full pl-11 pr-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
-                        />
-                      </div>
+                      <input
+                        type="tel"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="+1 (555) 000-0000"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 hover:bg-black/50 border border-white/10 hover:border-white/20 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 text-white text-sm placeholder-slate-500 transition-all outline-hidden backdrop-blur-md"
+                      />
                     </div>
                   </div>
                 </div>
@@ -459,7 +458,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                   >
                     <div className="font-bold flex items-center gap-1.5">
                       <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                      <span>Cashfree Error {errorCode ? `(${errorCode})` : ''}</span>
+                      <span>Checkout Error {errorCode ? `(${errorCode})` : ''}</span>
                     </div>
                     <p className="text-rose-200">{errorMessage}</p>
                   </motion.div>
@@ -478,12 +477,12 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     {isProcessing ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                        <span>Connecting to Cashfree Gateway...</span>
+                        <span>Connecting to Secure Gateway...</span>
                       </>
                     ) : (
                       <>
                         <Lock className="w-4 h-4 text-sky-200" />
-                        <span>Pay {displayAmount} via Cashfree</span>
+                        <span>Pay {displayAmount}</span>
                         <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 text-sky-200" />
                       </>
                     )}
@@ -491,7 +490,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
                   <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 pt-1">
                     <Lock className="w-3 h-3 text-emerald-400" />
-                    <span>256-bit Bank-Grade SSL Encrypted • Official Cashfree Checkout</span>
+                    <span>256-bit Bank-Grade SSL Encrypted • Secure International Checkout</span>
                   </div>
                 </div>
               </motion.div>
@@ -512,9 +511,9 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 </div>
 
                 <div>
-                  <h4 className="text-xl font-black text-white tracking-tight">Cashfree Payment in Progress</h4>
+                  <h4 className="text-xl font-black text-white tracking-tight">Payment in Progress</h4>
                   <p className="text-xs text-slate-300 mt-1 max-w-sm mx-auto leading-relaxed">
-                    Please complete payment in the Cashfree checkout window. Once completed, click below to verify.
+                    Please complete payment in the checkout window. Once completed, click below to verify.
                   </p>
                 </div>
 
@@ -535,7 +534,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
                 {errorMessage && (
                   <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-300 text-left max-w-md mx-auto backdrop-blur-md">
-                    <strong>Cashfree Notice:</strong> {errorMessage}
+                    <strong>Notice:</strong> {errorMessage}
                   </div>
                 )}
 
@@ -548,7 +547,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     {isProcessing ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                        <span>Verifying with Cashfree Server...</span>
+                        <span>Verifying Payment...</span>
                       </>
                     ) : (
                       <>
@@ -585,7 +584,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 <div>
                   <h4 className="text-xl font-black text-white tracking-tight">Payment Unsuccessful</h4>
                   <p className="text-xs text-slate-300 mt-1 max-w-sm mx-auto leading-relaxed">
-                    Cashfree reported that the transaction was not completed or was declined.
+                    The payment transaction was not completed or was declined.
                   </p>
                 </div>
 
@@ -595,7 +594,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     <span className="font-mono text-white">{activeOrderId || 'N/A'}</span>
                   </div>
                   <div className="text-rose-300 pt-2 border-t border-rose-500/20">
-                    <span className="font-bold block mb-0.5">Cashfree Reason:</span>
+                    <span className="font-bold block mb-0.5">Reason:</span>
                     <span>{errorMessage || 'Payment was not authorized.'}</span>
                   </div>
                 </div>
@@ -638,7 +637,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 <div>
                   <h3 className="text-2xl font-black text-white tracking-tight">Payment Verified & Activated!</h3>
                   <p className="text-sm text-slate-300 mt-1">
-                    Your Cashfree payment was verified directly by the server.
+                    Your payment was verified and activated directly by the server.
                   </p>
                 </div>
 
@@ -648,12 +647,12 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     <span className="font-mono text-white">{activeOrderId}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Cashfree Txn Ref:</span>
+                    <span>Transaction ID:</span>
                     <span className="font-mono text-emerald-400 font-semibold">{activeTxnId}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Payment Method:</span>
-                    <span className="font-bold text-white">{activePaymentMethod || 'CASHFREE'}</span>
+                    <span className="font-bold text-white">{activePaymentMethod || 'Card / Online'}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Amount Paid:</span>
