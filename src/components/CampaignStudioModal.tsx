@@ -289,22 +289,24 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
       const processed = await validateAndFitAdImage(rawFile);
       const file = processed.file;
 
-      const uploadRes = await uploadCampaignVisual(file);
-      const finalUrl = (uploadRes.success && uploadRes.imageUrl) ? uploadRes.imageUrl : processed.dataUrl;
-
       const customId = 'custom-' + Date.now();
       const newPreset: WallpaperPreset = {
         id: customId,
         name: brandName.trim() ? `${brandName.trim()} Ad` : rawFile.name.replace(/\.[^/.]+$/, ''),
         category: category || 'Custom Ad',
-        imageUrl: finalUrl,
-        previewUrl: finalUrl,
+        imageUrl: processed.dataUrl,
+        previewUrl: processed.dataUrl,
         recommendedColor: '#0ea5e9',
       };
       const updated = addUserUploadedWallpaper(newPreset);
       setWallpapers(updated);
       setSelectedPresetId(customId);
-      setImageUrl(finalUrl);
+      setImageUrl(processed.dataUrl);
+
+      // Upload to server in background for persistent network hosting
+      uploadCampaignVisual(file).catch((err) => {
+        console.warn('Background server visual upload:', err);
+      });
 
       if (processed.wasCropped) {
         onShowToast(
@@ -986,6 +988,13 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                                 <img
                                   src={imageUrl}
                                   alt="Active Ad Creative"
+                                  onError={(e) => {
+                                    const stored = getUserUploadedWallpapers();
+                                    if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
+                                      setImageUrl(stored[0].imageUrl);
+                                      (e.target as HTMLImageElement).src = stored[0].imageUrl;
+                                    }
+                                  }}
                                   className="w-full h-full object-cover"
                                   referrerPolicy="no-referrer"
                                 />
@@ -1289,6 +1298,12 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                               <img
                                 src={imageUrl}
                                 alt="Preview"
+                                onError={(e) => {
+                                  const stored = getUserUploadedWallpapers();
+                                  if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
+                                    (e.target as HTMLImageElement).src = stored[0].imageUrl;
+                                  }
+                                }}
                                 className="absolute inset-0 w-full h-full object-cover"
                                 referrerPolicy="no-referrer"
                               />

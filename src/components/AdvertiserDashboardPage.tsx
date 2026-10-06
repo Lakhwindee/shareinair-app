@@ -400,45 +400,58 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       const processed = await validateAndFitAdImage(rawFile);
       const file = processed.file;
 
-      let finalUrl = '';
-      try {
-        const uploadRes = await uploadCampaignVisual(file);
-        if (uploadRes.success && uploadRes.imageUrl) {
-          finalUrl = uploadRes.imageUrl;
-        }
-      } catch {
-        finalUrl = processed.dataUrl;
-      }
+      const customId = 'custom-' + Date.now();
+      const newPreset: WallpaperPreset = {
+        id: customId,
+        name: brandName.trim() ? `${brandName.trim()} Ad` : rawFile.name.replace(/\.[^/.]+$/, ''),
+        category: category || 'Custom Ad',
+        imageUrl: processed.dataUrl,
+        previewUrl: processed.dataUrl,
+        recommendedColor: '#0ea5e9',
+      };
 
-      if (!finalUrl) {
-        finalUrl = processed.dataUrl;
-      }
+      // 1. Instantly store in persistent browser storage so it NEVER disappears on refresh
+      const updated = addUserUploadedWallpaper(newPreset);
+      setWallpapers(updated);
+      setSelectedPresetId(customId);
+      setImageUrl(processed.dataUrl);
 
-      if (finalUrl) {
-        setImageUrl(finalUrl);
-        setSelectedPresetId('uploaded-creative');
+      // 2. Also background upload to server
+      uploadCampaignVisual(file).catch((err) => {
+        console.warn('Background server visual upload:', err);
+      });
 
-        if (processed.wasCropped) {
-          onShowToast(
-            'Screen Fit Optimized! 🎯',
-            `Auto-fitted from ${processed.originalDimensions} to 16:9 Full HD (${processed.width}x${processed.height}) for perfect screen fit`,
-            'success'
-          );
-        } else {
-          onShowToast(
-            'Artwork Ready! 🎨',
-            `16:9 Full HD wallpaper (${processed.width}x${processed.height}) locked in for this flight`,
-            'success'
-          );
-        }
+      if (processed.wasCropped) {
+        onShowToast(
+          'Screen Fit Optimized! 🎯',
+          `Auto-fitted from ${processed.originalDimensions} to 16:9 Full HD (${processed.width}x${processed.height}) for perfect screen fit`,
+          'success'
+        );
+      } else {
+        onShowToast(
+          'Artwork Ready! 🎨',
+          `16:9 Full HD wallpaper (${processed.width}x${processed.height}) locked in for this flight`,
+          'success'
+        );
       }
     } catch (err: any) {
       console.warn('Image fit processing failed, falling back:', err);
       const reader = new FileReader();
       reader.onload = (event) => {
         if (typeof event.target?.result === 'string') {
+          const customId = 'custom-' + Date.now();
+          const fallbackPreset: WallpaperPreset = {
+            id: customId,
+            name: brandName.trim() ? `${brandName.trim()} Ad` : 'My Custom Ad',
+            category: category || 'Custom Ad',
+            imageUrl: event.target.result,
+            previewUrl: event.target.result,
+            recommendedColor: '#0ea5e9',
+          };
+          const updated = addUserUploadedWallpaper(fallbackPreset);
+          setWallpapers(updated);
+          setSelectedPresetId(customId);
           setImageUrl(event.target.result);
-          setSelectedPresetId('uploaded-creative');
           onShowToast('Artwork Selected', 'Visual ready for flight', 'success');
         }
       };
@@ -1091,6 +1104,13 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                             <img
                               src={imageUrl}
                               alt="Active Ad Creative"
+                              onError={(e) => {
+                                const stored = getUserUploadedWallpapers();
+                                if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
+                                  setImageUrl(stored[0].imageUrl);
+                                  (e.target as HTMLImageElement).src = stored[0].imageUrl;
+                                }
+                              }}
                               className="w-full h-full object-cover"
                               referrerPolicy="no-referrer"
                             />
@@ -1417,6 +1437,12 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                           <img
                             src={imageUrl}
                             alt="Preview"
+                            onError={(e) => {
+                              const stored = getUserUploadedWallpapers();
+                              if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
+                                (e.target as HTMLImageElement).src = stored[0].imageUrl;
+                              }
+                            }}
                             className="absolute inset-0 w-full h-full object-cover"
                             referrerPolicy="no-referrer"
                           />
