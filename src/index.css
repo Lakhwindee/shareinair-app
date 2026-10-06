@@ -137,3 +137,42 @@ body,
 .admin-panel-root tr:hover td {
   background-color: #f8fafc !important;
 }
+
+/* =========================================================
+   4D GLASS & SHINING LIGHT BEAM VFX ANIMATIONS
+   ========================================================= */
+@keyframes shiningBeamSweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(450%);
+    opacity: 0;
+  }
+}
+
+@keyframes beamAmbientGlow {
+  0%, 100% {
+    opacity: 0.35;
+    filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.3));
+  }
+  50% {
+    opacity: 0.85;
+    filter: drop-shadow(0 0 14px rgba(129, 140, 248, 0.8)) drop-shadow(0 0 24px rgba(56, 189, 248, 0.5));
+  }
+}
+
+.animate-shining-beam {
+  animation: shiningBeamSweep 4.2s cubic-bezier(0.25, 1, 0.5, 1) infinite;
+}
+
+.animate-beam-ambient {
+  animation: beamAmbientGlow 3s ease-in-out infinite;
+}

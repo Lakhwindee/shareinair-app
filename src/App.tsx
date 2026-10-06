@@ -68,6 +68,7 @@ import { QrCodeModal } from './components/QrCodeModal';
 import { ToastContainer } from './components/ToastContainer';
 import { AdvertiserDashboardPage } from './components/AdvertiserDashboardPage';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { ShiningPartitionLine } from './components/ShiningPartitionLine';
 import { UserDashboardPage } from './components/UserDashboardPage';
 import { AuthModal } from './components/AuthModal';
 import { UserAccountDashboardModal } from './components/UserAccountDashboardModal';
@@ -81,7 +82,7 @@ import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } fr
 import { generateRoomCode } from './utils/codeUtils';
 import { UserProfile } from './types';
 import { Crown, Eye, ChevronRight, Megaphone, Sparkles } from 'lucide-react';
-import { getAllActiveCampaigns, PromotionCampaign, syncCampaignsFromServer } from './data/promotions';
+import { getAllActiveCampaigns, PromotionCampaign, syncCampaignsFromServer, FALLBACK_CAMPAIGN_WALLPAPER } from './data/promotions';
 
 // Smooth step transition preset
 const stepTransitionVariants: Variants = {
@@ -4243,6 +4244,7 @@ export default function App() {
       onOpenStory={() => setIsStoryModalOpen(true)}
       onCloseStory={() => setIsStoryModalOpen(false)}
       isExternalModalOpen={showCashfreeModal || showPricingModal}
+      isRoomActive={Boolean(activeRoom && step === 'upload')}
       onOpenCampaignStudio={() => {
         try {
           const url = new URL(window.location.href);
@@ -4348,8 +4350,8 @@ export default function App() {
             />
           </>
         ) : (
-          <header className="shrink-0 sticky top-0 z-30 bg-transparent py-2 px-2 sm:px-4 w-full max-w-full box-border">
-            <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2 py-1">
+          <header className="shrink-0 sticky top-0 z-30 py-1 px-3 sm:px-6 w-full max-w-full box-border bg-gradient-to-r from-sky-500/15 via-cyan-500/12 to-blue-500/15 backdrop-blur-2xl shadow-[0_4px_16px_rgba(14,165,233,0.15)] relative">
+            <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {/* Invisible spacer matching exact dimensions & margin of back button in ActiveRoomHeader so logo stays 100% locked */}
                 <div
@@ -4408,6 +4410,9 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* 4D Motion VFX Shining Partition Line */}
+            <ShiningPartitionLine className="absolute bottom-0 left-0 right-0 z-20" />
           </header>
         )}
 
@@ -4424,7 +4429,7 @@ export default function App() {
                 exit="exit"
                 className="w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-10 xl:pr-16 2xl:pr-20 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-10 flex-1 my-auto">
+                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-1 xl:pr-2 2xl:pr-3 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-8 flex-1 my-auto">
                   {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
                   <div className="hidden lg:flex flex-1 flex-col justify-center max-w-3xl self-center pb-4 text-left lg:pl-2">
                     <motion.div
@@ -4446,8 +4451,8 @@ export default function App() {
                     </motion.div>
                   </div>
 
-                  {/* RIGHT: SHARING ROOM FOLDER MODULE (SHIFTED LEFT 2X) */}
-                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-4 xl:mr-8">
+                  {/* RIGHT: SHARING ROOM FOLDER MODULE (TIGHT AGAINST RIGHT BORDER) */}
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-0">
                     <SharingRoomFolderStep
                       isPro={isPro}
                       onOpenFolder={() => {
@@ -4492,7 +4497,7 @@ export default function App() {
                 data-google-anno-skip="true"
                 className="google-anno-skip w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-10 xl:pr-16 2xl:pr-20 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-10 flex-1 my-auto">
+                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-1 xl:pr-2 2xl:pr-3 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-8 flex-1 my-auto">
                   {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
                   <div className="hidden lg:flex flex-1 flex-col justify-center max-w-3xl self-center pb-4 text-left lg:pl-2">
                     <motion.div
@@ -4514,8 +4519,8 @@ export default function App() {
                     </motion.div>
                   </div>
 
-                  {/* RIGHT: GENERATE / JOIN CODE MODULE (SHIFTED LEFT 2X) */}
-                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-4 xl:mr-8">
+                  {/* RIGHT: GENERATE / JOIN CODE MODULE (TIGHT AGAINST RIGHT BORDER) */}
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-0">
                     <GenerateCodeStep
                       onGenerateCode={(allowUploads, durationDays, storageGb, roomName) => {
                         handleGenerateCodeOnly(allowUploads, durationDays, storageGb, roomName);

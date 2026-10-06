@@ -30,6 +30,7 @@ import { getColorById } from '../utils/memberUtils';
 import { formatFileSize } from '../utils/fileUtils';
 import { Layers, Plus, User } from 'lucide-react';
 import { ShareInAirLogo } from './ShareInAirLogo';
+import { ShiningPartitionLine } from './ShiningPartitionLine';
 
 interface ActiveRoomHeaderProps {
   roomCode: string;

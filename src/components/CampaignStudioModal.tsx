@@ -62,6 +62,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { AdvertiserAnalyticsView } from './AdvertiserAnalyticsView';
 import { CashfreePaymentModal } from './CashfreePaymentModal';
 import { validateAndFitAdImage } from '../utils/adImageOptimizer';
+import { ShiningPartitionLine } from './ShiningPartitionLine';
 
 interface CampaignStudioModalProps {
   isOpen: boolean;
@@ -857,125 +858,129 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                     </div>
 
                     {/* REAL 16:9 LIVE SIMULATION CANVAS */}
-                    <div className="relative w-full aspect-video min-h-[280px] sm:min-h-[380px] lg:min-h-[420px] overflow-hidden flex flex-col justify-between py-4 px-3 sm:py-6 sm:px-5 lg:py-7 lg:pl-8 lg:pr-2.5">
-                      {/* Background Wallpaper */}
-                      {imageUrl ? (
-                        <img
-                          src={imageUrl}
-                          alt="Live Background Takeover"
-                          onError={(e) => {
-                            const stored = getUserUploadedWallpapers();
-                            if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
-                              setImageUrl(stored[0].imageUrl);
-                              (e.target as HTMLImageElement).src = stored[0].imageUrl;
-                            }
-                          }}
-                          className="absolute inset-0 w-full h-full object-cover transition-all duration-300 pointer-events-none"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div
-                          onClick={() => fileInputRef.current?.click()}
-                          className="absolute inset-0 bg-gradient-to-br from-stone-900 via-stone-950 to-black flex flex-col items-center justify-center p-6 text-center cursor-pointer group"
-                        >
-                          <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center mb-2.5 group-hover:scale-110 transition-transform">
-                            <Upload className="w-7 h-7" />
-                          </div>
-                          <h3 className="text-sm sm:text-base font-bold text-white">
-                            Click to Upload 16:9 Brand Wallpaper Visual *
-                          </h3>
-                          <p className="text-[11px] text-stone-400 max-w-md mt-0.5">
-                            Standard Full HD 1920x1080 or 4K. It will fill 100% of the live transfer screen.
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Contrast Overlay */}
-                      <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/60 pointer-events-none" />
-
-                      {/* TOP BAR: REAL LIVE HEADER IN CORNERS */}
-                      <div className="relative z-10 flex items-center justify-between gap-3 w-full px-1">
+                    <div className="relative w-full aspect-video min-h-[280px] sm:min-h-[380px] lg:min-h-[420px] overflow-hidden flex flex-col justify-between rounded-2xl border border-stone-800/80 bg-stone-950 shadow-2xl">
+                      {/* DEDICATED HEADER STRIP WITH PARTITION LINE */}
+                      <div className="relative z-20 flex items-center justify-between w-full px-4 sm:px-6 py-2.5 bg-slate-950/85 backdrop-blur-md border-b border-white/15 shadow-sm">
                         <div className="flex items-center gap-2">
                           <ShareInAirLogo size="sm" allowUpload={false} />
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <div className="text-[10px] font-semibold text-white/90 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/35 border border-white/20 backdrop-blur-sm shadow-sm">
-                            <HelpCircle className="w-3 h-3 text-sky-400" />
-                            <span>Guide</span>
-                          </div>
+                        <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-bold text-white/90 shadow-sm backdrop-blur-sm">
+                          <HelpCircle className="w-3.5 h-3.5 text-sky-400" />
+                          <span>Guide</span>
                         </div>
+
+                        {/* 4D Motion VFX Shining Partition Line */}
+                        <ShiningPartitionLine className="absolute bottom-0 left-0 right-0" />
                       </div>
 
-                      {/* MIDDLE SECTION: LEFT HEADLINE & STORY vs RIGHT DOCKED SHAREINAIR ROOM (TIGHT TO BORDER) */}
-                      <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4 my-auto w-full">
-                        {/* Left Side: Headline & Story (Clean, no extra badges) */}
-                        <div className="flex-1 max-w-xl text-left space-y-1.5 pr-2">
-                          {campaignTitle ? (
-                            <h1 className="text-xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight leading-[1.12] drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]">
-                              {campaignTitle}
-                            </h1>
-                          ) : null}
-
-                          {(description || tagline) ? (
-                            <p className="text-xs sm:text-sm text-slate-100 font-serif italic drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] max-w-lg leading-relaxed">
-                              &ldquo;{description || tagline}&rdquo;
+                      {/* MAIN WALLPAPER CANVAS (FROM PARTITION LINE DOWNWARDS) */}
+                      <div className="relative flex-1 min-h-0 flex flex-col justify-between py-4 px-3 sm:py-5 sm:px-5 lg:py-6 lg:pl-8 lg:pr-2.5 overflow-hidden">
+                        {/* Background Wallpaper strictly below partition line */}
+                        {imageUrl ? (
+                          <img
+                            src={imageUrl}
+                            alt="Live Background Takeover"
+                            onError={(e) => {
+                              const stored = getUserUploadedWallpapers();
+                              if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
+                                setImageUrl(stored[0].imageUrl);
+                                (e.target as HTMLImageElement).src = stored[0].imageUrl;
+                              }
+                            }}
+                            className="absolute inset-0 w-full h-full object-cover transition-all duration-300 pointer-events-none"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div
+                            onClick={() => fileInputRef.current?.click()}
+                            className="absolute inset-0 bg-gradient-to-br from-stone-900 via-stone-950 to-black flex flex-col items-center justify-center p-6 text-center cursor-pointer group"
+                          >
+                            <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center mb-2.5 group-hover:scale-110 transition-transform">
+                              <Upload className="w-7 h-7" />
+                            </div>
+                            <h3 className="text-sm sm:text-base font-bold text-white">
+                              Click to Upload 16:9 Brand Wallpaper Visual *
+                            </h3>
+                            <p className="text-[11px] text-stone-400 max-w-md mt-0.5">
+                              Standard Full HD 1920x1080 or 4K. It will fill 100% of the live transfer screen.
                             </p>
-                          ) : null}
+                          </div>
+                        )}
+
+                        {/* Contrast Overlay */}
+                        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/40 pointer-events-none" />
+
+                        {/* MIDDLE SECTION: LEFT HEADLINE & STORY vs RIGHT DOCKED SHAREINAIR ROOM (TIGHT TO BORDER) */}
+                        <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4 my-auto w-full">
+                          {/* Left Side: Headline & Story (Clean, no extra badges) */}
+                          <div className="flex-1 max-w-xl text-left space-y-1.5 pr-2">
+                            {campaignTitle ? (
+                              <h1 className="text-xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight leading-[1.12] drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]">
+                                {campaignTitle}
+                              </h1>
+                            ) : null}
+
+                            {(description || tagline) ? (
+                              <p className="text-xs sm:text-sm text-slate-100 font-serif italic drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] max-w-lg leading-relaxed">
+                                &ldquo;{description || tagline}&rdquo;
+                              </p>
+                            ) : null}
+                          </div>
+
+                          {/* Right Side: Docked ShareInAir Transfer Module (Tight against right border) */}
+                          <div className="shrink-0 w-full sm:w-[210px] lg:w-[240px] p-3.5 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-2 sm:ml-auto sm:mr-0">
+                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
+                              <span className="uppercase tracking-wider">ShareInAir Room</span>
+                              <span className="text-emerald-400 font-mono text-[9px] flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                <span>Encrypted</span>
+                              </span>
+                            </div>
+
+                            <div className="px-3 py-1.5 rounded-xl bg-slate-950/90 border border-slate-800 font-mono text-lg sm:text-xl font-black text-sky-400 tracking-widest shadow-inner">
+                              482 937
+                            </div>
+
+                            <button
+                              type="button"
+                              className="w-full py-2 rounded-xl bg-sky-500 text-stone-950 font-black text-[11px] shadow-md cursor-default pointer-events-none"
+                            >
+                              Enter Room ➔
+                            </button>
+                          </div>
                         </div>
 
-                        {/* Right Side: Docked ShareInAir Transfer Module (Shifted left 2x) */}
-                        <div className="shrink-0 w-full sm:w-[210px] lg:w-[240px] p-3.5 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-2 sm:ml-auto sm:mr-4 lg:mr-8">
-                          <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
-                            <span className="uppercase tracking-wider">ShareInAir Room</span>
-                            <span className="text-emerald-400 font-mono text-[9px] flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                              <span>Encrypted</span>
+                        {/* BOTTOM BAR: CLEAN REAL FOOTER IN CORNER/CENTER (NO DISTURBING BLACK ADS CARD) */}
+                        <div className="relative z-10 flex flex-col items-center justify-center gap-1 w-full pt-1">
+                          <div className="hidden sm:flex items-center px-3 py-0.5 rounded-full bg-white/95 backdrop-blur-md shadow-md border border-slate-100/50 gap-2.5 text-[9px] font-bold text-slate-700">
+                            <span className="text-indigo-600 flex items-center gap-1">
+                              <Megaphone className="w-2.5 h-2.5" />
+                              <span>Promote / Advertise</span>
+                            </span>
+                            <span className="text-slate-300">&bull;</span>
+                            <span className="text-amber-600 flex items-center gap-1">
+                              <Crown className="w-2.5 h-2.5" />
+                              <span>Upgrade Plan</span>
+                            </span>
+                            <span className="text-slate-300">&bull;</span>
+                            <span className="text-sky-600 flex items-center gap-1">
+                              <UserIcon className="w-2.5 h-2.5" />
+                              <span>Sign In</span>
                             </span>
                           </div>
 
-                          <div className="px-3 py-1.5 rounded-xl bg-slate-950/90 border border-slate-800 font-mono text-lg sm:text-xl font-black text-sky-400 tracking-widest shadow-inner">
-                            482 937
+                          <div className="flex flex-wrap items-center justify-center gap-x-2 text-[8px] sm:text-[9px] text-slate-200/90 font-medium px-2.5 py-0.5 rounded-full bg-slate-900/70 backdrop-blur-md border border-white/10">
+                            <span>How It Works</span>
+                            <span className="text-white/30">&bull;</span>
+                            <span>About</span>
+                            <span className="text-white/30">&bull;</span>
+                            <span>FAQ</span>
+                            <span className="text-white/30">&bull;</span>
+                            <span>Pricing</span>
+                            <span className="text-white/30">&bull;</span>
+                            <span>Terms & Privacy</span>
                           </div>
-
-                          <button
-                            type="button"
-                            className="w-full py-2 rounded-xl bg-sky-500 text-stone-950 font-black text-[11px] shadow-md cursor-default pointer-events-none"
-                          >
-                            Enter Room ➔
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* BOTTOM BAR: CLEAN REAL FOOTER IN CORNER/CENTER (NO DISTURBING BLACK ADS CARD) */}
-                      <div className="relative z-10 flex flex-col items-center justify-center gap-1 w-full pt-1">
-                        <div className="hidden sm:flex items-center px-3 py-0.5 rounded-full bg-white/95 backdrop-blur-md shadow-md border border-slate-100/50 gap-2.5 text-[9px] font-bold text-slate-700">
-                          <span className="text-indigo-600 flex items-center gap-1">
-                            <Megaphone className="w-2.5 h-2.5" />
-                            <span>Promote / Advertise</span>
-                          </span>
-                          <span className="text-slate-300">&bull;</span>
-                          <span className="text-amber-600 flex items-center gap-1">
-                            <Crown className="w-2.5 h-2.5" />
-                            <span>Upgrade Plan</span>
-                          </span>
-                          <span className="text-slate-300">&bull;</span>
-                          <span className="text-sky-600 flex items-center gap-1">
-                            <UserIcon className="w-2.5 h-2.5" />
-                            <span>Sign In</span>
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-center gap-x-2 text-[8px] sm:text-[9px] text-slate-200/90 font-medium px-2.5 py-0.5 rounded-full bg-slate-900/70 backdrop-blur-md border border-white/10">
-                          <span>How It Works</span>
-                          <span className="text-white/30">&bull;</span>
-                          <span>About</span>
-                          <span className="text-white/30">&bull;</span>
-                          <span>FAQ</span>
-                          <span className="text-white/30">&bull;</span>
-                          <span>Pricing</span>
-                          <span className="text-white/30">&bull;</span>
-                          <span>Terms & Privacy</span>
                         </div>
                       </div>
                     </div>

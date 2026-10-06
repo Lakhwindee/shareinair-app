@@ -59,6 +59,7 @@ interface ShareInAirBackgroundProps {
   onSelectPlan?: (tier: 'pro' | 'business' | 'agency' | 'enterprise', cycle?: 'monthly' | 'yearly') => void;
   onNavigateToContent?: (tab: 'how-it-works' | 'about' | 'privacy' | 'terms' | 'faq') => void;
   isExternalModalOpen?: boolean;
+  isRoomActive?: boolean;
 }
 
 export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
@@ -84,6 +85,7 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
   onSelectPlan,
   onNavigateToContent,
   isExternalModalOpen,
+  isRoomActive,
 }) => {
   const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(() => getAllActiveCampaigns());
 
@@ -280,7 +282,7 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
         id="wallpaper-click-layer"
         data-wallpaper-backdrop="true"
         onClick={handleDirectWallpaperClick}
-        className="fixed inset-0 z-0 cursor-default"
+        className="fixed inset-0 z-0 cursor-default overflow-hidden"
       >
         <AnimatePresence mode="sync">
           <motion.div

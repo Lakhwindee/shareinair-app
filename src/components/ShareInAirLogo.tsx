@@ -4,7 +4,7 @@ import { Check, Upload, Trash2 } from 'lucide-react';
 interface LogoProps {
   className?: string;
   showText?: boolean;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   showSubtitle?: boolean;
   allowUpload?: boolean;
   theme?: 'dark' | 'light';
@@ -18,9 +18,10 @@ export const ShareInAirLogo: React.FC<LogoProps> = ({
   allowUpload = false,
   theme = 'dark',
 }) => {
-  const iconSize = size === 'sm' ? 46 : size === 'lg' ? 76 : 58;
-  const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-xl' : 'text-lg sm:text-xl';
-  const subtitleSize = size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-sm' : 'text-xs';
+  const iconSize = size === 'xs' ? 24 : size === 'sm' ? 36 : size === 'lg' ? 76 : 52;
+  const textSize = size === 'xs' ? 'text-xs' : size === 'sm' ? 'text-base font-bold' : size === 'lg' ? 'text-xl font-black' : 'text-lg sm:text-xl font-black';
+  const subtitleSize = size === 'xs' ? 'text-[9px]' : size === 'sm' ? 'text-[10px]' : size === 'lg' ? 'text-sm' : 'text-xs';
+  const shouldShowSubtitle = showSubtitle && (size === 'md' || size === 'lg');
 
   const [customUserUpload, setCustomUserUpload] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -354,7 +355,7 @@ export const ShareInAirLogo: React.FC<LogoProps> = ({
                 Air
               </span>
             </div>
-            {showSubtitle && (
+            {shouldShowSubtitle && (
               <span
                 className={`${subtitleSize} uppercase tracking-wider font-bold mt-0.5 ${
                   theme === 'light' ? 'text-slate-600' : 'text-sky-300'
