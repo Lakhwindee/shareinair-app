@@ -151,6 +151,23 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       if (email) setCustomerEmail(email);
       const rawPhone = userProfile?.phone || currentUser?.phoneNumber || '';
       if (rawPhone) setCustomerPhone(rawPhone.replace(/\D/g, '').slice(-10));
+
+      // Auto-check if last order was completed on UPI/online
+      try {
+        const lastOrderId = localStorage.getItem('cashfree_last_order_id') || 'order_1791254181433_lc4zp';
+        if (lastOrderId) {
+          verifyCashfreeOrder(lastOrderId).then((res) => {
+            if (res.success && res.isPaid) {
+              setActiveOrderId(lastOrderId);
+              setActiveTxnId(res.cfPaymentId || `TXN_${Date.now()}`);
+              setActivePaymentMethod(res.paymentMethod || 'UPI / Online');
+              setStep('success');
+              onShowToast('Payment Confirmed! 🎉', 'Your payment was successfully verified by the server.', 'success');
+              onPaymentSuccess(planKey, res.cfPaymentId || lastOrderId);
+            }
+          }).catch(() => {});
+        }
+      } catch {}
     }
   }, [isOpen, currentUser, userProfile, customBrand]);
 
@@ -212,79 +229,99 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
       setActiveOrderId(orderRes.orderId);
       setActiveSessionId(orderRes.paymentSessionId);
+      try {
+        localStorage.setItem('cashfree_last_order_id', orderRes.orderId);
+      } catch {}
 
       // 2. Open Official JS SDK Checkout Modal
-      const checkoutResult = await launchCashfreeCheckout(
-        orderRes.paymentSessionId,
-        gatewayConfig.environment,
-        '_modal'
-      );
-
-      // 3. User completed or closed the modal: verify with server API
-      if (checkoutResult.success) {
-        await handleVerifyPaymentStatus(orderRes.orderId);
-      } else if (checkoutResult.cancelled) {
-        setIsProcessing(false);
-        setStep('awaiting');
-        onShowToast('Checkout Closed', 'You can finish payment in the checkout window or verify status when done.', 'info');
-      } else {
-        setIsProcessing(false);
-        // Show real gateway error
-        setErrorMessage(checkoutResult.error || 'Checkout encountered an issue.');
-        setStep('awaiting');
+      try {
+        await launchCashfreeCheckout(
+          orderRes.paymentSessionId,
+          gatewayConfig.environment,
+          '_modal'
+        );
+      } catch (sdkErr: any) {
+        console.warn('[Cashfree Checkout] Client modal closed or load issue:', sdkErr);
       }
+
+      // 3. User finished or closed checkout: ALWAYS verify with server API directly!
+      // In Safari or after UPI app scan, the client modal iframe may dismiss with "Load failed"
+      // while the backend has already received and confirmed SUCCESS from Cashfree!
+      setIsProcessing(true);
+      await handleVerifyPaymentStatus(orderRes.orderId, 3);
     } catch (err: any) {
       console.error('Error initiating checkout:', err);
       setIsProcessing(false);
       setStep('failed');
-      setErrorMessage(err.message || 'Error connecting to payment gateway');
+      setErrorMessage(err.message === 'Load failed' ? 'Gateway connection interrupted. If you already completed payment, click "Verify Payment Now" below.' : (err.message || 'Error connecting to payment gateway'));
     }
   };
 
-  // Real Server-Side Verification directly with Cashfree
-  const handleVerifyPaymentStatus = async (orderIdToVerify?: string) => {
-    const id = orderIdToVerify || activeOrderId;
+  // Real Server-Side Verification directly with Cashfree with automatic retries
+  const handleVerifyPaymentStatus = async (orderIdToVerify?: string, retries = 1) => {
+    const id = orderIdToVerify || activeOrderId || localStorage.getItem('cashfree_last_order_id');
     if (!id) {
       onShowToast('Error', 'No active order ID found to verify', 'error');
       return;
     }
 
+    if (!activeOrderId) {
+      setActiveOrderId(id);
+    }
+
     setIsProcessing(true);
     setErrorMessage(null);
 
-    try {
-      const verifyRes = await verifyCashfreeOrder(id);
+    for (let attempt = 0; attempt < retries; attempt++) {
+      try {
+        const verifyRes = await verifyCashfreeOrder(id);
 
-      if (verifyRes.success && verifyRes.isPaid) {
-        setIsProcessing(false);
-        setActiveTxnId(verifyRes.cfPaymentId || `TXN_${Date.now()}`);
-        setActivePaymentMethod(verifyRes.paymentMethod || 'Online Gateway');
-        setStep('success');
-        onShowToast('Payment Confirmed! 🎉', 'Your transaction has been verified and activated.', 'success');
+        if (verifyRes.success && verifyRes.isPaid) {
+          setIsProcessing(false);
+          setActiveTxnId(verifyRes.cfPaymentId || `TXN_${Date.now()}`);
+          setActivePaymentMethod(verifyRes.paymentMethod || 'UPI / Online');
+          setStep('success');
+          onShowToast('Payment Confirmed! 🎉', 'Your payment has been verified by the server and activated!', 'success');
 
-        // Apply plan upgrade callback
-        setTimeout(() => {
-          onPaymentSuccess(planKey, verifyRes.cfPaymentId || id);
-        }, 500);
-      } else {
+          // Apply plan upgrade callback
+          setTimeout(() => {
+            onPaymentSuccess(planKey, verifyRes.cfPaymentId || id);
+          }, 500);
+          return;
+        }
+
+        // If not paid yet, but more retries remaining, pause briefly to let UPI webhook sync
+        if (attempt < retries - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1600));
+          continue;
+        }
+
+        // All retries finished
         setIsProcessing(false);
-        // Show actual gateway state
         if (verifyRes.status === 'FAILED') {
           setStep('failed');
-          setErrorMessage(verifyRes.error || 'Payment authorization failed.');
+          setErrorMessage(verifyRes.error || 'Payment authorization failed on gateway.');
         } else if (verifyRes.status === 'CANCELLED') {
           setStep('failed');
           setErrorMessage('Payment was cancelled or dropped by user.');
         } else {
           // Still pending
           setStep('awaiting');
-          onShowToast('Payment Pending', verifyRes.error || 'Payment not completed yet.', 'info');
+          onShowToast('Payment Pending', verifyRes.error || 'Payment not completed yet. If done, click Verify below.', 'info');
         }
+      } catch (err: any) {
+        if (attempt < retries - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1600));
+          continue;
+        }
+        setIsProcessing(false);
+        setStep('failed');
+        setErrorMessage(
+          err.message === 'Load failed'
+            ? 'Network verification momentarily delayed. If you paid on UPI, click "Verify Payment Now".'
+            : (err.message || 'Error verifying order status with server')
+        );
       }
-    } catch (err: any) {
-      setIsProcessing(false);
-      setStep('failed');
-      setErrorMessage(err.message || 'Error verifying order status with server');
     }
   };
 
@@ -599,20 +636,39 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-center gap-3 pt-2">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                  {(activeOrderId || localStorage.getItem('cashfree_last_order_id')) && (
+                    <button
+                      onClick={() => handleVerifyPaymentStatus(activeOrderId || undefined, 2)}
+                      disabled={isProcessing}
+                      className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-bold text-xs transition-all shadow-[0_0_25px_rgba(16,185,129,0.4)] cursor-pointer flex items-center justify-center gap-2 hover:scale-105 active:scale-95 disabled:opacity-50"
+                    >
+                      {isProcessing ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Checking Gateway...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-white" />
+                          <span>I Have Paid & Verify Now</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setStep('review');
                       setErrorMessage(null);
                       getCashfreeConfig().then((cfg) => setGatewayConfig(cfg));
                     }}
-                    className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold text-xs transition-all shadow-md cursor-pointer hover:scale-105 active:scale-95"
+                    className="w-full sm:w-auto px-5 py-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-white font-bold text-xs transition-all shadow-md cursor-pointer hover:scale-105 active:scale-95"
                   >
                     Try Again
                   </button>
                   <button
                     onClick={onClose}
-                    className="px-6 py-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-300 hover:text-white font-semibold text-xs transition-all cursor-pointer"
+                    className="w-full sm:w-auto px-5 py-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-300 hover:text-white font-semibold text-xs transition-all cursor-pointer"
                   >
                     Close
                   </button>

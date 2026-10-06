@@ -426,18 +426,18 @@ export function createCashfreeRouter(): Router {
         return res.status(400).json({ success: false, error: 'orderId is required' });
       }
 
-      const order = storedOrders.get(orderId);
-      if (!order) {
-        return res.status(404).json({ success: false, error: `Order ${orderId} not found in database.` });
-      }
+      let order = storedOrders.get(orderId);
 
       // Idempotency: If order is already SUCCESS and credited, return without double-crediting
-      if (order.status === 'SUCCESS' && order.isCredited) {
+      if (order && order.status === 'SUCCESS' && order.isCredited) {
         return res.json({
           success: true,
           isPaid: true,
           status: 'SUCCESS',
           alreadyProcessed: true,
+          orderId,
+          cfPaymentId: order.cfPaymentId,
+          paymentMethod: order.paymentMethod,
           order,
         });
       }
@@ -502,6 +502,27 @@ export function createCashfreeRouter(): Router {
 
       console.log(`[Cashfree API] Order ${orderId} status: ${orderStatus}, payment status: ${paymentStatus}`);
 
+      if (!order) {
+        const note = cfOrderData.order_note || '';
+        const isCampaign = note.toLowerCase().includes('campaign') || note.toLowerCase().includes('flight');
+        order = {
+          orderId,
+          userId: cfOrderData.customer_details?.customer_id || 'anonymous',
+          customerName: cfOrderData.customer_details?.customer_name || 'Customer',
+          customerEmail: cfOrderData.customer_details?.customer_email || '',
+          customerPhone: cfOrderData.customer_details?.customer_phone || '',
+          planId: isCampaign ? 'campaign_ad' : 'pro',
+          billingCycle: 'monthly',
+          orderAmount: cfOrderData.order_amount || 1,
+          orderCurrency: cfOrderData.order_currency || 'USD',
+          environment: config.env,
+          status: 'PENDING',
+          isCredited: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      }
+
       order.updatedAt = Date.now();
 
       // Case A: Successful Payment
@@ -510,7 +531,14 @@ export function createCashfreeRouter(): Router {
         order.isCredited = true;
         order.paidAt = Date.now();
         order.cfPaymentId = paymentRecord?.cf_payment_id || cfOrderData.cf_order_id || `CF_${Date.now()}`;
-        order.paymentMethod = paymentRecord?.payment_group || paymentRecord?.payment_method || 'CASHFREE';
+        
+        let methodLabel = 'UPI / Cards';
+        if (paymentRecord?.payment_group) {
+          methodLabel = paymentRecord.payment_group.toUpperCase();
+        } else if (paymentRecord?.payment_method && typeof paymentRecord.payment_method === 'object') {
+          methodLabel = Object.keys(paymentRecord.payment_method)[0].toUpperCase();
+        }
+        order.paymentMethod = methodLabel;
         order.paymentTime = paymentRecord?.payment_completion_time || new Date().toISOString();
 
         storedOrders.set(orderId, order);
@@ -520,6 +548,9 @@ export function createCashfreeRouter(): Router {
           success: true,
           isPaid: true,
           status: 'SUCCESS',
+          orderId,
+          cfPaymentId: order.cfPaymentId,
+          paymentMethod: order.paymentMethod,
           order,
         });
       }

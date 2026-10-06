@@ -196,19 +196,30 @@ export async function launchCashfreeCheckout(
             redirectTarget,
           })
           .then((result: any) => {
-            if (result && result.error) {
-              console.warn('[Cashfree SDK] Checkout returned error:', result.error);
-              resolve({ success: false, error: result.error.message || 'Payment failed on Cashfree.' });
-            } else if (result && result.paymentDetails) {
+            if (result && result.paymentDetails) {
               resolve({ success: true });
+            } else if (result && result.error) {
+              const errMsg = String(result.error.message || '');
+              console.warn('[Cashfree SDK] Checkout callback message:', errMsg);
+              if (errMsg.toLowerCase().includes('load failed') || errMsg.toLowerCase().includes('failed to fetch')) {
+                // In Safari / WebKit, iframe unmount after successful UPI redirect triggers "Load failed"
+                resolve({ success: true });
+              } else {
+                resolve({ success: false, error: errMsg || 'Payment failed on Cashfree.' });
+              }
             } else {
               // User closed or dismissed modal without completing
               resolve({ success: false, cancelled: true });
             }
           })
           .catch((chkErr: any) => {
-            console.warn('[Cashfree SDK] Checkout exception:', chkErr);
-            resolve({ success: false, error: chkErr.message || 'Cashfree checkout error.' });
+            const msg = String(chkErr?.message || '');
+            console.warn('[Cashfree SDK] Checkout exception:', msg);
+            if (msg.toLowerCase().includes('load failed') || msg.toLowerCase().includes('failed to fetch')) {
+              resolve({ success: true });
+            } else {
+              resolve({ success: false, error: msg || 'Cashfree checkout error.' });
+            }
           });
       } catch (err: any) {
         console.error('[Cashfree SDK] Initialization call error:', err);
