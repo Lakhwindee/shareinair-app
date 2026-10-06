@@ -808,11 +808,8 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                           <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <label className="block text-xs font-bold text-stone-900">
-                                Campaign Description / Information (Left-Side Display)
+                                Campaign Description / Information
                               </label>
-                              <span className="text-[10px] font-bold text-amber-800 bg-amber-200/60 px-2 py-0.5 rounded-full">
-                                Left-Side Spotlight
-                              </span>
                             </div>
                             <p className="text-[11px] text-stone-600">
                               💡 <strong>Guide for Advertisers:</strong> Aapka likha hua description live platform par <strong>Left Side</strong> par Headline ke neeche dikhega.

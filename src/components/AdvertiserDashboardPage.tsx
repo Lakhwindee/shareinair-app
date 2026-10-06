@@ -918,11 +918,8 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
                           <Sparkles className="w-4 h-4 text-amber-600" />
-                          <span>Campaign Description & Tagline Story * (Left-Side Subtitle)</span>
+                          <span>Campaign Description & Tagline Story *</span>
                         </label>
-                        <span className="text-[10px] font-bold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">
-                          Left Side Display
-                        </span>
                       </div>
                       <p className="text-[11px] text-stone-600">
                         Write your brand story or message here. This will be showcased directly beneath your headline on the left side of the live screen.
