@@ -888,106 +888,233 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
             {/* TAB 1: CREATE FLIGHT */}
             {activeTab === 'create_campaign' && (
               <form noValidate onSubmit={handleCreateCampaign} className="space-y-6">
-                <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm flex items-start gap-4">
-                  <div className="p-3 rounded-2xl bg-amber-100 text-amber-900 shrink-0">
-                    <Megaphone className="w-6 h-6" />
+                {/* Intro Header Bar */}
+                <div className="p-4 sm:p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="p-3 rounded-2xl bg-amber-100 text-amber-900 shrink-0">
+                      <Megaphone className="w-5 h-5 text-amber-900" />
+                    </div>
+                    <div>
+                      <h2 className="text-base sm:text-lg font-bold text-stone-900">
+                        ShareInAir Real-Time Live Wallpaper Studio
+                      </h2>
+                      <p className="text-xs text-stone-600 mt-0.5">
+                        Type your content below to see the exact 100% full-screen live transfer takeover in real-time.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h2 className="text-base sm:text-lg font-bold text-stone-900">
-                      Configure ShareInAir Full-Bleed Wallpaper Flight
-                    </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 mt-1 leading-relaxed">
-                      Deliver your brand visual across 100% of the viewport during file transfers. When users click anywhere on the background wallpaper, they are directed straight to your landing page.
-                    </p>
+
+                  <div className="flex items-center gap-2">
+                    <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider border border-emerald-300 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Live 16:9 Real Simulation</span>
+                    </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                  {/* Left Column: Form & Flight Planning */}
-                  <div className="lg:col-span-7 space-y-6">
-                    {/* Brand & Headline */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Brand / Advertiser Name <span className="text-[10px] font-normal text-stone-500">(Optional)</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={brandName}
-                          onChange={(e) => setBrandName(e.target.value)}
-                          placeholder="e.g. Nike, Figma, Apple, Spotify"
-                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
-                        />
-                      </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageFileUpload}
+                  className="hidden"
+                />
 
-                      <div>
-                        <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Campaign Headline / Title <span className="text-[10px] font-normal text-stone-500">(Optional - Displayed on Left Side)</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={campaignTitle}
-                          onChange={(e) => setCampaignTitle(e.target.value)}
-                          placeholder="e.g. Polestar 4: Electric SUV Coupé"
-                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
-                        />
-                        <p className="text-[10px] text-stone-500 mt-1">
-                          Displayed as the large prominent title on the <strong>Left Side</strong> of the transfer screen.
+                {/* ================= SINGLE AUTHENTIC REAL LIVE SCREEN SIMULATION ================= */}
+                <div className="rounded-3xl overflow-hidden border-2 border-stone-800 bg-stone-950 shadow-2xl space-y-0">
+                  {/* Real Screen Window Bar */}
+                  <div className="px-4 py-2.5 bg-stone-900 border-b border-white/10 flex items-center justify-between text-xs text-stone-300">
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded-full bg-rose-500/80" />
+                        <span className="w-3 h-3 rounded-full bg-amber-500/80" />
+                        <span className="w-3 h-3 rounded-full bg-emerald-500/80" />
+                      </div>
+                      <span className="font-mono text-[11px] text-stone-400 pl-2">
+                        ShareInAir Live Transfer Screen &bull; 1920&times;1080 Real Fit
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isUploadingVisual}
+                        className="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-stone-950" />
+                        <span>{isUploadingVisual ? 'Auto-fitting...' : (imageUrl ? 'Change Visual' : 'Upload 16:9 Visual *')}</span>
+                      </button>
+
+                      {imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImageUrl('');
+                            setSelectedPresetId('');
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* REAL 16:9 LIVE SIMULATION CANVAS */}
+                  <div className="relative w-full aspect-video min-h-[300px] sm:min-h-[400px] lg:min-h-[460px] overflow-hidden flex flex-col justify-between p-5 sm:p-8 lg:p-12">
+                    {/* Background Wallpaper */}
+                    {imageUrl ? (
+                      <img
+                        src={imageUrl}
+                        alt="Live Background Takeover"
+                        onError={(e) => {
+                          const stored = getUserUploadedWallpapers();
+                          if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
+                            setImageUrl(stored[0].imageUrl);
+                            (e.target as HTMLImageElement).src = stored[0].imageUrl;
+                          }
+                        }}
+                        className="absolute inset-0 w-full h-full object-cover transition-all duration-300 pointer-events-none"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <div
+                        onClick={() => fileInputRef.current?.click()}
+                        className="absolute inset-0 bg-gradient-to-br from-stone-900 via-stone-950 to-black flex flex-col items-center justify-center p-6 text-center cursor-pointer group"
+                      >
+                        <div className="w-16 h-16 rounded-3xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                          <Upload className="w-8 h-8" />
+                        </div>
+                        <h3 className="text-base sm:text-lg font-bold text-white">
+                          Click Here to Upload 16:9 Brand Wallpaper Visual *
+                        </h3>
+                        <p className="text-xs text-stone-400 max-w-md mt-1">
+                          Standard Full HD 1920x1080 or 4K. It will fill 100% of the live transfer screen.
                         </p>
                       </div>
-                    </div>
+                    )}
 
-                    {/* Dedicated Campaign Description & Story Column */}
-                    <div className="p-4 rounded-3xl bg-[#fcfbfa] border border-[#e5dfd5] space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                          <Sparkles className="w-4 h-4 text-amber-600" />
-                          <span>Campaign Description & Tagline Story <span className="text-[10px] font-normal text-stone-500">(Optional)</span></span>
-                        </label>
+                    {/* Subtle contrast gradient */}
+                    <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/60 pointer-events-none" />
+
+                    {/* TOP BAR: CATEGORY & FLIGHT BADGE */}
+                    <div className="relative z-10 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="px-3 py-1 rounded-xl bg-black/60 backdrop-blur-md text-white text-xs font-bold border border-white/15 shadow-md">
+                          {category}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/30 text-emerald-300 text-[10px] font-mono border border-emerald-400/30 backdrop-blur-md">
+                          100% Full-Bleed Live
+                        </span>
                       </div>
-                      <p className="text-[11px] text-stone-600">
-                        Write your brand story or message here. This will be showcased directly beneath your headline on the left side of the live screen.
-                      </p>
-                      <textarea
-                        rows={3}
-                        value={description || tagline}
-                        onChange={(e) => {
-                          setDescription(e.target.value);
-                          setTagline(e.target.value);
-                        }}
-                        placeholder="e.g. Discover the untamed majesty of glacial mountain ranges beneath soft golden cloudscapes."
-                        className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm leading-relaxed"
-                      />
-                      <div className="flex items-center justify-between text-[10px] text-stone-500">
-                        <span>Tip: Keep it inspiring and under 25 words for maximum visual appeal.</span>
-                        <span className="font-mono">{(description || tagline).length}/250 chars</span>
+
+                      <div className="text-xs text-white/90 font-mono bg-black/60 px-3 py-1 rounded-xl border border-white/10 backdrop-blur-md shadow-md">
+                        {effectiveHours}h Flight &bull; {estimatedImpressions.toLocaleString()} Views
                       </div>
                     </div>
 
-                    {/* Destination Link & CTA Text */}
-                    <div className="p-4 rounded-3xl bg-amber-500/5 border-2 border-amber-500/20 space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <div className="p-1.5 rounded-xl bg-amber-500/10 text-amber-700 shrink-0">
-                            <ExternalLink className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-black text-stone-900">
-                              Promotion Redirect Link (Destination URL) *
-                            </label>
-                            <p className="text-[11px] text-stone-600">
-                              When a user clicks on this wallpaper promotion, they will be redirected directly to this website URL.
-                            </p>
-                          </div>
+                    {/* MIDDLE SECTION: LEFT STORY & HEADLINE vs RIGHT DOCKED SHAREINAIR ROOM */}
+                    <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 my-auto w-full">
+                      {/* Left Side: Client's Headline & Brand Story */}
+                      <div className="flex-1 max-w-xl text-left space-y-2 pr-2">
+                        <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider border border-amber-400/30 backdrop-blur-xs">
+                          <span>{brandName || 'Brand Showcase'}</span>
                         </div>
+
+                        <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]">
+                          {campaignTitle || 'Your Campaign Headline'}
+                        </h1>
+
+                        <p className="text-xs sm:text-sm lg:text-base text-slate-100 font-serif italic drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] max-w-lg leading-relaxed">
+                          &ldquo;{description || tagline || 'Your campaign description and brand story will be showcased here directly beneath your headline.'}&rdquo;
+                        </p>
+                      </div>
+
+                      {/* Right Side: Docked ShareInAir Transfer Module (Real Look) */}
+                      <div className="shrink-0 w-full sm:w-[260px] lg:w-[300px] p-5 rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-3">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                          <span className="uppercase tracking-wider">ShareInAir Room</span>
+                          <span className="text-emerald-400 font-mono flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                            <span>Encrypted</span>
+                          </span>
+                        </div>
+
+                        <div className="px-3 py-2.5 rounded-xl bg-slate-950/90 border border-slate-800 font-mono text-xl sm:text-2xl font-black text-sky-400 tracking-widest shadow-inner">
+                          482 937
+                        </div>
+
+                        <button
+                          type="button"
+                          className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-stone-950 font-black text-xs shadow-md cursor-pointer transition-all"
+                        >
+                          Enter Room ➔
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* BOTTOM BAR: BRAND, DESTINATION URL & CTA */}
+                    <div className="relative z-10 p-3 sm:p-4 rounded-2xl bg-stone-950/85 backdrop-blur-md border border-white/15 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-2">
+                          <span>{brandName || 'Brand / Advertiser'}</span>
+                          <span className="px-2 py-0.2 rounded bg-white/15 text-stone-200 text-[10px] font-mono">
+                            Official Partner
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-300 truncate font-mono mt-0.5">
+                          {ctaLink && ctaLink.includes('.') ? ctaLink : 'https://yourbrand.com/offer'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
                         {ctaLink && ctaLink.includes('.') && (
                           <a
                             href={ctaLink.startsWith('http') ? ctaLink : `https://${ctaLink}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0"
+                            className="px-4 py-2 rounded-xl bg-white hover:bg-stone-100 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-lg transition-transform active:scale-95 cursor-pointer"
                           >
-                            <span>Test Redirect Link</span>
+                            <span>{ctaText || 'Visit Website'}</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* ================= FORM CONTROLS & FLIGHT PLANNING (DIRECTLY ACCESSIBLE) ================= */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
+                  {/* Left Column: Brand & Copy Fields */}
+                  <div className="lg:col-span-7 space-y-5">
+                    {/* 1. Destination URL & CTA Button (PRIMARY REQUIREMENT) */}
+                    <div className="p-5 rounded-3xl bg-amber-500/10 border-2 border-amber-500/30 space-y-3.5 shadow-sm">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="p-2 rounded-xl bg-amber-500/20 text-amber-800 shrink-0">
+                            <ExternalLink className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-black text-stone-900">
+                              Destination Website Link (Click URL) *
+                            </label>
+                            <p className="text-[11px] text-stone-600">
+                              When users click anywhere on your live background, they are redirected to this URL.
+                            </p>
+                          </div>
+                        </div>
+
+                        {ctaLink && ctaLink.includes('.') && (
+                          <a
+                            href={ctaLink.startsWith('http') ? ctaLink : `https://${ctaLink}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0"
+                          >
+                            <span>Test Link</span>
                             <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
@@ -995,7 +1122,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                         <div>
-                          <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                          <label className="block text-[11px] font-bold text-stone-800 mb-1">
                             Target Website URL *
                           </label>
                           <input
@@ -1016,8 +1143,8 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                            CTA Button Label
+                          <label className="block text-[11px] font-bold text-stone-800 mb-1">
+                            CTA Button Text
                           </label>
                           <input
                             type="text"
@@ -1030,7 +1157,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       </div>
 
                       {/* Quick CTA Suggestions */}
-                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                         <span className="text-[11px] text-stone-500 font-medium mr-1">Quick CTA:</span>
                         {['Visit Website', 'Explore Offer', 'Buy Now', 'Learn More', 'Download App', 'Book Now'].map((preset) => (
                           <button
@@ -1049,166 +1176,105 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       </div>
                     </div>
 
-                    {/* Tagline & Category */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Sub-tagline (On bottom bar)
+                    {/* 2. Brand & Headline (Optional) */}
+                    <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] space-y-4 shadow-sm">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-bold text-stone-800 mb-1.5">
+                            Brand Name <span className="text-[10px] font-normal text-stone-500">(Optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={brandName}
+                            onChange={(e) => setBrandName(e.target.value)}
+                            placeholder="e.g. Nike, Figma, Apple, Spotify"
+                            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-stone-800 mb-1.5">
+                            Campaign Headline <span className="text-[10px] font-normal text-stone-500">(Optional - Left Side)</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={campaignTitle}
+                            onChange={(e) => setCampaignTitle(e.target.value)}
+                            placeholder="e.g. Polestar 4: Electric SUV Coupé"
+                            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Description & Story */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Campaign Description / Story <span className="text-[10px] font-normal text-stone-500">(Optional - Left Side)</span></span>
                         </label>
-                        <input
-                          type="text"
-                          value={tagline}
-                          onChange={(e) => setTagline(e.target.value)}
-                          placeholder="e.g. Pure performance meets Scandinavian design."
-                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
+                        <textarea
+                          rows={2}
+                          value={description || tagline}
+                          onChange={(e) => {
+                            setDescription(e.target.value);
+                            setTagline(e.target.value);
+                          }}
+                          placeholder="e.g. Discover the untamed majesty of glacial mountain ranges beneath soft golden cloudscapes."
+                          className="w-full px-4 py-2.5 rounded-2xl bg-[#fcfbfa] border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm leading-relaxed"
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Industry Category
-                        </label>
-                        <select
-                          value={category}
-                          onChange={(e) => setCategory(e.target.value)}
-                          className="w-full px-3.5 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
-                        >
-                          {CATEGORIES.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Wallpaper Visual Upload Section (Strict 1 Creative Per Flight) */}
-                    <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                      {/* Category & Tagline */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                         <div>
-                          <label className="text-xs font-bold text-stone-900 flex items-center gap-2">
-                            <Upload className="w-4 h-4 text-stone-800" />
-                            <span>Brand Ad Creative Visual (Fixed 16:9 Screen Fit) *</span>
+                          <label className="block text-xs font-bold text-stone-800 mb-1.5">
+                            Industry Category
                           </label>
-                          <p className="text-[11px] text-stone-500 mt-0.5">
-                            Standard Desktop Wallpaper Format: <strong>1920x1080 (16:9 Full HD)</strong> or <strong>2560x1440 (2K) / 3840x2160 (4K)</strong>. Automatically auto-fitted for perfect full-screen display.
-                          </p>
+                          <select
+                            value={category}
+                            onChange={(e) => setCategory(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                          >
+                            {CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
                         </div>
 
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider border border-emerald-300">
-                          Fixed 16:9 Auto-Fit
+                        <div>
+                          <label className="block text-xs font-bold text-stone-800 mb-1.5">
+                            Sub-tagline (Bottom bar)
+                          </label>
+                          <input
+                            type="text"
+                            value={tagline}
+                            onChange={(e) => setTagline(e.target.value)}
+                            placeholder="e.g. Pure performance Scandinavian design."
+                            className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Flight Duration, Pricing & Checkout */}
+                  <div className="lg:col-span-5 space-y-5">
+                    {/* Flight Duration & Pricing Box */}
+                    <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-4">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-stone-900 flex items-center gap-2">
+                          <Clock className="w-4 h-4 text-amber-700" />
+                          <span>Flight Duration & Runtime</span>
+                        </label>
+                        <span className="text-[10px] text-stone-500 font-mono">
+                          100% Takeover Rate
                         </span>
                       </div>
 
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handleImageFileUpload}
-                        className="hidden"
-                      />
-
-                      {/* If Image is Uploaded / Selected */}
-                      {imageUrl ? (
-                        <div className="relative rounded-2xl overflow-hidden border border-[#d6cec0] bg-stone-950 p-4 space-y-3">
-                          <div className="relative aspect-video max-h-56 rounded-xl overflow-hidden border border-white/10 mx-auto bg-stone-900 flex items-center justify-center">
-                            <img
-                              src={imageUrl}
-                              alt="Active Ad Creative"
-                              onError={(e) => {
-                                const stored = getUserUploadedWallpapers();
-                                if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
-                                  setImageUrl(stored[0].imageUrl);
-                                  (e.target as HTMLImageElement).src = stored[0].imageUrl;
-                                }
-                              }}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                            <div className="absolute top-2 left-2 px-2.5 py-1 rounded-md bg-black/75 text-[10px] font-bold text-white backdrop-blur-xs flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>Active Flight Wallpaper</span>
-                            </div>
-                            <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-[9px] font-mono text-stone-300">
-                              Full-Bleed 1080p / 4K
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 text-white">
-                            <div className="text-xs font-medium text-stone-300 truncate max-w-sm">
-                              Visual locked in for full-screen transfer takeover.
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => fileInputRef.current?.click()}
-                                disabled={isUploadingVisual}
-                                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-                              >
-                                <Upload className="w-3.5 h-3.5 text-amber-300" />
-                                <span>Replace Image</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setImageUrl('');
-                                  setSelectedPresetId('');
-                                }}
-                                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Remove</span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        /* Main Drag & Drop Zone when empty */
-                        <div
-                          onClick={() => !isUploadingVisual && fileInputRef.current?.click()}
-                          className={`p-8 rounded-2xl border-2 border-dashed border-[#d6cec0] hover:border-stone-900 bg-[#fbf9f5] hover:bg-amber-50/40 transition-all flex flex-col items-center justify-center gap-2.5 text-center group ${
-                            isUploadingVisual ? 'opacity-70 cursor-wait' : 'cursor-pointer'
-                          }`}
-                        >
-                          <div className="p-3.5 rounded-2xl bg-white border border-[#e5dfd5] text-stone-800 shadow-sm group-hover:scale-105 transition-transform">
-                            {isUploadingVisual ? (
-                              <RefreshCw className="w-6 h-6 text-amber-600 animate-spin" />
-                            ) : (
-                              <Upload className="w-6 h-6 text-stone-900" />
-                            )}
-                          </div>
-                          <div>
-                            <span className="text-sm font-bold text-stone-900 block">
-                              {isUploadingVisual
-                                ? 'Uploading & Auto-Fitting 16:9 Wallpaper Visual...'
-                                : 'Click to Upload 16:9 Ad Creative (JPG, PNG, WebP)'}
-                            </span>
-                            <span className="text-xs text-stone-500 mt-0.5 block">
-                              Standard Desktop 16:9 Format &bull; Auto-calibrated to 1920x1080 Full HD &bull; Up to 25MB
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Flight Duration & Pricing */}
-                    <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <label className="text-xs font-bold text-stone-900 flex items-center gap-2">
-                            <Clock className="w-4 h-4 text-amber-700" />
-                            <span>Flight Duration & Runtime Hours</span>
-                          </label>
-                          <p className="text-[11px] text-stone-500">
-                            Based on standard ShareInAir wallpaper CPM flight rates
-                          </p>
-                        </div>
-                      </div>
-
                       {/* Flight duration cards */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                         {FLIGHT_DURATION_OPTIONS.map((opt) => {
                           const isSelected = selectedFlightId === opt.id;
                           return (
@@ -1220,14 +1286,14 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                                   setDailyBudget(opt.recommendedDailyBudget);
                                 }
                               }}
-                              className={`relative p-3.5 rounded-2xl border cursor-pointer transition-all flex flex-col justify-between ${
+                              className={`relative p-3 rounded-2xl border cursor-pointer transition-all flex flex-col justify-between ${
                                 isSelected
                                   ? 'border-stone-900 bg-white ring-2 ring-stone-900/10 shadow-md'
                                   : 'border-[#dcd4c6] bg-[#fbf9f5] hover:bg-white text-stone-700'
                               }`}
                             >
                               {opt.badge && (
-                                <span className="absolute -top-2 right-2 px-2 py-0.2 rounded-full bg-amber-400 text-stone-950 text-[9px] font-extrabold uppercase shadow-sm">
+                                <span className="absolute -top-2 right-2 px-1.5 py-0.2 rounded-full bg-amber-400 text-stone-950 text-[9px] font-extrabold uppercase shadow-sm">
                                   {opt.badge}
                                 </span>
                               )}
@@ -1236,15 +1302,15 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                                 <div className="text-xs font-bold text-stone-900">
                                   {opt.shortLabel}
                                 </div>
-                                <div className="text-[11px] text-stone-500 font-mono mt-0.5">
-                                  {opt.hours} Hours Flight
+                                <div className="text-[10px] text-stone-500 font-mono mt-0.5">
+                                  {opt.hours}h Flight
                                 </div>
                               </div>
 
-                              <div className="mt-2.5 pt-2 border-t border-stone-200/60 flex items-center justify-between">
+                              <div className="mt-2 pt-2 border-t border-stone-200/60 flex items-center justify-between">
                                 <span className="text-[10px] text-stone-500">Rate</span>
                                 <span className="text-xs font-bold text-stone-900">
-                                  ${opt.cpm.toFixed(2)} CPM
+                                  ${opt.cpm.toFixed(2)}
                                 </span>
                               </div>
                             </div>
@@ -1254,14 +1320,10 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                       {/* Custom flight input */}
                       {selectedFlightId === 'flight_custom' && (
-                        <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3">
                           <div>
-                            <div className="text-xs font-bold text-stone-900">
-                              Custom Flight Hours
-                            </div>
-                            <div className="text-[11px] text-stone-600">
-                              Set exact runtime duration for your campaign
-                            </div>
+                            <div className="text-xs font-bold text-stone-900">Custom Hours</div>
+                            <div className="text-[10px] text-stone-600">Runtime duration</div>
                           </div>
                           <div className="flex items-center gap-2">
                             <input
@@ -1272,45 +1334,29 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                               onChange={(e) =>
                                 setCustomHours(Math.max(1, parseInt(e.target.value) || 1))
                               }
-                              className="w-24 px-3 py-1.5 rounded-xl bg-white border border-stone-300 text-stone-900 font-bold text-sm text-center shadow-sm"
+                              className="w-20 px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-stone-900 font-bold text-xs text-center shadow-sm"
                             />
-                            <span className="text-xs font-semibold text-stone-700">Hours ({effectiveDays} days)</span>
+                            <span className="text-xs font-semibold text-stone-700">Hours</span>
                           </div>
                         </div>
                       )}
 
                       {/* Daily Budget Slider */}
                       {selectedFlightId === 'flight_test' ? (
-                        <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/80 shadow-xs space-y-2 mt-2">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                                <DollarSign className="w-4 h-4 text-emerald-700" />
-                                <span>$1 Test Flight (Verification Mode)</span>
-                              </label>
-                              <p className="text-[11px] text-stone-600">
-                                Special 1-hour trial plan for testing live Cashfree gateway checkout and wallpaper activation.
-                              </p>
-                            </div>
-                            <div className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm shadow-xs">
-                              $1.00 USD
-                            </div>
+                        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 shadow-xs flex items-center justify-between">
+                          <div>
+                            <span className="text-xs font-bold text-stone-900 block">$1 Test Flight (Verification Mode)</span>
+                            <span className="text-[11px] text-stone-600">Special 1-hour verification flight</span>
+                          </div>
+                          <div className="px-3 py-1 rounded-xl bg-emerald-600 text-white font-extrabold text-xs shadow-xs">
+                            $1.00 USD
                           </div>
                         </div>
                       ) : (
-                        <div className="pt-3 border-t border-stone-100 space-y-3">
+                        <div className="pt-2 border-t border-stone-100 space-y-2.5">
                           <div className="flex items-center justify-between">
-                            <div>
-                              <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                                <DollarSign className="w-4 h-4 text-emerald-700" />
-                                <span>Daily Budget Allocation</span>
-                              </label>
-                              <p className="text-[11px] text-stone-500">
-                                Adjust impression volume and flight priority
-                              </p>
-                            </div>
-
-                            <div className="flex items-center gap-1 bg-[#f5f1e8] px-3.5 py-1.5 rounded-xl border border-[#e0d6c5]">
+                            <span className="text-xs font-bold text-stone-900">Daily Budget</span>
+                            <div className="flex items-center gap-1 bg-[#f5f1e8] px-3 py-1 rounded-xl border border-[#e0d6c5]">
                               <span className="text-xs font-bold text-stone-500">$</span>
                               <input
                                 type="number"
@@ -1321,9 +1367,9 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                                 onChange={(e) =>
                                   setDailyBudget(Math.max(1, parseInt(e.target.value) || 1))
                                 }
-                                className="w-20 bg-transparent text-sm font-bold text-stone-900 text-right focus:outline-none"
+                                className="w-16 bg-transparent text-xs font-bold text-stone-900 text-right focus:outline-none"
                               />
-                              <span className="text-xs text-stone-500 font-medium">/ day</span>
+                              <span className="text-xs text-stone-500 font-medium">/day</span>
                             </div>
                           </div>
 
@@ -1334,212 +1380,54 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                             step={25}
                             value={dailyBudget}
                             onChange={(e) => setDailyBudget(parseInt(e.target.value))}
-                            className="w-full h-2 bg-[#e5dfd5] rounded-lg appearance-none cursor-pointer accent-stone-900"
+                            className="w-full h-1.5 bg-[#e5dfd5] rounded-lg appearance-none cursor-pointer accent-stone-900"
                           />
-
-                          <div className="flex items-center justify-between text-[10px] text-stone-400">
-                            <span>$25/day (Starter Flight)</span>
-                            <span>$200/day (Recommended Standard)</span>
-                            <span>$1,000/day (Full Domination)</span>
-                          </div>
                         </div>
                       )}
                     </div>
-                  </div>
 
-                  {/* Right Column: Economics & Live Wallpaper Preview */}
-                  <div className="lg:col-span-5 space-y-6">
-                    {/* Live Campaign Economics Card */}
-                    <div className="p-6 rounded-3xl bg-stone-900 text-white shadow-2xl space-y-5">
-                      <div className="flex items-center justify-between pb-4 border-b border-white/10">
+                    {/* Summary & Checkout Card */}
+                    <div className="p-5 rounded-3xl bg-stone-900 text-white shadow-xl space-y-4">
+                      <div className="flex items-center justify-between pb-3 border-b border-white/10">
                         <div>
                           <span className="text-[10px] font-bold tracking-widest text-amber-300 uppercase">
-                            Campaign Economics
+                            Total Flight Budget
                           </span>
                           <h3 className="text-xl font-bold text-white mt-0.5">
-                            ${totalBudget.toLocaleString()} USD Total
+                            ${totalBudget.toLocaleString()} USD
                           </h3>
                         </div>
-                        <span className="px-3 py-1.5 rounded-full bg-white/10 text-stone-200 text-xs font-mono font-semibold">
-                          {effectiveHours} Hours Flight
+                        <span className="px-2.5 py-1 rounded-full bg-white/10 text-stone-200 text-xs font-mono">
+                          {effectiveHours}h Flight
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3.5 text-xs">
-                        <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        <div className="p-2.5 rounded-2xl bg-white/5 border border-white/10">
                           <div className="text-[10px] text-stone-400">Guaranteed Views</div>
-                          <div className="text-lg font-bold text-white mt-0.5 font-mono">
+                          <div className="text-base font-bold text-white font-mono mt-0.5">
                             {estimatedImpressions.toLocaleString()}
                           </div>
-                          <div className="text-[10px] text-stone-400 mt-0.5 font-mono">
-                            @ ${cpmRate.toFixed(2)} CPM
-                          </div>
                         </div>
 
-                        <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                        <div className="p-2.5 rounded-2xl bg-white/5 border border-white/10">
                           <div className="text-[10px] text-stone-400">Est. Click Visits</div>
-                          <div className="text-lg font-bold text-emerald-400 mt-0.5 font-mono">
+                          <div className="text-base font-bold text-emerald-400 font-mono mt-0.5">
                             ~{estimatedClicks.toLocaleString()}
                           </div>
-                          <div className="text-[10px] text-stone-400 mt-0.5 font-mono">
-                            ~${estimatedCpc} per click
-                          </div>
                         </div>
                       </div>
 
-                      <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5 text-xs">
-                        <div className="flex items-center justify-between text-stone-300">
-                          <span className="flex items-center gap-1.5">
-                            <Calendar className="w-4 h-4 text-amber-300" />
-                            <span>Flight Duration</span>
-                          </span>
-                          <span className="font-semibold text-white">Instant ➔ {effectiveDays} Days</span>
-                        </div>
-
-                        <div className="flex items-center justify-between text-stone-300">
-                          <span className="flex items-center gap-1.5">
-                            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                            <span>Share of Voice</span>
-                          </span>
-                          <span className="font-bold text-white">{currentFlight.shareOfVoice}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Interactive Live Wallpaper Simulation & Screen Layout Guide */}
-                    <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-3">
-                      <div className="flex items-center justify-between text-xs font-bold text-stone-900">
-                        <span className="flex items-center gap-1.5">
-                          <Eye className="w-4 h-4 text-amber-700" />
-                          <span>Live Screen Layout Guide (Real-time Preview)</span>
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                          100% Live Mockup
-                        </span>
-                      </div>
-
-                      {/* Informational Visual Guide Bar */}
-                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                        <div>
-                          <strong>Live Screen Display:</strong> Your <strong>Headline & Story Description</strong> will be prominently showcased on the <strong>Left Side</strong>, while the ShareInAir <strong>Room Code Box</strong> is docked on the <strong>Right Side</strong>.
-                        </div>
-                      </div>
-
-                      {/* 16:9 Standard Full-Bleed Live Mockup */}
-                      <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-4 sm:p-5">
-                        {imageUrl ? (
-                          <img
-                            src={imageUrl}
-                            alt="Preview"
-                            onError={(e) => {
-                              const stored = getUserUploadedWallpapers();
-                              if (stored.length > 0 && stored[0].imageUrl && stored[0].imageUrl !== imageUrl) {
-                                (e.target as HTMLImageElement).src = stored[0].imageUrl;
-                              }
-                            }}
-                            className="absolute inset-0 w-full h-full object-cover"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-stone-900 via-stone-950 to-black">
-                            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-amber-300 mb-2">
-                              <Upload className="w-6 h-6" />
-                            </div>
-                            <span className="text-xs font-bold text-white">
-                              Upload Your 1080p / 4K Brand Visual
-                            </span>
-                            <span className="text-[10px] text-stone-400 mt-0.5">
-                              Live full-bleed takeover preview will appear here
-                            </span>
-                          </div>
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-b from-stone-950/40 via-transparent to-stone-950/70 pointer-events-none" />
-
-                        {/* Top Bar with Brand & Duration */}
-                        <div className="relative z-10 flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="px-2.5 py-0.5 rounded-lg bg-black/60 text-[9px] font-bold text-white backdrop-blur-xs">
-                              {category}
-                            </span>
-                          </div>
-                          <div className="text-[9px] text-white/90 font-mono bg-black/50 px-2 py-0.5 rounded backdrop-blur-md">
-                            {effectiveHours}h Flight · 100% Takeover
-                          </div>
-                        </div>
-
-                        {/* Middle Dual Section: LEFT (Headline & Description) | RIGHT (Docked Transfer Window) */}
-                        <div className="relative z-10 flex items-center justify-between gap-3 my-auto">
-                          {/* Left Column: Client's Headline & Description */}
-                          <div className="w-1/2 flex flex-col items-start text-left gap-1 pr-1">
-                            <h4 className="text-sm sm:text-base font-black text-white leading-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] line-clamp-2">
-                              {campaignTitle || 'Your Campaign Headline'}
-                            </h4>
-                            <p className="text-[9px] sm:text-[10px] text-slate-100 font-serif italic line-clamp-2 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] leading-tight">
-                              &ldquo;{description || tagline || 'Your campaign description & story will be showcased here.'}&rdquo;
-                            </p>
-                          </div>
-
-                          {/* Right Column: Docked File Sharing & Room Code Box */}
-                          <div className="w-[125px] shrink-0 p-2.5 rounded-xl bg-slate-900/60 backdrop-blur-md border border-white/20 text-center shadow-xl space-y-1.5">
-                            <div className="text-[8px] font-bold text-white/90">ShareInAir Room</div>
-                            <div className="p-1 rounded-md bg-black/40 font-mono text-[9px] text-cyan-300 font-bold tracking-wider border border-white/10">
-                              PIN: 482937
-                            </div>
-                            <div className="py-0.5 rounded bg-sky-500/80 text-[8px] font-bold text-white">
-                              Enter Room ➔
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Bottom Bar Mock */}
-                        <div className="relative z-10 p-2 rounded-xl bg-stone-950/80 backdrop-blur-md border border-white/10 flex items-center justify-between gap-2 shadow-xl">
-                          <div className="min-w-0">
-                            <div className="text-[9px] font-bold text-white truncate">
-                              {brandName || 'Brand / Advertiser'}
-                            </div>
-                            <p className="text-[8px] text-stone-300 truncate font-mono">
-                              {ctaLink && ctaLink.includes('.') ? ctaLink : 'https://yourbrand.com'}
-                            </p>
-                          </div>
-
-                          <div className="px-2.5 py-1 rounded-lg text-[9px] font-bold text-stone-950 bg-white shrink-0 flex items-center gap-1 shadow-md">
-                            <span>{ctaText || 'Visit Website'}</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </div>
-                        </div>
-                      </div>
+                      <button
+                        type="submit"
+                        disabled={isSubmitting || isUploadingVisual}
+                        className="w-full py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs shadow-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all transform hover:scale-[1.02] active:scale-95"
+                      >
+                        <Lock className="w-4 h-4 text-stone-950" />
+                        <span>Pay ${totalBudget.toLocaleString()} & Submit Campaign ➔</span>
+                      </button>
                     </div>
                   </div>
-                </div>
-
-                {/* PROMINENT SUBMIT & PAYMENT BAR AT THE VERY BOTTOM OF THE ENTIRE FORM */}
-                <div className="p-6 rounded-3xl bg-gradient-to-r from-stone-900 via-stone-950 to-stone-900 text-white shadow-2xl flex flex-col md:flex-row items-center justify-between gap-5 border border-stone-800 mt-6">
-                  <div className="space-y-1 text-center md:text-left">
-                    <div className="flex items-center justify-center md:justify-start gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-400 text-stone-950">
-                        Ready for Submission
-                      </span>
-                      <span className="text-xs text-stone-300 font-mono">
-                        ${totalBudget.toLocaleString()} USD &bull; {estimatedImpressions.toLocaleString()} Guaranteed Views
-                      </span>
-                    </div>
-                    <h3 className="text-base sm:text-lg font-bold text-white">
-                      Proceed to Payment & Submit for Admin Editorial Review
-                    </h3>
-                    <p className="text-xs text-stone-400">
-                      After checkout, our admin team reviews your visual and approves your flight to go live across all screens.
-                    </p>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || isUploadingVisual}
-                    className="w-full md:w-auto px-8 py-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-sm shadow-xl flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 transition-all transform hover:scale-[1.02] active:scale-95 shrink-0"
-                  >
-                    <Lock className="w-4 h-4 text-stone-950" />
-                    <span>Pay ${totalBudget.toLocaleString()} & Submit Campaign ➔</span>
-                  </button>
                 </div>
               </form>
             )}
