@@ -29,6 +29,7 @@ import {
   recordClick,
   saveUploadedVisual,
   saveUploadedVisualBase64,
+  getCachedVisual,
 } from "./server/campaignManager.ts";
 import { sendRealOtpEmail, getMailConfig, saveMailConfig, sendRealEmail } from "./server/mailService.ts";
 
@@ -619,6 +620,28 @@ async function startServer() {
       else if (ext === '.m4a' || ext === '.aac') res.setHeader('Content-Type', 'audio/mp4');
     }
   }));
+
+  // Resilient route for campaign visual assets with memory and disk fallbacks
+  app.get("/uploads/campaigns/:filename", (req, res) => {
+    const filename = path.basename(req.params.filename.split('?')[0]);
+    if (filename.includes('..') || filename.includes('\0')) {
+      return res.status(400).json({ error: "Invalid filename" });
+    }
+    const cached = getCachedVisual(filename);
+    if (cached) {
+      res.setHeader("Content-Type", cached.mimeType);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.send(cached.buffer);
+    }
+    const diskPath = path.join(uploadsDir, 'campaigns', filename);
+    if (fs.existsSync(diskPath)) {
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.sendFile(diskPath);
+    }
+    // Universal vibrant fallback wallpaper if file is missing
+    return res.redirect('https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop');
+  });
+
   app.all("/uploads/*", (_req, res) => {
     res.status(404).json({ error: "File not found or expired on this server" });
   });

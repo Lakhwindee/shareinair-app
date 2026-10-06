@@ -1003,26 +1003,51 @@ export function getAllActiveCampaigns(): PromotionCampaign[] {
   return blended;
 }
 
+import { persistWallpapers, loadPersistedWallpapers } from '../utils/wallpaperStorage';
+
 // User uploaded wallpaper visuals storage key (starts empty for normal users)
 const USER_WALLPAPERS_STORAGE_KEY = 'shareinair_user_uploaded_wallpapers_v2';
+let memoryWallpapersCache: WallpaperPreset[] | null = null;
 
+// Synchronous getter with immediate memory and localStorage cache
 export function getUserUploadedWallpapers(): WallpaperPreset[] {
+  if (memoryWallpapersCache && memoryWallpapersCache.length > 0) {
+    return memoryWallpapersCache;
+  }
   try {
     const raw = localStorage.getItem(USER_WALLPAPERS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (Array.isArray(parsed)) {
+      memoryWallpapersCache = parsed;
+      return parsed;
+    }
+    return [];
   } catch {
     return [];
   }
 }
 
+// Asynchronous loader that also retrieves from IndexedDB to guarantee persistence across refreshes
+export async function syncUserUploadedWallpapers(): Promise<WallpaperPreset[]> {
+  try {
+    const persisted = await loadPersistedWallpapers();
+    if (persisted && persisted.length > 0) {
+      memoryWallpapersCache = persisted;
+      return persisted;
+    }
+  } catch {}
+  return getUserUploadedWallpapers();
+}
+
 export function saveUserUploadedWallpapers(wallpapers: WallpaperPreset[]): void {
+  memoryWallpapersCache = wallpapers;
   try {
     localStorage.setItem(USER_WALLPAPERS_STORAGE_KEY, JSON.stringify(wallpapers));
   } catch (err) {
-    console.warn('Could not persist uploaded visuals:', err);
+    console.warn('Could not persist uploaded visuals to LocalStorage, saving to IndexedDB:', err);
   }
+  persistWallpapers(wallpapers).catch((e) => console.warn('IndexedDB write error:', e));
 }
 
 export function deleteUserUploadedWallpaper(id: string): WallpaperPreset[] {
@@ -1040,9 +1065,11 @@ export function addUserUploadedWallpaper(wallpaper: WallpaperPreset): WallpaperP
 }
 
 export function clearUserUploadedWallpapers(): WallpaperPreset[] {
+  memoryWallpapersCache = [];
   try {
     localStorage.removeItem(USER_WALLPAPERS_STORAGE_KEY);
   } catch {}
+  persistWallpapers([]).catch(() => {});
   return [];
 }
 

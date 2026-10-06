@@ -33,9 +33,9 @@ export const PromoteInfoModal: React.FC<PromoteInfoModalProps> = ({ isOpen, onCl
               </div>
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">
-                  ShareInAir Canvas Sponsorship
+                  ShareInAir Brand Showcase
                 </span>
-                <h2 className="text-xl font-bold text-white">Full-Screen Editorial Sponsorship</h2>
+                <h2 className="text-xl font-bold text-white">Full-Screen Brand Presentation</h2>
               </div>
             </div>
             <button

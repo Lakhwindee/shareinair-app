@@ -4424,9 +4424,9 @@ export default function App() {
                 exit="exit"
                 className="w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <div className="w-full max-w-7xl mx-auto flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-12 flex-1 my-auto">
+                <div className="w-full max-w-none px-4 sm:px-8 lg:px-12 xl:px-16 2xl:px-24 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-12 flex-1 my-auto">
                   {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
-                  <div className="hidden lg:flex flex-1 flex-col justify-center max-w-xl self-center pb-4 text-left">
+                  <div className="hidden lg:flex flex-1 flex-col justify-center max-w-2xl self-center pb-4 text-left lg:pl-2">
                     <motion.div
                       key={currentHeroCampaign.id}
                       initial={{ opacity: 0, x: -20 }}
@@ -4435,19 +4435,19 @@ export default function App() {
                       className="flex flex-col items-start gap-3"
                     >
                       {/* Big Editorial Headline */}
-                      <h1 className="text-4xl xl:text-5xl 2xl:text-6xl font-black text-white tracking-tight leading-[1.12] drop-shadow-2xl max-w-lg">
+                      <h1 className="text-4xl xl:text-5xl 2xl:text-6xl font-black text-white tracking-tight leading-[1.12] drop-shadow-2xl max-w-xl">
                         {currentHeroCampaign.title}
                       </h1>
 
                       {/* Subtitle / Quote */}
-                      <p className="text-base sm:text-lg text-slate-100 leading-relaxed font-serif italic max-w-md drop-shadow-md">
+                      <p className="text-base sm:text-lg text-slate-100 leading-relaxed font-serif italic max-w-lg drop-shadow-md">
                         &ldquo;{currentHeroCampaign.tagline}&rdquo;
                       </p>
                     </motion.div>
                   </div>
 
                   {/* RIGHT: SHARING ROOM FOLDER MODULE (RIGHT-DOCKED ON DESKTOP) */}
-                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto">
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-0">
                     <SharingRoomFolderStep
                       isPro={isPro}
                       onOpenFolder={() => {
@@ -4492,9 +4492,9 @@ export default function App() {
                 data-google-anno-skip="true"
                 className="google-anno-skip w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <div className="w-full max-w-7xl mx-auto flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-12 flex-1 my-auto">
+                <div className="w-full max-w-none px-4 sm:px-8 lg:px-12 xl:px-16 2xl:px-24 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-12 flex-1 my-auto">
                   {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
-                  <div className="hidden lg:flex flex-1 flex-col justify-center max-w-xl self-center pb-4 text-left">
+                  <div className="hidden lg:flex flex-1 flex-col justify-center max-w-2xl self-center pb-4 text-left lg:pl-2">
                     <motion.div
                       key={currentHeroCampaign.id}
                       initial={{ opacity: 0, x: -20 }}
@@ -4503,19 +4503,19 @@ export default function App() {
                       className="flex flex-col items-start gap-3"
                     >
                       {/* Big Editorial Headline */}
-                      <h1 className="text-4xl xl:text-5xl 2xl:text-6xl font-black text-white tracking-tight leading-[1.12] drop-shadow-2xl max-w-lg">
+                      <h1 className="text-4xl xl:text-5xl 2xl:text-6xl font-black text-white tracking-tight leading-[1.12] drop-shadow-2xl max-w-xl">
                         {currentHeroCampaign.title}
                       </h1>
 
                       {/* Subtitle / Quote */}
-                      <p className="text-base sm:text-lg text-slate-100 leading-relaxed font-serif italic max-w-md drop-shadow-md">
+                      <p className="text-base sm:text-lg text-slate-100 leading-relaxed font-serif italic max-w-lg drop-shadow-md">
                         &ldquo;{currentHeroCampaign.tagline}&rdquo;
                       </p>
                     </motion.div>
                   </div>
 
                   {/* RIGHT: GENERATE / JOIN CODE MODULE (RIGHT-DOCKED ON DESKTOP) */}
-                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto">
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-0">
                     <GenerateCodeStep
                       onGenerateCode={(allowUploads, durationDays, storageGb, roomName) => {
                         handleGenerateCodeOnly(allowUploads, durationDays, storageGb, roomName);

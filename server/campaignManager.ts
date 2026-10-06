@@ -286,6 +286,12 @@ export function recordClick(id: string): void {
   }
 }
 
+const campaignVisualsMemoryCache = new Map<string, { buffer: Buffer; mimeType: string }>();
+
+export function getCachedVisual(filename: string): { buffer: Buffer; mimeType: string } | undefined {
+  return campaignVisualsMemoryCache.get(filename);
+}
+
 /**
  * Save an uploaded visual file and return its permanent public URL (/uploads/campaigns/...)
  * Automatically converts iPhone HEIC/HEIF photos to high-compatibility universal JPEG.
@@ -303,11 +309,18 @@ export async function saveUploadedVisual(buffer: Buffer, originalName?: string, 
       const filename = `ad_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.jpg`;
       const targetPath = path.join(CAMPAIGNS_DIR, filename);
       fs.writeFileSync(targetPath, convertedBuffer);
+      campaignVisualsMemoryCache.set(filename, { buffer: convertedBuffer, mimeType: 'image/jpeg' });
       return `/uploads/campaigns/${filename}`;
     } catch (err) {
       console.warn('Could not convert HEIC with sharp, saving original buffer:', err);
     }
   }
+
+  const detectedMime = mimeType?.includes('png')
+    ? 'image/png'
+    : mimeType?.includes('webp')
+    ? 'image/webp'
+    : 'image/jpeg';
 
   const ext = mimeType?.includes('png')
     ? '.png'
@@ -319,6 +332,7 @@ export async function saveUploadedVisual(buffer: Buffer, originalName?: string, 
   const targetPath = path.join(CAMPAIGNS_DIR, filename);
   
   fs.writeFileSync(targetPath, buffer);
+  campaignVisualsMemoryCache.set(filename, { buffer, mimeType: detectedMime });
   
   return `/uploads/campaigns/${filename}`;
 }

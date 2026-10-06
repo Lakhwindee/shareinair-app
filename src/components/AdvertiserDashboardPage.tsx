@@ -54,11 +54,13 @@ import {
   clearUserUploadedWallpapers,
   uploadCampaignVisual,
   syncCampaignsFromServer,
+  syncUserUploadedWallpapers,
   fetchUserCampaignsDirect,
   updateUserCampaignStatusDirect,
   FALLBACK_CAMPAIGN_WALLPAPER,
   PaymentSuccessResult,
 } from '../data/promotions';
+import { saveDraftCampaignForm, loadDraftCampaignForm } from '../utils/wallpaperStorage';
 import { auth, signInWithGoogle, logoutUser } from '../services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { ConfirmModal } from './ConfirmModal';
@@ -186,33 +188,68 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     return () => unsubscribe();
   }, []);
 
-  // Form State for creating a campaign
-  const [brandName, setBrandName] = useState('');
-  const [campaignTitle, setCampaignTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [tagline, setTagline] = useState('');
-  const [category, setCategory] = useState(CATEGORIES[0]);
-  const [ctaText, setCtaText] = useState('Explore Drop');
-  const [ctaLink, setCtaLink] = useState('https://');
+  // Form State for creating a campaign (with draft auto-restore)
+  const initialDraft = typeof window !== 'undefined' ? loadDraftCampaignForm() : null;
+  const initialStoredWallpapers = getUserUploadedWallpapers();
+
+  const [brandName, setBrandName] = useState(initialDraft?.brandName || '');
+  const [campaignTitle, setCampaignTitle] = useState(initialDraft?.campaignTitle || '');
+  const [description, setDescription] = useState(initialDraft?.description || '');
+  const [tagline, setTagline] = useState(initialDraft?.tagline || '');
+  const [category, setCategory] = useState(initialDraft?.category || CATEGORIES[0]);
+  const [ctaText, setCtaText] = useState(initialDraft?.ctaText || 'Explore Drop');
+  const [ctaLink, setCtaLink] = useState(initialDraft?.ctaLink || 'https://');
   const [badgeText, setBadgeText] = useState('SPONSORED');
-  const [wallpapers, setWallpapers] = useState<WallpaperPreset[]>(() => getUserUploadedWallpapers());
+  const [wallpapers, setWallpapers] = useState<WallpaperPreset[]>(() => initialStoredWallpapers);
   const [imageUrl, setImageUrl] = useState<string>(() => {
-    const stored = getUserUploadedWallpapers();
-    return stored.length > 0 ? stored[0].imageUrl : '';
+    if (initialDraft?.imageUrl) return initialDraft.imageUrl;
+    return initialStoredWallpapers.length > 0 ? initialStoredWallpapers[0].imageUrl : '';
   });
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState<string>(() => {
-    const stored = getUserUploadedWallpapers();
-    return stored.length > 0 ? stored[0].id : '';
+    if (initialDraft?.selectedPresetId) return initialDraft.selectedPresetId;
+    return initialStoredWallpapers.length > 0 ? initialStoredWallpapers[0].id : '';
   });
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
 
   // Flight & Budget State
-  const [selectedFlightId, setSelectedFlightId] = useState<string>('flight_7d');
+  const [selectedFlightId, setSelectedFlightId] = useState<string>(initialDraft?.selectedFlightId || 'flight_7d');
   const [customHours, setCustomHours] = useState<number>(48);
   const [dailyBudget, setDailyBudget] = useState<number>(200);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+
+  // Sync IndexedDB wallpapers on mount
+  useEffect(() => {
+    syncUserUploadedWallpapers().then((persisted) => {
+      if (persisted && persisted.length > 0) {
+        setWallpapers(persisted);
+        setImageUrl((prev) => {
+          if (!prev || prev.startsWith('/uploads/')) {
+            return persisted[0].imageUrl;
+          }
+          return prev;
+        });
+        setSelectedPresetId((prev) => prev || persisted[0].id);
+      }
+    });
+  }, []);
+
+  // Auto-save draft form changes
+  useEffect(() => {
+    saveDraftCampaignForm({
+      brandName,
+      campaignTitle,
+      description,
+      tagline,
+      category,
+      ctaText,
+      ctaLink,
+      imageUrl,
+      selectedPresetId,
+      selectedFlightId,
+    });
+  }, [brandName, campaignTitle, description, tagline, category, ctaText, ctaLink, imageUrl, selectedPresetId, selectedFlightId]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 

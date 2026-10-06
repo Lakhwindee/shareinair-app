@@ -87,7 +87,7 @@ export async function validateAndFitAdImage(file: File): Promise<ProcessedAdImag
 
         const wasCropped = Math.abs(srcRatio - targetRatio) > 0.05;
 
-        // Export as optimized WebP / JPEG
+        // Export as optimized high-compatibility JPEG (standard for all browsers/platforms)
         canvas.toBlob(
           (blob) => {
             if (!blob) {
@@ -95,12 +95,12 @@ export async function validateAndFitAdImage(file: File): Promise<ProcessedAdImag
               return;
             }
 
-            const optimizedFile = new File([blob], file.name.replace(/\.[^/.]+$/, '') + '-16x9.webp', {
-              type: 'image/webp',
+            const optimizedFile = new File([blob], file.name.replace(/\.[^/.]+$/, '') + '-16x9.jpg', {
+              type: 'image/jpeg',
               lastModified: Date.now(),
             });
 
-            const dataUrl = canvas.toDataURL('image/webp', 0.92);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
 
             resolve({
               file: optimizedFile,
@@ -112,8 +112,8 @@ export async function validateAndFitAdImage(file: File): Promise<ProcessedAdImag
               wasCropped,
             });
           },
-          'image/webp',
-          0.92
+          'image/jpeg',
+          0.88
         );
       };
 
