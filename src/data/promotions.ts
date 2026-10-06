@@ -604,6 +604,80 @@ if (typeof window !== 'undefined') {
   syncCampaignsFromServer().catch(() => {});
 }
 
+export async function fetchUserCampaignsDirect(): Promise<PromotionCampaign[]> {
+  try {
+    const res = await fetch('/api/campaigns', { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.campaigns)) {
+        cachedRemoteCampaigns = data.campaigns.map((c: PromotionCampaign) => ({
+          ...c,
+          imageUrl: c.imageUrl && c.imageUrl.trim() ? c.imageUrl : FALLBACK_CAMPAIGN_WALLPAPER,
+        }));
+        
+        // Comprehensive check for user campaigns
+        const users = cachedRemoteCampaigns.filter(
+          (c) =>
+            c.isUserCreated === true ||
+            (c.id && (c.id.startsWith('campaign-') || c.id.startsWith('test-flight') || c.id.startsWith('user-'))) ||
+            c.paymentDetails !== undefined ||
+            c.paymentStatus === 'paid' ||
+            c.author?.role === 'Official Advertiser'
+        );
+        const house = cachedRemoteCampaigns.filter(
+          (c) => !users.some((u) => u.id === c.id)
+        );
+
+        try {
+          localStorage.setItem(USER_CAMPAIGNS_STORAGE_KEY, JSON.stringify(users));
+          if (house.length > 0) {
+            localStorage.setItem(ADMIN_HOUSE_CAMPAIGNS_STORAGE_KEY, JSON.stringify(house));
+          }
+        } catch {}
+        
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('shareinair_campaigns_updated'));
+        }
+        return users;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not fetch user campaigns directly:', err);
+  }
+  return getSavedUserCampaigns();
+}
+
+export async function updateUserCampaignStatusDirect(
+  id: string,
+  status: 'active' | 'paused' | 'pending_approval' | 'rejected'
+): Promise<PromotionCampaign[]> {
+  try {
+    await fetch(`/api/campaigns/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  } catch (err) {
+    console.warn('Error patching campaign status:', err);
+  }
+
+  const existing = getSavedUserCampaigns();
+  const updated = existing.map((c) => (c.id === id ? { ...c, status } : c));
+  
+  try {
+    localStorage.setItem(USER_CAMPAIGNS_STORAGE_KEY, JSON.stringify(updated));
+  } catch {}
+
+  if (cachedRemoteCampaigns) {
+    cachedRemoteCampaigns = cachedRemoteCampaigns.map((c) => (c.id === id ? { ...c, status } : c));
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('shareinair_campaigns_updated'));
+  }
+  return updated;
+}
+
 // -------------------------------------------------------------
 // USER CAMPAIGNS (Only user-created campaigns, never mixed with house ads)
 // -------------------------------------------------------------
@@ -611,21 +685,31 @@ export function getSavedUserCampaigns(): PromotionCampaign[] {
   let userList: PromotionCampaign[] = [];
 
   // Check remote cache first
-  if (cachedRemoteCampaigns) {
+  if (cachedRemoteCampaigns && cachedRemoteCampaigns.length > 0) {
     userList = cachedRemoteCampaigns.filter((c) => c.isUserCreated);
   }
 
-  // If empty, check local storage
-  if (userList.length === 0) {
-    try {
-      const raw = localStorage.getItem(USER_CAMPAIGNS_STORAGE_KEY);
-      if (raw) {
-        userList = JSON.parse(raw);
+  // Also check local storage and merge by ID
+  try {
+    const raw = localStorage.getItem(USER_CAMPAIGNS_STORAGE_KEY);
+    if (raw) {
+      const localList: PromotionCampaign[] = JSON.parse(raw);
+      if (Array.isArray(localList)) {
+        const idMap = new Map<string, PromotionCampaign>();
+        // Add remote ones first
+        for (const u of userList) {
+          if (u && u.id) idMap.set(u.id, u);
+        }
+        // Add local ones if not in remote
+        for (const l of localList) {
+          if (l && l.id && !idMap.has(l.id)) {
+            idMap.set(l.id, l);
+          }
+        }
+        userList = Array.from(idMap.values());
       }
-    } catch {
-      userList = [];
     }
-  }
+  } catch {}
 
   // Repair any broken image URLs so thumbnail is NEVER empty white
   return userList.map((c) => ({

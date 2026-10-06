@@ -26,6 +26,15 @@ import {
   Radio,
   Eye,
   RefreshCw,
+  Search,
+  Filter,
+  AlertTriangle,
+  X,
+  Sparkles,
+  TrendingUp,
+  MousePointerClick,
+  CheckCircle,
+  AlertCircle,
 } from 'lucide-react';
 import {
   PromotionCampaign,
@@ -45,6 +54,8 @@ import {
   clearUserUploadedWallpapers,
   uploadCampaignVisual,
   syncCampaignsFromServer,
+  fetchUserCampaignsDirect,
+  updateUserCampaignStatusDirect,
   FALLBACK_CAMPAIGN_WALLPAPER,
   PaymentSuccessResult,
 } from '../data/promotions';
@@ -100,23 +111,56 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     description?: string;
   } | null>(null);
 
-  const [activeTab, setActiveTab] = useState<TabType>('create_campaign');
+  const [activeTab, setActiveTab] = useState<TabType>('my_campaigns');
   const [userCampaigns, setUserCampaigns] = useState<PromotionCampaign[]>(() => getSavedUserCampaigns());
+  const [campaignFilter, setCampaignFilter] = useState<'all' | 'active' | 'pending' | 'paused' | 'rejected'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [previewModalCampaign, setPreviewModalCampaign] = useState<PromotionCampaign | null>(null);
 
-  // Listen to campaign updates and storage events
+  const refreshCampaignsFromBackend = async (showToast = false) => {
+    setIsSyncing(true);
+    try {
+      const liveCamps = await fetchUserCampaignsDirect();
+      if (Array.isArray(liveCamps)) {
+        setUserCampaigns(liveCamps);
+        if (showToast) {
+          onShowToast('Synced with Server', `Refreshed ${liveCamps.length} wallpaper flight records`, 'success');
+        }
+      }
+    } catch (err) {
+      console.warn('Error refreshing campaigns:', err);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Real-time sync on mount and auto-poll interval
   useEffect(() => {
+    refreshCampaignsFromBackend();
+
     const handleCampaignsUpdate = () => {
-      setUserCampaigns(getSavedUserCampaigns());
+      fetchUserCampaignsDirect().then((camps) => setUserCampaigns(camps));
     };
 
     window.addEventListener('shareinair_campaigns_updated', handleCampaignsUpdate);
     window.addEventListener('storage', handleCampaignsUpdate);
     window.addEventListener('focus', handleCampaignsUpdate);
 
+    // Auto-poll server every 3.5s so admin approval immediately updates in real-time
+    const pollTimer = setInterval(() => {
+      fetchUserCampaignsDirect().then((camps) => {
+        if (Array.isArray(camps)) {
+          setUserCampaigns(camps);
+        }
+      });
+    }, 3500);
+
     return () => {
       window.removeEventListener('shareinair_campaigns_updated', handleCampaignsUpdate);
       window.removeEventListener('storage', handleCampaignsUpdate);
       window.removeEventListener('focus', handleCampaignsUpdate);
+      clearInterval(pollTimer);
     };
   }, []);
 
@@ -524,22 +568,19 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     setActiveTab('my_campaigns');
   };
 
-  const handleDeleteCampaign = (id: string) => {
+  const handleDeleteCampaign = async (id: string) => {
+    if (!window.confirm('Are you sure you want to remove this campaign record?')) return;
     const updated = deleteUserCampaign(id);
     setUserCampaigns(updated);
     onShowToast('Campaign Removed', 'Campaign removed from your advertiser dashboard', 'info');
   };
 
-  const handleToggleCampaignStatus = (camp: PromotionCampaign) => {
+  const handleToggleCampaignStatus = async (camp: PromotionCampaign) => {
     const nextStatus = camp.status === 'paused' ? 'active' : 'paused';
-    const updatedCamp: PromotionCampaign = {
-      ...camp,
-      status: nextStatus,
-    };
-    const updated = saveUserCampaign(updatedCamp);
+    const updated = await updateUserCampaignStatusDirect(camp.id, nextStatus);
     setUserCampaigns(updated);
     onShowToast(
-      nextStatus === 'active' ? 'Flight Resumed' : 'Flight Paused',
+      nextStatus === 'active' ? 'Flight Resumed 🟢' : 'Flight Paused ⏸️',
       `"${camp.title}" is now ${nextStatus}`,
       'info'
     );
@@ -756,6 +797,29 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
             {/* TABS */}
             <div className="flex items-center gap-2 border-b border-[#e5dfd5] pb-px overflow-x-auto">
               <button
+                onClick={() => setActiveTab('my_campaigns')}
+                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
+                  activeTab === 'my_campaigns'
+                    ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
+                    : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
+                }`}
+              >
+                <Megaphone className="w-4 h-4 text-emerald-700" />
+                <span>My Campaign Flights</span>
+                {userCampaigns.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-stone-900 text-white text-xs font-mono">
+                    {userCampaigns.length}
+                  </span>
+                )}
+                {userCampaigns.some((c) => c.status === 'active') && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                    LIVE
+                  </span>
+                )}
+              </button>
+
+              <button
                 onClick={() => setActiveTab('create_campaign')}
                 className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
                   activeTab === 'create_campaign'
@@ -764,7 +828,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                 }`}
               >
                 <PlusCircle className="w-4 h-4 text-amber-700" />
-                <span>Book New Wallpaper Flight</span>
+                <span>Book New Ad Flight</span>
               </button>
 
               <button
@@ -777,24 +841,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
               >
                 <BarChart3 className="w-4 h-4 text-sky-700" />
                 <span>Analytics & Performance</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-              </button>
-
-              <button
-                onClick={() => setActiveTab('my_campaigns')}
-                className={`px-4 py-2.5 rounded-t-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer border-t border-x whitespace-nowrap ${
-                  activeTab === 'my_campaigns'
-                    ? 'bg-white border-[#e5dfd5] text-stone-900 shadow-sm relative -bottom-[1px]'
-                    : 'border-transparent text-stone-600 hover:text-stone-900 hover:bg-[#ece5d8]'
-                }`}
-              >
-                <Megaphone className="w-4 h-4 text-emerald-700" />
-                <span>My Active Flights</span>
-                {userCampaigns.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-stone-900 text-white text-xs">
-                    {userCampaigns.length}
-                  </span>
-                )}
               </button>
             </div>
 
@@ -1452,216 +1498,756 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
               />
             )}
 
-            {/* TAB 2: MY CAMPAIGNS */}
-            {activeTab === 'my_campaigns' && (
-              <div className="space-y-6">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[#e5dfd5]">
-                  <div>
-                    <h2 className="text-xl font-bold text-stone-900">Your Active Wallpaper Flights</h2>
-                    <p className="text-xs text-stone-600 mt-0.5">
-                      Monitor flight runtimes, delivered impressions, click-through performance, and review status.
-                    </p>
-                  </div>
+            {/* TAB 2: MY CAMPAIGNS (RECORDS & MANAGEMENT) */}
+            {activeTab === 'my_campaigns' && (() => {
+              const activeCount = userCampaigns.filter((c) => c.status === 'active').length;
+              const pendingCount = userCampaigns.filter((c) => c.status === 'pending_approval').length;
+              const pausedCount = userCampaigns.filter((c) => c.status === 'paused').length;
+              const rejectedCount = userCampaigns.filter((c) => c.status === 'rejected').length;
+              const totalImpressions = userCampaigns.reduce((sum, c) => sum + (c.impressions || 0), 0);
+              const totalClicks = userCampaigns.reduce((sum, c) => sum + (c.clicks || 0), 0);
+              const totalBudgetSpent = userCampaigns.reduce(
+                (sum, c) => sum + (c.schedule?.totalBudget || c.paymentDetails?.amount || 0),
+                0
+              );
+              const overallCtr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(1) : '0.0';
 
-                  <button
-                    onClick={() => setActiveTab('create_campaign')}
-                    className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
-                  >
-                    <PlusCircle className="w-4 h-4 text-amber-300" />
-                    <span>+ Book New Flight</span>
-                  </button>
-                </div>
+              const filteredCampaigns = userCampaigns.filter((camp) => {
+                if (campaignFilter !== 'all' && camp.status !== campaignFilter) return false;
+                if (searchQuery.trim()) {
+                  const q = searchQuery.toLowerCase();
+                  const titleMatch = (camp.title || '').toLowerCase().includes(q);
+                  const sponsorMatch = (camp.sponsorOrArtist || '').toLowerCase().includes(q);
+                  const catMatch = (camp.category || '').toLowerCase().includes(q);
+                  const txnMatch = (camp.paymentDetails?.transactionId || '').toLowerCase().includes(q);
+                  const idMatch = (camp.id || '').toLowerCase().includes(q);
+                  if (!titleMatch && !sponsorMatch && !catMatch && !txnMatch && !idMatch) return false;
+                }
+                return true;
+              });
 
-                {userCampaigns.length === 0 ? (
-                  <div className="text-center py-20 px-4 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
-                    <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-100 text-amber-900 flex items-center justify-center mb-4">
-                      <Megaphone className="w-8 h-8" />
+              return (
+                <div className="space-y-6">
+                  {/* Top Header & Intro */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[#e5dfd5]">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
+                          Campaign Records & Live Ad Manager
+                        </h2>
+                        <span className="px-2.5 py-0.5 rounded-full bg-stone-900 text-amber-300 text-xs font-mono font-bold">
+                          {userCampaigns.length} Flights
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-stone-600 mt-1">
+                        Track your approved live wallpapers, pending admin reviews, delivery impressions, and click-through performance.
+                      </p>
                     </div>
-                    <h3 className="text-lg font-bold text-stone-900">No Custom Flights Yet</h3>
-                    <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto mt-1 mb-6">
-                      Launch your first full-bleed wallpaper advertisement to showcase your brand across the entire transfer screen.
-                    </p>
-                    <button
-                      onClick={() => setActiveTab('create_campaign')}
-                      className="px-6 py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-md cursor-pointer"
-                    >
-                      Book First Flight 🚀
-                    </button>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => refreshCampaignsFromBackend(true)}
+                        disabled={isSyncing}
+                        className="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-[#d6cec0] text-stone-800 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                        title="Sync latest statuses from server"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 text-stone-600 ${isSyncing ? 'animate-spin text-amber-600' : ''}`} />
+                        <span>{isSyncing ? 'Syncing...' : 'Refresh Status'}</span>
+                      </button>
+
+                      <button
+                        onClick={() => setActiveTab('create_campaign')}
+                        className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-black flex items-center gap-2 shadow-md transition-all cursor-pointer transform hover:scale-[1.02]"
+                      >
+                        <PlusCircle className="w-4 h-4 text-stone-950" />
+                        <span>+ Book New Flight</span>
+                      </button>
+                    </div>
                   </div>
-                ) : (
-                  <div className="space-y-4">
-                    {userCampaigns.map((camp) => {
-                      const isPending = camp.status === 'pending_approval';
-                      const isRejected = camp.status === 'rejected';
-                      const isPaused = camp.status === 'paused';
-                      const isActive = camp.status === 'active';
 
-                      const schedule = camp.schedule;
-                      const totalBudgetVal = schedule?.totalBudget || 700;
-                      const hoursLeft = schedule?.endDate
-                        ? Math.max(0, Math.round((schedule.endDate - Date.now()) / (1000 * 60 * 60)))
-                        : 120;
+                  {/* Summary Metric KPI Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {/* Active */}
+                    <div
+                      onClick={() => setCampaignFilter('active')}
+                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                        campaignFilter === 'active'
+                          ? 'bg-emerald-500/15 border-emerald-500 shadow-sm ring-2 ring-emerald-400/30'
+                          : 'bg-white hover:bg-emerald-50/50 border-[#e5dfd5]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold text-emerald-800">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                          Running Live
+                        </span>
+                        <span className="text-emerald-600">🟢</span>
+                      </div>
+                      <div className="text-2xl font-black text-emerald-950 font-mono mt-1">
+                        {activeCount}
+                      </div>
+                      <div className="text-[10px] text-emerald-700 mt-0.5 truncate">
+                        {activeCount > 0 ? 'Active in rotation' : 'No live ads'}
+                      </div>
+                    </div>
 
-                      return (
-                        <div
-                          key={camp.id}
-                          className={`p-5 sm:p-6 rounded-3xl bg-white border transition-all flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 shadow-sm ${
-                            isPending
-                              ? 'border-amber-300 bg-amber-50/20'
-                              : isRejected
-                              ? 'border-rose-300 bg-rose-50/20'
-                              : isPaused
-                              ? 'border-[#e0d6c5] opacity-80'
-                              : 'border-[#e5dfd5]'
+                    {/* Pending Review */}
+                    <div
+                      onClick={() => setCampaignFilter('pending')}
+                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                        campaignFilter === 'pending'
+                          ? 'bg-amber-500/15 border-amber-500 shadow-sm ring-2 ring-amber-400/30'
+                          : 'bg-white hover:bg-amber-50/50 border-[#e5dfd5]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold text-amber-800">
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                          Admin Review
+                        </span>
+                        <span className="text-amber-600">⏳</span>
+                      </div>
+                      <div className="text-2xl font-black text-amber-950 font-mono mt-1">
+                        {pendingCount}
+                      </div>
+                      <div className="text-[10px] text-amber-700 mt-0.5 truncate">
+                        {pendingCount > 0 ? 'Awaiting approval' : 'None pending'}
+                      </div>
+                    </div>
+
+                    {/* Paused */}
+                    <div
+                      onClick={() => setCampaignFilter('paused')}
+                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                        campaignFilter === 'paused'
+                          ? 'bg-stone-200 border-stone-400 shadow-sm ring-2 ring-stone-400/30'
+                          : 'bg-white hover:bg-stone-100/60 border-[#e5dfd5]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold text-stone-700">
+                        <span>Paused</span>
+                        <span>⏸️</span>
+                      </div>
+                      <div className="text-2xl font-black text-stone-900 font-mono mt-1">
+                        {pausedCount}
+                      </div>
+                      <div className="text-[10px] text-stone-500 mt-0.5 truncate">
+                        {pausedCount > 0 ? 'Halted flights' : 'No paused ads'}
+                      </div>
+                    </div>
+
+                    {/* Total Views */}
+                    <div className="p-3.5 rounded-2xl bg-white border border-[#e5dfd5] shadow-xs">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-stone-600">
+                        <span>Delivered Views</span>
+                        <Eye className="w-3.5 h-3.5 text-stone-500" />
+                      </div>
+                      <div className="text-2xl font-black text-stone-900 font-mono mt-1">
+                        {totalImpressions.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] text-stone-500 mt-0.5">Full impressions</div>
+                    </div>
+
+                    {/* Direct Clicks */}
+                    <div className="p-3.5 rounded-2xl bg-white border border-[#e5dfd5] shadow-xs">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-sky-800">
+                        <span>Direct Clicks</span>
+                        <MousePointerClick className="w-3.5 h-3.5 text-sky-600" />
+                      </div>
+                      <div className="text-2xl font-black text-sky-950 font-mono mt-1">
+                        {totalClicks.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] text-sky-700 mt-0.5 font-mono">{overallCtr}% CTR</div>
+                    </div>
+
+                    {/* Total Spend */}
+                    <div className="p-3.5 rounded-2xl bg-white border border-[#e5dfd5] shadow-xs">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-stone-600">
+                        <span>Total Budget</span>
+                        <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                      </div>
+                      <div className="text-2xl font-black text-emerald-950 font-mono mt-1">
+                        ${totalBudgetSpent.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] text-stone-500 mt-0.5">USD Invested</div>
+                    </div>
+                  </div>
+
+                  {/* Filter Tabs & Search Controls */}
+                  <div className="p-4 rounded-2xl bg-white border border-[#e5dfd5] shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+                    {/* Filter Pills */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+                      <button
+                        onClick={() => setCampaignFilter('all')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                          campaignFilter === 'all'
+                            ? 'bg-stone-900 text-white shadow-xs'
+                            : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                        }`}
+                      >
+                        <span>All Records</span>
+                        <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px] font-mono">
+                          {userCampaigns.length}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => setCampaignFilter('active')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                          campaignFilter === 'active'
+                            ? 'bg-emerald-700 text-white shadow-xs'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                        <span>Live & Active</span>
+                        <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px] font-mono">
+                          {activeCount}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => setCampaignFilter('pending')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                          campaignFilter === 'pending'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'bg-amber-50 hover:bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        <span>⏳ Pending Review</span>
+                        <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px] font-mono">
+                          {pendingCount}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => setCampaignFilter('paused')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                          campaignFilter === 'paused'
+                            ? 'bg-stone-700 text-white shadow-xs'
+                            : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                        }`}
+                      >
+                        <span>⏸️ Paused</span>
+                        <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px] font-mono">
+                          {pausedCount}
+                        </span>
+                      </button>
+
+                      {rejectedCount > 0 && (
+                        <button
+                          onClick={() => setCampaignFilter('rejected')}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                            campaignFilter === 'rejected'
+                              ? 'bg-rose-700 text-white shadow-xs'
+                              : 'bg-rose-50 hover:bg-rose-100 text-rose-900'
                           }`}
                         >
-                          <div className="flex items-center gap-5 min-w-0 flex-1">
-                            <div className="relative w-28 h-20 rounded-2xl overflow-hidden border border-[#d6cec0] shrink-0 bg-stone-900 shadow-sm flex items-center justify-center">
-                              <img
-                                src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
-                                alt={camp.title}
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
-                                }}
-                                className="w-full h-full object-cover"
-                                referrerPolicy="no-referrer"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-stone-950 bg-amber-400 uppercase">
-                                  {camp.badge || 'SPONSORED'}
-                                </span>
-                                <span className="text-xs font-bold text-stone-700">
-                                  {camp.sponsorOrArtist}
-                                </span>
+                          <span>❌ Rejected</span>
+                          <span className="px-1.5 py-0.2 rounded-md bg-white/20 text-[10px] font-mono">
+                            {rejectedCount}
+                          </span>
+                        </button>
+                      )}
+                    </div>
 
-                                {/* Dynamic Status Badge */}
-                                {isPending && (
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-ping" />
-                                    <span>Pending Admin Approval ⏳</span>
+                    {/* Search Input */}
+                    <div className="relative min-w-[220px] sm:min-w-[280px]">
+                      <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search flight title, brand, or txn..."
+                        className="w-full pl-9 pr-8 py-2 rounded-xl bg-stone-50 hover:bg-stone-100/80 focus:bg-white border border-[#e0d8cc] focus:border-stone-900 text-xs font-medium focus:outline-none transition-all"
+                      />
+                      {searchQuery && (
+                        <button
+                          onClick={() => setSearchQuery('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Empty States */}
+                  {userCampaigns.length === 0 ? (
+                    <div className="text-center py-20 px-6 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
+                      <div className="w-20 h-20 mx-auto rounded-3xl bg-amber-100 text-amber-900 flex items-center justify-center mb-5 shadow-inner">
+                        <Megaphone className="w-10 h-10" />
+                      </div>
+                      <h3 className="text-xl font-bold text-stone-900">No Wallpaper Flights Yet</h3>
+                      <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto mt-1 mb-6 leading-relaxed">
+                        You have not booked any wallpaper advertising flights. Launch your first full-bleed ad to showcase your brand across ShareInAir file transfers.
+                      </p>
+                      <button
+                        onClick={() => setActiveTab('create_campaign')}
+                        className="px-6 py-3.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-md cursor-pointer inline-flex items-center gap-2"
+                      >
+                        <PlusCircle className="w-4 h-4 text-amber-300" />
+                        <span>Book Your First Flight ($1.00 USD) 🚀</span>
+                      </button>
+                    </div>
+                  ) : filteredCampaigns.length === 0 ? (
+                    <div className="text-center py-16 px-6 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm">
+                      <div className="w-14 h-14 mx-auto rounded-2xl bg-stone-100 text-stone-600 flex items-center justify-center mb-3">
+                        <Filter className="w-6 h-6" />
+                      </div>
+                      <h4 className="text-base font-bold text-stone-900">No Matching Flights Found</h4>
+                      <p className="text-xs text-stone-500 max-w-sm mx-auto mt-1 mb-4">
+                        No campaigns match the filter "{campaignFilter}"{searchQuery ? ` and search "${searchQuery}"` : ''}.
+                      </p>
+                      <button
+                        onClick={() => {
+                          setCampaignFilter('all');
+                          setSearchQuery('');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold hover:bg-stone-800 cursor-pointer"
+                      >
+                        Clear Filters
+                      </button>
+                    </div>
+                  ) : (
+                    /* High-Fidelity Campaign Flight Cards */
+                    <div className="space-y-5">
+                      {filteredCampaigns.map((camp) => {
+                        const isPending = camp.status === 'pending_approval';
+                        const isRejected = camp.status === 'rejected';
+                        const isPaused = camp.status === 'paused';
+                        const isActive = camp.status === 'active';
+
+                        const schedule = camp.schedule;
+                        const totalBudgetVal = schedule?.totalBudget || camp.paymentDetails?.amount || 1;
+                        const durationHours = schedule?.durationHours || 1;
+                        const hoursLeft = schedule?.endDate
+                          ? Math.max(0, Math.round((schedule.endDate - Date.now()) / (1000 * 60 * 60)))
+                          : durationHours;
+                        const targetImpressions = schedule?.targetImpressions || 1000;
+                        const deliveredImpressions = camp.impressions || 0;
+                        const impressionProgress = Math.min(100, Math.round((deliveredImpressions / Math.max(1, targetImpressions)) * 100));
+                        const clicksCount = camp.clicks || 0;
+                        const ctrVal = deliveredImpressions > 0 ? ((clicksCount / deliveredImpressions) * 100).toFixed(1) : '0.0';
+
+                        return (
+                          <div
+                            key={camp.id}
+                            className={`rounded-3xl bg-white border transition-all overflow-hidden shadow-sm hover:shadow-md ${
+                              isActive
+                                ? 'border-emerald-300 ring-1 ring-emerald-500/20'
+                                : isPending
+                                ? 'border-amber-300 ring-1 ring-amber-500/20'
+                                : isRejected
+                                ? 'border-rose-300 ring-1 ring-rose-500/20'
+                                : 'border-[#e5dfd5]'
+                            }`}
+                          >
+                            {/* Card Top Status Bar Header */}
+                            <div
+                              className={`px-5 py-2.5 text-xs font-bold flex flex-wrap items-center justify-between gap-3 ${
+                                isActive
+                                  ? 'bg-gradient-to-r from-emerald-500/15 via-emerald-500/5 to-transparent text-emerald-950 border-b border-emerald-200/80'
+                                  : isPending
+                                  ? 'bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent text-amber-950 border-b border-amber-200/80'
+                                  : isRejected
+                                  ? 'bg-gradient-to-r from-rose-500/15 via-rose-500/5 to-transparent text-rose-950 border-b border-rose-200/80'
+                                  : 'bg-gradient-to-r from-stone-200/60 to-transparent text-stone-800 border-b border-stone-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                {isActive && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-600 text-white flex items-center gap-1.5 shadow-xs">
+                                    <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                                    <span>RUNNING LIVE ON NETWORK</span>
                                   </span>
                                 )}
-                                {isActive && (
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                                    <span>Running Live 🟢</span>
+                                {isPending && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-500 text-stone-950 flex items-center gap-1.5 shadow-xs">
+                                    <span className="w-2 h-2 rounded-full bg-stone-950 animate-ping" />
+                                    <span>PENDING ADMIN REVIEW</span>
                                   </span>
                                 )}
                                 {isPaused && (
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200 text-stone-700 flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-stone-500" />
-                                    <span>Paused ⏸️</span>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-stone-700 text-white flex items-center gap-1.5 shadow-xs">
+                                    <span className="w-2 h-2 rounded-full bg-stone-300" />
+                                    <span>FLIGHT PAUSED</span>
                                   </span>
                                 )}
                                 {isRejected && (
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                                    <span>Review Rejected ❌</span>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-rose-600 text-white flex items-center gap-1.5 shadow-xs">
+                                    <span>REVISION REQUIRED</span>
                                   </span>
                                 )}
-                              </div>
 
-                              <h3 className="text-base font-bold text-stone-900 truncate mt-1">
-                                {camp.title}
-                              </h3>
-
-                              {isPending && (
-                                <div className="mt-1.5 p-2 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-900 flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                  <span>Payment received (${totalBudgetVal}). Submitted for Admin Review. Once approved, it will go live!</span>
-                                </div>
-                              )}
-
-                              <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5">
-                                <span className="flex items-center gap-1 font-mono">
-                                  <Timer className="w-3.5 h-3.5 text-amber-700" />
-                                  <span>{hoursLeft > 0 ? `${hoursLeft} hrs remaining` : 'Completed'}</span>
+                                <span className="text-stone-500 font-normal hidden sm:inline">&bull;</span>
+                                <span className="text-[11px] font-mono text-stone-600 font-medium">
+                                  ID: {camp.id}
                                 </span>
-                                <span>&bull;</span>
-                                <span className="font-mono">${totalBudgetVal} Budget</span>
-                                <span>&bull;</span>
-                                <a
-                                  href={camp.ctaLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-stone-700 hover:text-stone-900 underline flex items-center gap-1"
-                                >
-                                  <span>{camp.ctaLink.replace(/^https?:\/\//, '')}</span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Analytics */}
-                          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-6 w-full lg:w-auto pt-4 lg:pt-0 border-t lg:border-t-0 border-[#f0eae0]">
-                            <div className="flex items-center gap-6 text-center">
-                              <div>
-                                <div className="text-base font-bold text-stone-900 font-mono">
-                                  {(camp.impressions || 0).toLocaleString()}
-                                </div>
-                                <div className="text-[11px] text-stone-500">Impressions</div>
                               </div>
 
-                              <div>
-                                <div className="text-base font-bold text-sky-700 font-mono">
-                                  {(camp.clicks || 0).toLocaleString()}
-                                </div>
-                                <div className="text-[11px] text-stone-500">Clicks</div>
-                              </div>
-
-                              <div>
-                                <div className="text-base font-bold text-emerald-700 font-mono">
-                                  {camp.impressions && camp.impressions > 0
-                                    ? (Math.round(((camp.clicks || 0) / camp.impressions) * 100 * 10) / 10) + '%'
-                                    : '0%'}
-                                </div>
-                                <div className="text-[11px] text-stone-500">CTR</div>
+                              <div className="flex items-center gap-2 text-[11px] font-mono">
+                                {camp.paymentDetails?.transactionId && (
+                                  <span className="px-2 py-0.5 rounded bg-white/80 border border-stone-200 text-stone-700">
+                                    TXN: #{camp.paymentDetails.transactionId}
+                                  </span>
+                                )}
+                                <span className="text-stone-500">
+                                  Created {new Date(camp.createdAt).toLocaleDateString()}
+                                </span>
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
-                              {!isPending && !isRejected && (
+                            {/* Status Explanation Banner */}
+                            {isPending && (
+                              <div className="px-5 py-2.5 bg-amber-50/90 border-b border-amber-100 text-xs text-amber-900 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2">
+                                  <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                                  <span>
+                                    <strong>Payment confirmed (${totalBudgetVal} USD).</strong> Your flight is queued for editorial review. Once approved by the administrator, it starts displaying in full-screen wallpapers immediately!
+                                  </span>
+                                </div>
+                                <span className="px-2 py-0.5 rounded bg-amber-200/80 text-[10px] font-bold shrink-0">
+                                  Auto-refreshes live
+                                </span>
+                              </div>
+                            )}
+
+                            {isActive && (
+                              <div className="px-5 py-2 bg-emerald-50/80 border-b border-emerald-100 text-xs text-emerald-900 flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span>
+                                    <strong>Live in Rotation:</strong> This flight is approved and actively rotating in full-bleed across file transfer screens worldwide.
+                                  </span>
+                                </div>
+                                <span className="px-2 py-0.5 rounded bg-emerald-200/80 text-[10px] font-bold text-emerald-950 shrink-0">
+                                  100% Takeover Active
+                                </span>
+                              </div>
+                            )}
+
+                            {isRejected && (
+                              <div className="px-5 py-2.5 bg-rose-50 border-b border-rose-100 text-xs text-rose-900 flex items-center gap-2">
+                                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                                <span>
+                                  <strong>Declined by Editorial Team:</strong> {camp.reviewNotes || 'Visual did not meet resolution or clarity standards.'}
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Main Card Body */}
+                            <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                              {/* Left Thumbnail & Category (Col 4) */}
+                              <div className="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-3">
+                                <div className="relative aspect-video rounded-2xl overflow-hidden border border-[#d6cec0] bg-stone-950 group shadow-sm">
+                                  <img
+                                    src={camp.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
+                                    alt={camp.title}
+                                    onError={(e) => {
+                                      (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
+                                    }}
+                                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                  <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-transparent to-transparent pointer-events-none" />
+
+                                  {/* Badges on Thumbnail */}
+                                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold text-stone-950 bg-amber-400 uppercase shadow-xs">
+                                      {camp.badge || 'SPONSORED'}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-black/70 text-[9px] font-medium text-white backdrop-blur-xs">
+                                      {camp.category}
+                                    </span>
+                                  </div>
+
+                                  {/* Hover Preview Overlay */}
+                                  <button
+                                    onClick={() => setPreviewModalCampaign(camp)}
+                                    className="absolute inset-0 bg-black/40 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white text-xs font-bold cursor-pointer"
+                                  >
+                                    <Eye className="w-4 h-4 text-amber-300" />
+                                    <span>Preview Wallpaper</span>
+                                  </button>
+
+                                  <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[10px] text-white/90 font-mono pointer-events-none">
+                                    <span>Full-Bleed 1080p / 4K</span>
+                                    <span>{schedule?.durationLabel || `${durationHours}h Flight`}</span>
+                                  </div>
+                                </div>
+
                                 <button
-                                  onClick={() => handleToggleCampaignStatus(camp)}
-                                  className="px-3 py-2 rounded-xl bg-[#f5f1e8] hover:bg-[#ebe3d5] text-stone-800 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                  title={isPaused ? 'Resume Flight' : 'Pause Flight'}
+                                  onClick={() => setPreviewModalCampaign(camp)}
+                                  className="w-full py-2 rounded-xl bg-[#f5f1e8] hover:bg-[#ebe3d5] text-stone-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                                 >
-                                  {isPaused ? (
-                                    <>
-                                      <Play className="w-3.5 h-3.5 text-emerald-700 fill-current" />
-                                      <span>Resume</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Pause className="w-3.5 h-3.5 text-stone-700 fill-current" />
-                                      <span>Pause</span>
-                                    </>
-                                  )}
+                                  <Eye className="w-3.5 h-3.5 text-stone-700" />
+                                  <span>View Live Simulation</span>
                                 </button>
-                              )}
+                              </div>
 
-                              <button
-                                onClick={() => handleDeleteCampaign(camp.id)}
-                                className="p-2.5 rounded-xl bg-[#f5f1e8] hover:bg-rose-100 text-stone-500 hover:text-rose-700 transition-colors cursor-pointer"
-                                title="Delete Campaign"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {/* Center Flight Details & Specs (Col 5) */}
+                              <div className="lg:col-span-5 space-y-3">
+                                <div>
+                                  <div className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
+                                    <span>{camp.sponsorOrArtist}</span>
+                                    {camp.author?.handle && (
+                                      <span className="text-stone-400 font-mono">{camp.author.handle}</span>
+                                    )}
+                                  </div>
+                                  <h3 className="text-lg font-bold text-stone-900 mt-0.5 leading-snug">
+                                    {camp.title}
+                                  </h3>
+                                  {camp.tagline && (
+                                    <p className="text-xs text-stone-600 line-clamp-2 mt-1">
+                                      "{camp.tagline}"
+                                    </p>
+                                  )}
+                                </div>
+
+                                {/* Detailed Parameters Grid */}
+                                <div className="p-3 rounded-2xl bg-[#faf7f2] border border-[#e8e2d8] grid grid-cols-2 gap-2.5 text-xs">
+                                  <div>
+                                    <div className="text-[10px] text-stone-500">Flight Duration</div>
+                                    <div className="font-bold text-stone-900 mt-0.5 flex items-center gap-1 font-mono">
+                                      <Timer className="w-3 h-3 text-amber-700" />
+                                      <span>{schedule?.durationLabel || `${durationHours} Hours Flight`}</span>
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <div className="text-[10px] text-stone-500">Total Budget</div>
+                                    <div className="font-bold text-emerald-800 mt-0.5 font-mono">
+                                      ${totalBudgetVal.toLocaleString()} USD
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <div className="text-[10px] text-stone-500">Share of Voice</div>
+                                    <div className="font-bold text-stone-900 mt-0.5 flex items-center gap-1">
+                                      <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                                      <span>{schedule?.shareOfVoice || '100% Full Takeover'}</span>
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <div className="text-[10px] text-stone-500">Target Impressions</div>
+                                    <div className="font-bold text-stone-900 mt-0.5 font-mono">
+                                      {targetImpressions.toLocaleString()} views
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Target Link & Destination */}
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="text-stone-500 text-[11px]">Destination URL:</span>
+                                  <a
+                                    href={camp.ctaLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-bold text-stone-900 hover:text-amber-800 underline truncate max-w-[220px] flex items-center gap-1"
+                                  >
+                                    <span>{camp.ctaLink.replace(/^https?:\/\//, '')}</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                </div>
+                              </div>
+
+                              {/* Right Analytics & Flight Controls (Col 3) */}
+                              <div className="lg:col-span-3 p-4 rounded-2xl bg-[#faf7f2] border border-[#e8e2d8] flex flex-col justify-between gap-4">
+                                <div className="space-y-3">
+                                  <div className="text-xs font-bold text-stone-800 border-b border-[#e5dfd5] pb-1.5 flex items-center justify-between">
+                                    <span>Live Performance</span>
+                                    <BarChart3 className="w-3.5 h-3.5 text-sky-700" />
+                                  </div>
+
+                                  <div>
+                                    <div className="flex items-center justify-between text-xs">
+                                      <span className="text-stone-500">Delivered Impressions</span>
+                                      <span className="font-bold font-mono text-stone-900">
+                                        {deliveredImpressions.toLocaleString()}
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-2 rounded-full bg-stone-200 mt-1 overflow-hidden">
+                                      <div
+                                        className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                                        style={{ width: `${impressionProgress}%` }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-2 pt-1">
+                                    <div className="p-2 rounded-xl bg-white border border-[#e5dfd5] text-center">
+                                      <div className="text-[10px] text-stone-500">Direct Clicks</div>
+                                      <div className="text-base font-black text-sky-700 font-mono mt-0.5">
+                                        {clicksCount.toLocaleString()}
+                                      </div>
+                                    </div>
+
+                                    <div className="p-2 rounded-xl bg-white border border-[#e5dfd5] text-center">
+                                      <div className="text-[10px] text-stone-500">Click Rate</div>
+                                      <div className="text-base font-black text-emerald-700 font-mono mt-0.5">
+                                        {ctrVal}%
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Controls Toolbar */}
+                                <div className="space-y-2 pt-2 border-t border-[#e5dfd5]">
+                                  {!isPending && !isRejected && (
+                                    <button
+                                      onClick={() => handleToggleCampaignStatus(camp)}
+                                      className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs ${
+                                        isPaused
+                                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                          : 'bg-stone-800 hover:bg-stone-700 text-white'
+                                      }`}
+                                    >
+                                      {isPaused ? (
+                                        <>
+                                          <Play className="w-3.5 h-3.5 fill-current" />
+                                          <span>Resume Flight 🟢</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Pause className="w-3.5 h-3.5 fill-current" />
+                                          <span>Pause Flight ⏸️</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+
+                                  <div className="flex items-center gap-2">
+                                    <a
+                                      href={camp.ctaLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex-1 py-1.5 rounded-xl bg-white hover:bg-stone-100 border border-[#d6cec0] text-stone-700 text-center text-xs font-semibold flex items-center justify-center gap-1"
+                                    >
+                                      <span>Visit Link</span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+
+                                    <button
+                                      onClick={() => handleDeleteCampaign(camp.id)}
+                                      className="p-1.5 rounded-xl bg-white hover:bg-rose-50 border border-[#d6cec0] hover:border-rose-300 text-stone-500 hover:text-rose-700 transition-colors cursor-pointer"
+                                      title="Delete Flight Record"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
       </main>
+
+      {/* Interactive Full-Screen Live Wallpaper Simulation Modal */}
+      {previewModalCampaign && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md">
+          <div className="relative w-full max-w-5xl rounded-3xl overflow-hidden border border-white/20 shadow-2xl bg-stone-950 flex flex-col max-h-[90vh]">
+            {/* Modal Header Bar */}
+            <div className="px-6 py-3.5 bg-stone-900/90 border-b border-white/10 flex items-center justify-between text-white z-10 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-sm font-bold">
+                  ShareInAir Full-Screen Wallpaper Simulation
+                </span>
+                <span className="text-xs text-stone-400">
+                  ({previewModalCampaign.title})
+                </span>
+              </div>
+
+              <button
+                onClick={() => setPreviewModalCampaign(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-stone-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Live Wallpaper Takeover Simulation Area */}
+            <div className="relative flex-1 min-h-[420px] sm:min-h-[520px] overflow-hidden flex flex-col justify-between p-6 sm:p-8">
+              <img
+                src={previewModalCampaign.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
+                alt={previewModalCampaign.title}
+                className="absolute inset-0 w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/20 to-black/80 pointer-events-none" />
+
+              {/* Simulation Header */}
+              <div className="relative z-10 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full text-xs font-black text-stone-950 bg-amber-400 uppercase tracking-wider shadow-md">
+                    {previewModalCampaign.badge || 'SPONSORED'}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-black/70 text-xs text-stone-200 backdrop-blur-md">
+                    {previewModalCampaign.category}
+                  </span>
+                </div>
+
+                <div className="px-3 py-1 rounded-lg bg-black/60 text-xs font-mono text-white/90 backdrop-blur-md">
+                  Status: {previewModalCampaign.status.toUpperCase()}
+                </div>
+              </div>
+
+              {/* Simulation Center Floating File Transfer Card */}
+              <div className="relative z-10 mx-auto w-64 sm:w-80 p-5 rounded-3xl bg-stone-950/85 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-3 pointer-events-none">
+                <div className="w-10 h-10 mx-auto rounded-2xl bg-amber-400/20 text-amber-300 flex items-center justify-center">
+                  <Upload className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-white">ShareInAir Transfer Hub</h4>
+                  <p className="text-[11px] text-stone-300 mt-0.5">
+                    Clicking anywhere on background opens advertiser link
+                  </p>
+                </div>
+                <div className="px-3 py-2 rounded-xl bg-white/10 text-stone-200 text-xs font-mono">
+                  Ready to drop files
+                </div>
+              </div>
+
+              {/* Simulation Bottom Brand Takeover Bar */}
+              <div className="relative z-10 p-4 sm:p-5 rounded-2xl bg-stone-950/90 backdrop-blur-xl border border-white/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xl">
+                <div>
+                  <div className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                    {previewModalCampaign.sponsorOrArtist}
+                  </div>
+                  <h3 className="text-base font-bold text-white mt-0.5">
+                    {previewModalCampaign.title}
+                  </h3>
+                  {previewModalCampaign.tagline && (
+                    <p className="text-xs text-stone-300 mt-0.5 line-clamp-1">
+                      {previewModalCampaign.tagline}
+                    </p>
+                  )}
+                </div>
+
+                <a
+                  href={previewModalCampaign.ctaLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-2.5 rounded-xl bg-white hover:bg-stone-100 text-stone-950 text-xs font-black flex items-center gap-1.5 shadow-lg shrink-0"
+                >
+                  <span>{previewModalCampaign.ctaText || 'Visit Website'}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Cashfree Payment Checkout Modal */}
       <CashfreePaymentModal

@@ -315,10 +315,17 @@ export default function App() {
         return 'admin';
       }
       if (
+        pathname === '/promote' ||
+        pathname === '/campaigns' ||
+        pathname === '/advertiser' ||
         params.get('view') === 'advertiser-studio' ||
+        params.get('view') === 'campaigns' ||
+        params.get('view') === 'promote' ||
         params.get('view') === 'ads' ||
         params.get('view') === 'advertisement' ||
         window.location.hash === '#ads' ||
+        window.location.hash === '#campaigns' ||
+        window.location.hash === '#promote' ||
         window.location.hash === '#advertiser-studio'
       ) {
         return 'advertiser-studio';
@@ -362,10 +369,17 @@ export default function App() {
       ) {
         setViewMode('admin');
       } else if (
+        pathname === '/promote' ||
+        pathname === '/campaigns' ||
+        pathname === '/advertiser' ||
         params.get('view') === 'advertiser-studio' ||
+        params.get('view') === 'campaigns' ||
+        params.get('view') === 'promote' ||
         params.get('view') === 'ads' ||
         params.get('view') === 'advertisement' ||
         window.location.hash === '#ads' ||
+        window.location.hash === '#campaigns' ||
+        window.location.hash === '#promote' ||
         window.location.hash === '#advertiser-studio'
       ) {
         setViewMode('advertiser-studio');
