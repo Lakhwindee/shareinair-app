@@ -1080,31 +1080,14 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                               </div>
                               <div>
                                 <span className="text-xs font-bold text-stone-900 block">
-                                  Click to Upload Ad Creative (JPG, PNG, WebP)
+                                  Click to Upload 16:9 Ad Creative (JPG, PNG, WebP)
                                 </span>
                                 <span className="text-[11px] text-stone-500">
-                                  Recommended: 2560x1440 or 1920x1080 &bull; 1 Image per Booking &bull; Up to 25MB
+                                  Standard Desktop 16:9 Format &bull; 1920x1080 Full HD &bull; Up to 25MB
                                 </span>
                               </div>
                             </div>
                           )}
-
-                          {/* Direct URL Input */}
-                          <div className="pt-0.5">
-                            <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                              Or Paste Direct Image URL
-                            </label>
-                            <input
-                              type="text"
-                              value={imageUrl}
-                              onChange={(e) => {
-                                setImageUrl(e.target.value);
-                                setSelectedPresetId('url-custom');
-                              }}
-                              placeholder="https://yourbrand.com/campaign-wallpaper.jpg"
-                              className="w-full px-3 py-2 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm font-mono"
-                            />
-                          </div>
                         </div>
 
                         {/* 4. Flight Duration & Pricing Model */}

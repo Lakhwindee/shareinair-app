@@ -26,6 +26,10 @@ import {
   User,
   Calendar,
   Lock,
+  Monitor,
+  Maximize2,
+  Sliders,
+  Sparkles,
 } from 'lucide-react';
 import {
   PromotionCampaign,
@@ -67,6 +71,8 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('user_campaigns');
   const [userFilter, setUserFilter] = useState<UserFilterTab>('all');
   const [previewCampaign, setPreviewCampaign] = useState<PromotionCampaign | null>(null);
+  const [screenTestCampaign, setScreenTestCampaign] = useState<PromotionCampaign | null>(null);
+  const [showSafeZones, setShowSafeZones] = useState<boolean>(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -602,9 +608,14 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               </div>
 
               <div className="md:col-span-2 space-y-2">
-                <label className="block text-xs font-semibold text-slate-300">
-                  Full-Bleed Wallpaper Visual (Upload High-Res JPG/PNG or Enter URL) *
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-300">
+                    Full-Bleed Wallpaper Visual (Fixed 16:9 Standard Full HD) *
+                  </label>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                    16:9 Auto-Calibrated
+                  </span>
+                </div>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
@@ -621,17 +632,19 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
                     className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                   >
                     <Upload className="w-4 h-4" />
-                    <span>{isUploadingImage ? 'Uploading Visual...' : 'Upload Image File'}</span>
+                    <span>{isUploadingImage ? 'Uploading & Fitting 16:9 Visual...' : (imageUrl ? 'Change Wallpaper File' : 'Upload 16:9 Image File')}</span>
                   </button>
 
-                  <input
-                    type="url"
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                    placeholder="Or paste direct image URL (https://...)"
-                    required
-                    className="flex-1 px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono"
-                  />
+                  {imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setImageUrl('')}
+                      className="px-3 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  )}
                 </div>
 
                 {uploadError && (
@@ -639,15 +652,18 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
                 )}
 
                 {imageUrl && (
-                  <div className="relative h-36 rounded-xl overflow-hidden border border-slate-800 mt-2 bg-slate-950">
+                  <div className="relative h-40 rounded-xl overflow-hidden border border-slate-800 mt-2 bg-slate-950">
                     <img
                       src={imageUrl}
                       alt="Preview"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-3">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end justify-between p-3">
                       <span className="text-[11px] text-slate-200 font-mono truncate">
                         Preview: {title || 'Untitled'} &bull; {sponsor}
+                      </span>
+                      <span className="text-[10px] text-emerald-400 font-mono bg-black/60 px-2 py-0.5 rounded">
+                        1920x1080 16:9
                       </span>
                     </div>
                   </div>
@@ -907,6 +923,17 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
                           {/* 5. Moderation Actions */}
                           <td className="px-5 py-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
+                              {/* Test Live Screen Fit button */}
+                              <button
+                                type="button"
+                                onClick={() => setScreenTestCampaign(camp)}
+                                className="px-2.5 py-1.5 bg-indigo-600/25 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-indigo-500/40 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                                title="Test on screen & inspect safe zones and text clearance before approval"
+                              >
+                                <Monitor className="w-3.5 h-3.5 text-indigo-400" />
+                                <span>Test on Screen</span>
+                              </button>
+
                               {/* Preview visual button */}
                               <button
                                 type="button"
@@ -1346,7 +1373,21 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
 
             {/* Modal Footer Review Controls */}
             <div className="px-6 py-4 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Dedicated Test on Screen button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScreenTestCampaign(previewCampaign);
+                    setPreviewCampaign(null);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer"
+                  title="Test on screen & inspect safe zones and text clearance"
+                >
+                  <Monitor className="w-4 h-4 text-indigo-200" />
+                  <span>Test on Live Screen ➔</span>
+                </button>
+
                 {previewCampaign.status === 'pending_approval' || (previewCampaign.status as string) === 'pending' ? (
                   <>
                     <button
@@ -1355,7 +1396,7 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
                       className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
-                      <span>Approve & Launch Flight Live ➔</span>
+                      <span>Approve & Launch Flight Live</span>
                     </button>
 
                     <button
@@ -1408,6 +1449,200 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ================= SCREEN FIT & SAFE-ZONE INSPECTOR MODAL ================= */}
+      {screenTestCampaign && (
+        <div
+          id="screen-fit-inspector-modal"
+          className="fixed inset-0 z-[100] bg-black flex flex-col select-none animate-in fade-in duration-200"
+        >
+          {/* Top Inspector Control Bar */}
+          <header className="relative z-30 px-4 py-3 bg-slate-950/90 backdrop-blur-xl border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-white">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-400">
+                <Monitor className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-black text-white">
+                    Screen Fit & Safe-Zone Inspector
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold">
+                    16:9 Full Screen
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Testing visual for <strong>{screenTestCampaign.title}</strong> &bull; {screenTestCampaign.sponsorOrArtist}
+                </p>
+              </div>
+            </div>
+
+            {/* Inspector Controls */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSafeZones((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                  showSafeZones
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
+                    : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Safe Zones & Text Clearance: {showSafeZones ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {/* Direct Moderation from Inspector */}
+              {(screenTestCampaign.status === 'pending_approval' || (screenTestCampaign.status as string) === 'pending') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleApproveCampaign(screenTestCampaign);
+                      setScreenTestCampaign(null);
+                    }}
+                    className="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Approve & Launch Live ➔</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleRejectCampaign(screenTestCampaign);
+                      setScreenTestCampaign(null);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-xs flex items-center gap-1 transition-all cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Reject</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setScreenTestCampaign(null)}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer ml-2"
+                title="Exit Screen Fit Inspector"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </header>
+
+          {/* Full Screen Live Simulation Viewport */}
+          <main className="relative flex-1 w-full overflow-hidden bg-stone-950 flex flex-col justify-between p-6 sm:p-10 lg:p-16">
+            {/* Full-Bleed 16:9 Wallpaper Background */}
+            <img
+              src={screenTestCampaign.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER}
+              alt={screenTestCampaign.title}
+              onError={(e) => {
+                (e.target as HTMLImageElement).src = FALLBACK_CAMPAIGN_WALLPAPER;
+              }}
+              className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+            />
+            <div className="absolute inset-0 bg-black/25 pointer-events-none" />
+
+            {/* Top Bar Simulation */}
+            <div className="relative z-10 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-xl bg-black/65 backdrop-blur-md text-white text-xs font-bold border border-white/10">
+                  {screenTestCampaign.category}
+                </span>
+                {showSafeZones && (
+                  <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/30 text-emerald-300 text-[10px] font-mono border border-emerald-400/40 backdrop-blur-md">
+                    ✓ 100% 16:9 Screen Fit
+                  </span>
+                )}
+              </div>
+
+              {showSafeZones && (
+                <div className="px-3 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-amber-500/40 text-amber-300 text-[11px] font-mono flex items-center gap-1.5 shadow-lg">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Check: Artwork text should remain visible outside safe zones</span>
+                </div>
+              )}
+            </div>
+
+            {/* Middle Section: LEFT SAFE ZONE (Headline & Story) vs RIGHT SAFE ZONE (Docked Sharing Box) */}
+            <div className="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-8 my-auto w-full max-w-none">
+              {/* Left Side: Campaign Headline & Description */}
+              <div
+                className={`flex-1 max-w-xl transition-all rounded-3xl p-6 ${
+                  showSafeZones
+                    ? 'border-2 border-dashed border-emerald-400/70 bg-emerald-950/30 backdrop-blur-sm shadow-[0_0_20px_rgba(52,211,153,0.2)]'
+                    : ''
+                }`}
+              >
+                {showSafeZones && (
+                  <div className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-500 text-stone-950 text-[10px] font-black uppercase tracking-wider">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Left Safe Zone: Headline & Description Overlay</span>
+                  </div>
+                )}
+                <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.1] drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]">
+                  {screenTestCampaign.title}
+                </h1>
+                <p className="text-base sm:text-lg text-slate-100 font-serif italic mt-3 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] max-w-lg">
+                  &ldquo;{screenTestCampaign.tagline || screenTestCampaign.description || 'Official brand story presentation on ShareInAir.'}&rdquo;
+                </p>
+              </div>
+
+              {/* Right Side: Docked Sharing Module */}
+              <div
+                className={`shrink-0 w-full sm:w-[320px] transition-all rounded-3xl p-6 ${
+                  showSafeZones
+                    ? 'border-2 border-dashed border-sky-400/70 bg-sky-950/30 backdrop-blur-sm shadow-[0_0_20px_rgba(56,189,248,0.2)]'
+                    : ''
+                }`}
+              >
+                {showSafeZones && (
+                  <div className="mb-2.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-sky-400 text-stone-950 text-[10px] font-black uppercase tracking-wider">
+                    <Lock className="w-3 h-3" />
+                    <span>Right Safe Zone: Room Transfer Box</span>
+                  </div>
+                )}
+                <div className="p-6 rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    ShareInAir Room
+                  </div>
+                  <div className="px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-2xl font-black text-sky-400 tracking-widest">
+                    482 937
+                  </div>
+                  <button
+                    type="button"
+                    className="w-full py-2.5 rounded-xl bg-sky-500 text-stone-950 font-black text-xs shadow-md"
+                  >
+                    Enter Room ➔
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Bar: Brand & CTA */}
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-white/15">
+              <div className="text-xs text-white drop-shadow-md">
+                <span className="font-bold">{screenTestCampaign.author?.name || screenTestCampaign.sponsorOrArtist}</span> &bull;{' '}
+                <span className="text-slate-300">{screenTestCampaign.ctaLink}</span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <a
+                  href={screenTestCampaign.ctaLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-2.5 rounded-xl bg-white hover:bg-stone-100 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-xl shrink-0"
+                >
+                  <span>{screenTestCampaign.ctaText || 'Explore Drop'}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          </main>
         </div>
       )}
     </div>
