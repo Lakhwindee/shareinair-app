@@ -138,7 +138,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
   const [category, setCategory] = useState(initialDraft?.category || CATEGORIES[0]);
   const [ctaText, setCtaText] = useState(initialDraft?.ctaText || 'Explore Drop');
   const [ctaLink, setCtaLink] = useState(initialDraft?.ctaLink || 'https://');
-  const [badgeText, setBadgeText] = useState('SPONSORED');
+  const [badgeText, setBadgeText] = useState('FEATURED');
   const [wallpapers, setWallpapers] = useState<WallpaperPreset[]>(() => initialStoredWallpapers);
   const [imageUrl, setImageUrl] = useState<string>(() => {
     if (initialDraft?.imageUrl) return initialDraft.imageUrl;
@@ -491,7 +491,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
       },
       ctaText: ctaText.trim() || 'Visit Website',
       ctaLink: ctaLink.trim().startsWith('http') ? ctaLink.trim() : `https://${ctaLink.trim()}`,
-      badge: badgeText.trim().toUpperCase() || 'SPONSORED',
+      badge: badgeText.trim().toUpperCase() || 'FEATURED',
       imageUrl: finalImageUrl,
       isUserCreated: true,
       status: 'pending_approval',
@@ -797,57 +797,41 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                       {/* Left Column: Form Fields & Flight Planning */}
                       <div className="lg:col-span-7 space-y-5">
-                        {/* 1. Brand & Headline */}
+                        {/* 1. Brand & Headline (Optional) */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-xs font-bold text-stone-700 mb-1.5">
-                              Brand / Advertiser Name *
+                              Brand / Advertiser Name <span className="text-[10px] font-normal text-stone-500">(Optional)</span>
                             </label>
                             <input
                               id="input-campaign-brand"
                               type="text"
-                              required
                               value={brandName}
                               onChange={(e) => setBrandName(e.target.value)}
                               placeholder="e.g. Nike, Figma, Polestar, Apple"
-                              className={`w-full px-3.5 py-2.5 rounded-xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
-                                hasAttemptedSubmit && !brandName.trim()
-                                  ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
-                                  : 'border-[#d6cec0] focus:border-stone-900 focus:ring-1 focus:ring-stone-900'
-                              }`}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 focus:ring-1 focus:ring-stone-900 shadow-sm"
                             />
-                            {hasAttemptedSubmit && !brandName.trim() && (
-                              <p className="text-[11px] font-bold text-rose-600 mt-1">Brand name is required.</p>
-                            )}
                           </div>
 
                           <div>
                             <label className="block text-xs font-bold text-stone-700 mb-1.5">
-                              Campaign Title / Headline *
+                              Campaign Title / Headline <span className="text-[10px] font-normal text-stone-500">(Optional - Left Side)</span>
                             </label>
                             <input
                               id="input-campaign-title"
                               type="text"
-                              required
                               value={campaignTitle}
                               onChange={(e) => setCampaignTitle(e.target.value)}
                               placeholder="e.g. Pure Electric Performance: Polestar 4"
-                              className={`w-full px-3.5 py-2.5 rounded-xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
-                                hasAttemptedSubmit && !campaignTitle.trim()
-                                  ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
-                                  : 'border-[#d6cec0] focus:border-stone-900 focus:ring-1 focus:ring-stone-900'
-                              }`}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 focus:ring-1 focus:ring-stone-900 shadow-sm"
                             />
-                            {hasAttemptedSubmit && !campaignTitle.trim() && (
-                              <p className="text-[11px] font-bold text-rose-600 mt-1">Campaign headline is required.</p>
-                            )}
                           </div>
 
                           {/* Dedicated Campaign Description / Story Column */}
-                          <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2">
+                          <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2 col-span-1 sm:col-span-2">
                             <div className="flex items-center justify-between gap-2">
                               <label className="block text-xs font-bold text-stone-900">
-                                Campaign Description / Information
+                                Campaign Description / Story <span className="text-[10px] font-normal text-stone-500">(Optional)</span>
                               </label>
                             </div>
                             <p className="text-[11px] text-stone-600">
@@ -1380,7 +1364,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                             <div className="relative z-10 p-2.5 rounded-xl bg-stone-950/90 backdrop-blur-md border border-white/10 flex items-center justify-between gap-2 shadow-xl">
                               <div className="min-w-0">
                                 <div className="text-[9px] font-bold text-white truncate">
-                                  {brandName || 'Brand / Sponsor'}
+                                  {brandName || 'Brand / Advertiser'}
                                 </div>
                                 <p className="text-[8px] text-stone-300 truncate mt-0.5">
                                   {campaignTitle || 'Campaign Headline'} &bull;{' '}

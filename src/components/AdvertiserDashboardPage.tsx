@@ -199,7 +199,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
   const [category, setCategory] = useState(initialDraft?.category || CATEGORIES[0]);
   const [ctaText, setCtaText] = useState(initialDraft?.ctaText || 'Explore Drop');
   const [ctaLink, setCtaLink] = useState(initialDraft?.ctaLink || 'https://');
-  const [badgeText, setBadgeText] = useState('SPONSORED');
+  const [badgeText, setBadgeText] = useState('FEATURED');
   const [wallpapers, setWallpapers] = useState<WallpaperPreset[]>(() => initialStoredWallpapers);
   const [imageUrl, setImageUrl] = useState<string>(() => {
     if (initialDraft?.imageUrl) return initialDraft.imageUrl;
@@ -504,20 +504,10 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
     e.preventDefault();
     setHasAttemptedSubmit(true);
 
-    if (!brandName.trim()) {
-      onShowToast('Missing Brand Name', 'Please specify your brand or advertiser name', 'error');
-      return;
-    }
-
-    if (!campaignTitle.trim()) {
-      onShowToast('Missing Headline', 'Please specify a campaign headline for the wallpaper', 'error');
-      return;
-    }
-
     if (!ctaLink.trim() || !ctaLink.includes('.')) {
       onShowToast(
-        'Missing Destination Link',
-        'Please enter a valid website link (e.g. https://brand.com)',
+        'Destination Website Link Required *',
+        'Please enter a valid website link (e.g. https://yourbrand.com)',
         'error'
       );
       return;
@@ -531,7 +521,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
         : '';
 
     if (!finalImageUrl) {
-      onShowToast('Visual Artwork Required', 'Please upload or select a brand wallpaper image before proceeding to payment', 'error');
+      onShowToast('Visual Wallpaper Required *', 'Please upload your 16:9 brand wallpaper visual before proceeding to payment', 'error');
       return;
     }
 
@@ -584,7 +574,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       },
       ctaText: ctaText.trim() || 'Visit Website',
       ctaLink: ctaLink.trim().startsWith('http') ? ctaLink.trim() : `https://${ctaLink.trim()}`,
-      badge: badgeText.trim().toUpperCase() || 'SPONSORED',
+      badge: badgeText.trim().toUpperCase() || 'FEATURED',
       imageUrl: finalImageUrl,
       imageUrls: imageUrls.length > 0 ? imageUrls : [finalImageUrl],
       isUserCreated: true,
@@ -919,44 +909,28 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Brand / Advertiser Name *
+                          Brand / Advertiser Name <span className="text-[10px] font-normal text-stone-500">(Optional)</span>
                         </label>
                         <input
                           type="text"
-                          required
                           value={brandName}
                           onChange={(e) => setBrandName(e.target.value)}
                           placeholder="e.g. Nike, Figma, Apple, Spotify"
-                          className={`w-full px-4 py-3 rounded-2xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
-                            hasAttemptedSubmit && !brandName.trim()
-                              ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
-                              : 'border-[#d6cec0] focus:border-stone-900'
-                          }`}
+                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
                         />
-                        {hasAttemptedSubmit && !brandName.trim() && (
-                          <p className="text-[11px] font-bold text-rose-600 mt-1">Brand name is required.</p>
-                        )}
                       </div>
 
                       <div>
                         <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Campaign Headline / Title * (Displayed on Left Side)
+                          Campaign Headline / Title <span className="text-[10px] font-normal text-stone-500">(Optional - Displayed on Left Side)</span>
                         </label>
                         <input
                           type="text"
-                          required
                           value={campaignTitle}
                           onChange={(e) => setCampaignTitle(e.target.value)}
                           placeholder="e.g. Polestar 4: Electric SUV Coupé"
-                          className={`w-full px-4 py-3 rounded-2xl bg-white border text-stone-900 placeholder-stone-400 text-sm focus:outline-none shadow-sm ${
-                            hasAttemptedSubmit && !campaignTitle.trim()
-                              ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/10 focus:border-rose-600'
-                              : 'border-[#d6cec0] focus:border-stone-900'
-                          }`}
+                          className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-sm focus:outline-none focus:border-stone-900 shadow-sm"
                         />
-                        {hasAttemptedSubmit && !campaignTitle.trim() && (
-                          <p className="text-[11px] font-bold text-rose-600 mt-1">Campaign headline is required.</p>
-                        )}
                         <p className="text-[10px] text-stone-500 mt-1">
                           Displayed as the large prominent title on the <strong>Left Side</strong> of the transfer screen.
                         </p>
@@ -968,7 +942,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
                           <Sparkles className="w-4 h-4 text-amber-600" />
-                          <span>Campaign Description & Tagline Story *</span>
+                          <span>Campaign Description & Tagline Story <span className="text-[10px] font-normal text-stone-500">(Optional)</span></span>
                         </label>
                       </div>
                       <p className="text-[11px] text-stone-600">
