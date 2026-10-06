@@ -132,9 +132,30 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
   return (
     <div
       id="home-hero-section"
-      className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 lg:py-12 flex flex-col lg:flex-row items-center lg:items-start justify-between gap-8 lg:gap-12"
+      className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 lg:py-12 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-12"
     >
-      {/* ==================== LEFT: FLOATING TRANSFER MODULE ==================== */}
+      {/* ==================== LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) ==================== */}
+      <div className="hidden lg:flex flex-1 flex-col justify-center max-w-xl self-center pb-4 xl:pb-8 text-left">
+        <motion.div
+          key={currentCampaign.id}
+          initial={{ opacity: 0, x: -20 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.4 }}
+          className="flex flex-col items-start gap-3"
+        >
+          {/* Big Editorial Headline */}
+          <h1 className="text-4xl xl:text-5xl 2xl:text-6xl font-black text-white tracking-tight leading-[1.15] drop-shadow-2xl max-w-lg">
+            {currentCampaign.title}
+          </h1>
+
+          {/* Subtitle / Quote */}
+          <p className="text-base sm:text-lg text-slate-100 leading-relaxed font-serif italic max-w-md drop-shadow-md">
+            &ldquo;{currentCampaign.tagline}&rdquo;
+          </p>
+        </motion.div>
+      </div>
+
+      {/* ==================== RIGHT: FLOATING TRANSFER & ROOM CODE MODULE ==================== */}
       <motion.div
         initial={{ opacity: 0, y: 15, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -143,7 +164,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         onDragOver={handleCardDragOver}
         onDragLeave={handleCardDragLeave}
         onDrop={handleCardDrop}
-        className={`w-full max-w-md lg:max-w-[440px] xl:max-w-[460px] shrink-0 bg-slate-900/35 sm:bg-slate-900/40 backdrop-blur-2xl border transition-all duration-300 rounded-3xl p-5 sm:p-7 shadow-2xl relative overflow-hidden ${
+        className={`w-full max-w-md lg:max-w-[440px] xl:max-w-[460px] shrink-0 bg-slate-900/40 sm:bg-slate-900/45 backdrop-blur-2xl border transition-all duration-300 rounded-3xl p-5 sm:p-7 shadow-2xl relative overflow-hidden ${
           isDragOverCard
             ? 'border-cyan-400 ring-4 ring-cyan-500/30 scale-[1.01] bg-slate-900/80'
             : 'border-white/20 hover:border-white/30 shadow-black/70'
@@ -395,60 +416,6 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
           </div>
         )}
       </motion.div>
-
-      {/* ==================== RIGHT: EDITORIAL SPOTLIGHT CANVAS (DESKTOP) ==================== */}
-      <div className="hidden lg:flex flex-1 flex-col justify-end max-w-xl self-end pb-4 xl:pb-8 text-right">
-        <motion.div
-          key={currentCampaign.id}
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.4 }}
-          className="flex flex-col items-end gap-3"
-        >
-          {/* Badge & Sponsor */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/70 border border-white/10 backdrop-blur-md text-xs font-semibold text-white shadow-lg">
-            <span
-              className="w-2 h-2 rounded-full animate-pulse"
-              style={{ backgroundColor: currentCampaign.accentColor }}
-            />
-            <span>{currentCampaign.badge}</span>
-            <span className="text-slate-400">&bull;</span>
-            <span className="text-cyan-300">{currentCampaign.sponsorOrArtist}</span>
-          </div>
-
-          {/* Big Editorial Headline */}
-          <h1 className="text-4xl xl:text-5xl font-extrabold text-white tracking-tight leading-tight drop-shadow-lg max-w-lg">
-            {currentCampaign.title}
-          </h1>
-
-          {/* Subtitle / Quote */}
-          <p className="text-base text-slate-200 leading-relaxed font-serif italic max-w-md drop-shadow">
-            &ldquo;{currentCampaign.tagline}&rdquo;
-          </p>
-
-          {/* Actions & Next wallpaper */}
-          <div className="mt-2 flex items-center gap-3">
-            <button
-              id="btn-desktop-explore-story"
-              onClick={onOpenStory}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold backdrop-blur-md border border-white/20 hover:border-white/40 transition-all cursor-pointer shadow-lg"
-            >
-              <Eye className="w-3.5 h-3.5 text-cyan-300" />
-              <span>Explore Campaign Story</span>
-            </button>
-
-            <button
-              id="btn-desktop-next-wallpaper"
-              onClick={onNextWallpaper}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-950/60 hover:bg-slate-900/80 text-slate-300 hover:text-white text-xs font-medium backdrop-blur-md border border-slate-700/60 transition-colors cursor-pointer"
-              title="Next Wallpaper"
-            >
-              <span>Next</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </motion.div>
-      </div>
 
       {/* Mobile Campaign Pill (Only shown on small screens) */}
       <div className="lg:hidden w-full max-w-md">

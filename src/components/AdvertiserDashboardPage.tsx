@@ -188,6 +188,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
   // Form State for creating a campaign
   const [brandName, setBrandName] = useState('');
   const [campaignTitle, setCampaignTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [tagline, setTagline] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [ctaText, setCtaText] = useState('Explore Drop');
@@ -500,8 +501,8 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
       subtitle: `${effectiveDays} Day Full-Screen Takeover (${currentFlight.shareOfVoice})`,
       sponsorOrArtist: brandName.trim(),
       category,
-      tagline: tagline.trim() || `Official brand presentation by ${brandName.trim()}.`,
-      description: `Premium full-screen takeover flight running for ${effectiveHours} hours on AirShare. Target: ${estimatedImpressions.toLocaleString()} views.`,
+      tagline: description.trim() || tagline.trim() || `Official brand presentation by ${brandName.trim()}.`,
+      description: description.trim() || tagline.trim() || `Premium full-screen takeover flight running for ${effectiveHours} hours on AirShare. Target: ${estimatedImpressions.toLocaleString()} views.`,
       author: {
         name: currentUser?.displayName || brandName.trim(),
         handle: `@${(currentUser?.displayName || brandName).trim().toLowerCase().replace(/[^a-z0-9]/g, '')}`,
@@ -866,7 +867,7 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                       <div>
                         <label className="block text-xs font-bold text-stone-800 mb-1.5">
-                          Campaign Headline / Title *
+                          Campaign Headline / Title * (Displayed on Left Side)
                         </label>
                         <input
                           type="text"
@@ -883,6 +884,39 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         {hasAttemptedSubmit && !campaignTitle.trim() && (
                           <p className="text-[11px] font-bold text-rose-600 mt-1">Campaign headline is required.</p>
                         )}
+                        <p className="text-[10px] text-stone-500 mt-1">
+                          Displayed as the large prominent title on the <strong>Left Side</strong> of the transfer screen.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Dedicated Campaign Description & Story Column */}
+                    <div className="p-4 rounded-3xl bg-[#fcfbfa] border border-[#e5dfd5] space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                          <Sparkles className="w-4 h-4 text-amber-600" />
+                          <span>Campaign Description & Tagline Story * (Left-Side Subtitle)</span>
+                        </label>
+                        <span className="text-[10px] font-bold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">
+                          Left Side Display
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-stone-600">
+                        Write your brand story or message here. This will be showcased directly beneath your headline on the left side of the live screen.
+                      </p>
+                      <textarea
+                        rows={3}
+                        value={description || tagline}
+                        onChange={(e) => {
+                          setDescription(e.target.value);
+                          setTagline(e.target.value);
+                        }}
+                        placeholder="e.g. Discover the untamed majesty of glacial mountain ranges beneath soft golden cloudscapes."
+                        className="w-full px-4 py-3 rounded-2xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm leading-relaxed"
+                      />
+                      <div className="flex items-center justify-between text-[10px] text-stone-500">
+                        <span>Tip: Keep it inspiring and under 25 words for maximum visual appeal.</span>
+                        <span className="font-mono">{(description || tagline).length}/250 chars</span>
                       </div>
                     </div>
 
@@ -1347,19 +1381,27 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                       </div>
                     </div>
 
-                    {/* Interactive Live Wallpaper Simulation */}
+                    {/* Interactive Live Wallpaper Simulation & Screen Layout Guide */}
                     <div className="p-5 rounded-3xl bg-white border border-[#e5dfd5] shadow-sm space-y-3">
                       <div className="flex items-center justify-between text-xs font-bold text-stone-900">
                         <span className="flex items-center gap-1.5">
                           <Eye className="w-4 h-4 text-amber-700" />
-                          <span>Interactive Wallpaper Simulation</span>
+                          <span>Live Screen Layout Guide (Real-time Preview)</span>
                         </span>
-                        <span className="text-[10px] text-stone-500 font-normal">
-                          Full-Bleed View
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          100% Live Mockup
                         </span>
                       </div>
 
-                      <div className="relative w-full h-64 rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-3.5">
+                      {/* Informational Visual Guide Bar */}
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                        <div>
+                          <strong>Live Screen Display:</strong> Your <strong>Headline & Story Description</strong> will be prominently showcased on the <strong>Left Side</strong>, while the ShareInAir <strong>Room Code Box</strong> is docked on the <strong>Right Side</strong>.
+                        </div>
+                      </div>
+
+                      <div className="relative w-full h-72 rounded-2xl overflow-hidden border border-[#d6cec0] shadow-xl bg-stone-950 flex flex-col justify-between p-4">
                         {imageUrl ? (
                           <img
                             src={imageUrl}
@@ -1380,40 +1422,58 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                             </span>
                           </div>
                         )}
-                        <div className="absolute inset-0 bg-gradient-to-b from-stone-950/70 via-stone-950/20 to-stone-950/80 pointer-events-none" />
+                        <div className="absolute inset-0 bg-gradient-to-b from-stone-950/40 via-transparent to-stone-950/70 pointer-events-none" />
 
-                        {/* Top Badge */}
+                        {/* Top Bar with Brand & Duration */}
                         <div className="relative z-10 flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
                             <span className="px-2 py-0.5 rounded-full text-[9px] font-bold text-stone-950 bg-amber-400 uppercase tracking-wider shadow-sm">
                               {badgeText || 'SPONSORED'}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-black/60 text-[9px] text-stone-200">
+                            <span className="px-2 py-0.5 rounded bg-black/60 text-[9px] text-stone-200 backdrop-blur-xs">
                               {category}
                             </span>
                           </div>
-                          <div className="text-[9px] text-white/80 font-mono bg-black/40 px-2 py-0.5 rounded backdrop-blur-md">
+                          <div className="text-[9px] text-white/90 font-mono bg-black/50 px-2 py-0.5 rounded backdrop-blur-md">
                             {effectiveHours}h Flight · 100% Takeover
                           </div>
                         </div>
 
-                        {/* Center Box Mock */}
-                        <div className="relative z-10 mx-auto w-36 p-2 rounded-xl bg-stone-950/80 backdrop-blur-md border border-white/10 text-center shadow-lg pointer-events-none">
-                          <div className="text-[10px] font-bold text-white">Send Files</div>
-                          <div className="text-[8px] text-stone-400 mt-0.5">
-                            Click wallpaper to visit URL
+                        {/* Middle Dual Section: LEFT (Headline & Description) | RIGHT (Docked Transfer Window) */}
+                        <div className="relative z-10 flex items-center justify-between gap-3 my-auto">
+                          {/* Left Column: Client's Headline & Description */}
+                          <div className="w-1/2 flex flex-col items-start text-left gap-1 pr-1">
+                            <span className="text-[8px] font-bold uppercase tracking-wider text-cyan-300 bg-black/50 px-1.5 py-0.2 rounded">
+                              Left Side Display
+                            </span>
+                            <h4 className="text-sm sm:text-base font-black text-white leading-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] line-clamp-2">
+                              {campaignTitle || 'Your Campaign Headline'}
+                            </h4>
+                            <p className="text-[9px] sm:text-[10px] text-slate-100 font-serif italic line-clamp-2 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] leading-tight">
+                              &ldquo;{description || tagline || 'Your campaign description & story will be showcased here.'}&rdquo;
+                            </p>
+                          </div>
+
+                          {/* Right Column: Docked File Sharing & Room Code Box */}
+                          <div className="w-[125px] shrink-0 p-2.5 rounded-xl bg-slate-900/60 backdrop-blur-md border border-white/20 text-center shadow-xl space-y-1.5">
+                            <div className="text-[8px] font-bold text-white/90">ShareInAir Room</div>
+                            <div className="p-1 rounded-md bg-black/40 font-mono text-[9px] text-cyan-300 font-bold tracking-wider border border-white/10">
+                              PIN: 482937
+                            </div>
+                            <div className="py-0.5 rounded bg-sky-500/80 text-[8px] font-bold text-white">
+                              Enter Room ➔
+                            </div>
                           </div>
                         </div>
 
                         {/* Bottom Bar Mock */}
-                        <div className="relative z-10 p-2.5 rounded-xl bg-stone-950/90 backdrop-blur-md border border-white/10 flex items-center justify-between gap-2 shadow-xl">
+                        <div className="relative z-10 p-2 rounded-xl bg-stone-950/80 backdrop-blur-md border border-white/10 flex items-center justify-between gap-2 shadow-xl">
                           <div className="min-w-0">
                             <div className="text-[9px] font-bold text-white truncate">
-                              {brandName || 'Brand / Sponsor'}
+                              {brandName || 'Brand / Advertiser'}
                             </div>
-                            <p className="text-[8px] text-stone-300 truncate mt-0.5">
-                              {campaignTitle || 'Campaign Headline'} &bull;{' '}
-                              {tagline || 'Experience the vision.'}
+                            <p className="text-[8px] text-stone-300 truncate font-mono">
+                              {ctaLink && ctaLink.includes('.') ? ctaLink : 'https://yourbrand.com'}
                             </p>
                           </div>
 

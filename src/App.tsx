@@ -80,7 +80,8 @@ import { ShareInAirLogo } from './components/ShareInAirLogo';
 import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } from './utils/memberUtils';
 import { generateRoomCode } from './utils/codeUtils';
 import { UserProfile } from './types';
-import { Crown } from 'lucide-react';
+import { Crown, Eye, ChevronRight, Megaphone, Sparkles } from 'lucide-react';
+import { getAllActiveCampaigns, PromotionCampaign, syncCampaignsFromServer } from './data/promotions';
 
 // Smooth step transition preset
 const stepTransitionVariants: Variants = {
@@ -1066,6 +1067,39 @@ export default function App() {
   // ShareInAir Promotion Background state
   const [activeCampaignIndex, setActiveCampaignIndex] = useState(0);
   const [isPausedCampaigns, setIsPausedCampaigns] = useState(false);
+  const [campaignsList, setCampaignsList] = useState<PromotionCampaign[]>(() => getAllActiveCampaigns());
+  const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
+
+  useEffect(() => {
+    syncCampaignsFromServer().then(() => {
+      setCampaignsList(getAllActiveCampaigns());
+    }).catch(() => {});
+
+    const handleUpdate = () => {
+      setCampaignsList(getAllActiveCampaigns());
+    };
+
+    window.addEventListener('shareinair_campaigns_updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+    window.addEventListener('focus', handleUpdate);
+
+    return () => {
+      window.removeEventListener('shareinair_campaigns_updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
+      window.removeEventListener('focus', handleUpdate);
+    };
+  }, []);
+
+  const currentHeroCampaign =
+    campaignsList[activeCampaignIndex % Math.max(1, campaignsList.length)] ||
+    campaignsList[0] ||
+    getAllActiveCampaigns()[0];
+
+  const handleNextHeroWallpaper = () => {
+    if (campaignsList.length > 0) {
+      setActiveCampaignIndex((prev) => (prev + 1) % campaignsList.length);
+    }
+  };
 
   // Online / Offline Internet connection detection
   const [isOnline, setIsOnline] = useState<boolean>(() => {
@@ -4205,6 +4239,9 @@ export default function App() {
       onCampaignChange={setActiveCampaignIndex}
       isPausedCampaigns={isPausedCampaigns}
       onTogglePauseCampaigns={() => setIsPausedCampaigns((prev) => !prev)}
+      isStoryOpen={isStoryModalOpen}
+      onOpenStory={() => setIsStoryModalOpen(true)}
+      onCloseStory={() => setIsStoryModalOpen(false)}
       isExternalModalOpen={showCashfreeModal || showPricingModal}
       onOpenCampaignStudio={() => {
         try {
@@ -4378,50 +4415,74 @@ export default function App() {
         <main className="flex-1 min-h-0 flex flex-col relative z-20 overflow-y-auto">
           <AnimatePresence mode="wait">
             {step === 'folder' ? (
-              /* STEP 2: Sharing room folder positioned right below top header */
+              /* STEP 2: Sharing room folder positioned on the right on desktop, with campaign spotlight on the left */
               <motion.div
                 key="folder-step"
                 variants={stepTransitionVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="w-full flex-1 flex flex-col items-center justify-start overflow-y-auto pt-1 sm:pt-2"
+                className="w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <div className="w-full flex-1 flex flex-col items-center justify-start">
-                  <SharingRoomFolderStep
-                    isPro={isPro}
-                    onOpenFolder={() => {
-                      const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
-                      if (!isPro && hasActiveRoom) {
-                        setShowPricingModal(true);
-                        addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
-                        return;
-                      }
-                      setGeneratedCode('');
-                      setStep('code');
-                    }}
-                    onCreateNewRoom={() => {
-                      const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
-                      if (!isPro && hasActiveRoom) {
-                        setShowPricingModal(true);
-                        addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
-                        return;
-                      }
-                      setGeneratedCode('');
-                      setStep('code');
-                    }}
-                    onOpenPricing={() => setShowPricingModal(true)}
-                    activeRoom={activeRoom}
-                    hostedRooms={hostedRooms}
-                    userRole={userRole}
-                    onResumeRoom={handleResumeRoom}
-                    onEndSession={handleTryEndSession}
-                    onEndAllSessions={handleTryEndAllSessions}
-                  />
+                <div className="w-full max-w-7xl mx-auto flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-12 flex-1 my-auto">
+                  {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
+                  <div className="hidden lg:flex flex-1 flex-col justify-center max-w-xl self-center pb-4 text-left">
+                    <motion.div
+                      key={currentHeroCampaign.id}
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.35 }}
+                      className="flex flex-col items-start gap-3"
+                    >
+                      {/* Big Editorial Headline */}
+                      <h1 className="text-4xl xl:text-5xl 2xl:text-6xl font-black text-white tracking-tight leading-[1.12] drop-shadow-2xl max-w-lg">
+                        {currentHeroCampaign.title}
+                      </h1>
+
+                      {/* Subtitle / Quote */}
+                      <p className="text-base sm:text-lg text-slate-100 leading-relaxed font-serif italic max-w-md drop-shadow-md">
+                        &ldquo;{currentHeroCampaign.tagline}&rdquo;
+                      </p>
+                    </motion.div>
+                  </div>
+
+                  {/* RIGHT: SHARING ROOM FOLDER MODULE (RIGHT-DOCKED ON DESKTOP) */}
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto">
+                    <SharingRoomFolderStep
+                      isPro={isPro}
+                      onOpenFolder={() => {
+                        const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
+                        if (!isPro && hasActiveRoom) {
+                          setShowPricingModal(true);
+                          addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
+                          return;
+                        }
+                        setGeneratedCode('');
+                        setStep('code');
+                      }}
+                      onCreateNewRoom={() => {
+                        const hasActiveRoom = Boolean(activeRoom && !activeRoom.isEnded);
+                        if (!isPro && hasActiveRoom) {
+                          setShowPricingModal(true);
+                          addToast('Free Plan Limit', 'Free plan supports 1 active room. Upgrade to Pro for multiple rooms!', 'warning');
+                          return;
+                        }
+                        setGeneratedCode('');
+                        setStep('code');
+                      }}
+                      onOpenPricing={() => setShowPricingModal(true)}
+                      activeRoom={activeRoom}
+                      hostedRooms={hostedRooms}
+                      userRole={userRole}
+                      onResumeRoom={handleResumeRoom}
+                      onEndSession={handleTryEndSession}
+                      onEndAllSessions={handleTryEndAllSessions}
+                    />
+                  </div>
                 </div>
               </motion.div>
             ) : step === 'code' ? (
-              /* STEP 3: Jab uspe click kro to fir code wala aye - Skip auto ads on pure navigation/behavioral input screens */
+              /* STEP 3: Generate Code / Join room step positioned on the right on desktop, with campaign spotlight on the left */
               <motion.div
                 key="code-step"
                 variants={stepTransitionVariants}
@@ -4429,30 +4490,56 @@ export default function App() {
                 animate="animate"
                 exit="exit"
                 data-google-anno-skip="true"
-                className="google-anno-skip w-full min-h-full flex flex-col items-center justify-start overflow-y-auto pt-1 sm:pt-2 pb-6"
+                className="google-anno-skip w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <GenerateCodeStep
-                  onGenerateCode={(allowUploads, durationDays, storageGb, roomName) => {
-                    handleGenerateCodeOnly(allowUploads, durationDays, storageGb, roomName);
-                  }}
-                  generatedCode={generatedCode}
-                  onJoinWithCode={(code, name, col, allowUploads, roomName) => {
-                    const asSender = Boolean(generatedCode && code.trim().toUpperCase() === generatedCode);
-                    handleJoinOrCreateRoom(code, name, col, asSender, allowUploads, roomName);
-                  }}
-                  onBack={() => {
-                    setCodeError(null);
-                    setGeneratedCode('');
-                    setStep('folder');
-                  }}
-                  isLoading={isLoading}
-                  isGenerating={isGeneratingCode}
-                  joinError={codeError}
-                  onClearError={() => setCodeError(null)}
-                  isPro={isPro}
-                  onOpenPricing={() => setShowPricingModal(true)}
-                  onOpenGuide={() => setShowHowItWorksModal(true)}
-                />
+                <div className="w-full max-w-7xl mx-auto flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-12 flex-1 my-auto">
+                  {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
+                  <div className="hidden lg:flex flex-1 flex-col justify-center max-w-xl self-center pb-4 text-left">
+                    <motion.div
+                      key={currentHeroCampaign.id}
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.35 }}
+                      className="flex flex-col items-start gap-3"
+                    >
+                      {/* Big Editorial Headline */}
+                      <h1 className="text-4xl xl:text-5xl 2xl:text-6xl font-black text-white tracking-tight leading-[1.12] drop-shadow-2xl max-w-lg">
+                        {currentHeroCampaign.title}
+                      </h1>
+
+                      {/* Subtitle / Quote */}
+                      <p className="text-base sm:text-lg text-slate-100 leading-relaxed font-serif italic max-w-md drop-shadow-md">
+                        &ldquo;{currentHeroCampaign.tagline}&rdquo;
+                      </p>
+                    </motion.div>
+                  </div>
+
+                  {/* RIGHT: GENERATE / JOIN CODE MODULE (RIGHT-DOCKED ON DESKTOP) */}
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto">
+                    <GenerateCodeStep
+                      onGenerateCode={(allowUploads, durationDays, storageGb, roomName) => {
+                        handleGenerateCodeOnly(allowUploads, durationDays, storageGb, roomName);
+                      }}
+                      generatedCode={generatedCode}
+                      onJoinWithCode={(code, name, col, allowUploads, roomName) => {
+                        const asSender = Boolean(generatedCode && code.trim().toUpperCase() === generatedCode);
+                        handleJoinOrCreateRoom(code, name, col, asSender, allowUploads, roomName);
+                      }}
+                      onBack={() => {
+                        setCodeError(null);
+                        setGeneratedCode('');
+                        setStep('folder');
+                      }}
+                      isLoading={isLoading}
+                      isGenerating={isGeneratingCode}
+                      joinError={codeError}
+                      onClearError={() => setCodeError(null)}
+                      isPro={isPro}
+                      onOpenPricing={() => setShowPricingModal(true)}
+                      onOpenGuide={() => setShowHowItWorksModal(true)}
+                    />
+                  </div>
+                </div>
               </motion.div>
             ) : activeRoom ? (
               /* STEP 4: Active room upload & file management - Skip auto ads on functional dropzones */

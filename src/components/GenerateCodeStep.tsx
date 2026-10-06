@@ -98,7 +98,7 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
     <div
       id="generate-code-step-container"
       data-google-anno-skip="true"
-      className="google-anno-skip w-full max-w-[360px] sm:max-w-[420px] mx-auto px-3 pt-1 sm:pt-2 pb-4 flex flex-col items-center justify-start relative max-h-[88vh] overflow-y-auto"
+      className="google-anno-skip w-full max-w-[310px] sm:max-w-[335px] mx-auto px-1 pt-1 pb-2 flex flex-col items-center justify-start relative max-h-[85vh] overflow-y-auto"
     >
       {/* Smooth Transparent Room Entry Transition Overlay */}
       <AnimatePresence>
@@ -108,29 +108,23 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 1.04 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="absolute inset-0 z-50 bg-black/40 backdrop-blur-xl rounded-3xl flex flex-col items-center justify-center p-6 text-center border border-white/30 shadow-2xl shadow-black/40"
+            className="absolute inset-0 z-50 bg-black/50 backdrop-blur-xl rounded-2xl flex flex-col items-center justify-center p-4 text-center border border-white/30 shadow-2xl shadow-black/50"
           >
-            <div className="relative flex items-center justify-center mb-3.5">
-              {/* Pulsing ambient halo */}
-              <div className="absolute w-20 h-20 rounded-full bg-sky-400/25 animate-ping" />
-              <div className="w-14 h-14 rounded-2xl bg-sky-500/80 backdrop-blur-md flex items-center justify-center shadow-lg shadow-sky-500/40 text-white relative z-10 border border-sky-300/50">
-                <Cloud className="w-7 h-7 text-white animate-pulse" />
+            <div className="relative flex items-center justify-center mb-2.5">
+              <div className="absolute w-14 h-14 rounded-full bg-sky-400/25 animate-ping" />
+              <div className="w-11 h-11 rounded-xl bg-sky-500/90 backdrop-blur-md flex items-center justify-center shadow-lg shadow-sky-500/40 text-white relative z-10 border border-sky-300/50">
+                <Cloud className="w-5 h-5 text-white animate-pulse" />
               </div>
             </div>
 
-            <h3 className="text-base sm:text-lg font-black text-white tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
+            <h3 className="text-sm font-black text-white tracking-tight drop-shadow">
               Entering Room...
             </h3>
-            <p className="text-xs text-sky-200 font-medium mt-1 drop-shadow">
-              Establishing secure encrypted tunnel
+            <p className="text-[11px] text-sky-200 font-medium mt-0.5 drop-shadow">
+              Securing transfer tunnel
             </p>
 
-            <div className="flex items-center gap-1.5 mt-3.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 text-[11px] font-semibold backdrop-blur-md shadow-sm">
-              <ShieldCheck className="w-3.5 h-3.5 text-sky-300" />
-              <span>Direct Transfer Ready</span>
-            </div>
-
-            <div className="w-28 h-1 bg-white/15 rounded-full mt-4 overflow-hidden">
+            <div className="w-20 h-1 bg-white/15 rounded-full mt-3 overflow-hidden">
               <motion.div
                 initial={{ x: '-100%' }}
                 animate={{ x: '100%' }}
@@ -142,65 +136,62 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
         )}
       </AnimatePresence>
 
-      <div className="w-full bg-white/[0.08] backdrop-blur-xl border border-white/25 rounded-3xl p-4 sm:p-5 shadow-2xl shadow-black/25 text-center flex flex-col items-center relative text-white overflow-y-auto">
+      <div className="w-full bg-white/[0.08] backdrop-blur-xl border border-white/25 rounded-2xl p-3.5 sm:p-4 shadow-xl shadow-black/25 text-center flex flex-col items-center relative text-white overflow-y-auto">
         <button
           id="btn-back-to-folder"
           onClick={onBack}
-          className="absolute top-3.5 left-3.5 p-2 rounded-xl text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md"
+          className="absolute top-2.5 left-2.5 p-1.5 rounded-lg text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md"
           title="Back to Sharing Room"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-3.5 h-3.5" />
         </button>
 
         {onOpenGuide && (
           <button
             id="btn-open-guide-step"
             onClick={onOpenGuide}
-            className="absolute top-3.5 right-3.5 p-2 rounded-xl text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md flex items-center gap-1 text-[11px] font-bold"
+            className="absolute top-2.5 right-2.5 p-1.5 rounded-lg text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md flex items-center gap-1 text-[10px] font-bold"
             title="How It Works Guide"
           >
-            <HelpCircle className="w-4 h-4 text-sky-300" />
+            <HelpCircle className="w-3.5 h-3.5 text-sky-300" />
             <span className="hidden sm:inline">Guide</span>
           </button>
         )}
 
-        <div className="w-10 h-10 rounded-2xl bg-white/[0.12] border border-white/25 flex items-center justify-center text-white shadow-md mb-1.5 mt-0.5 backdrop-blur-md">
-          <KeyRound className="w-5 h-5 text-white drop-shadow" />
+        <div className="w-8 h-8 rounded-xl bg-white/[0.12] border border-white/25 flex items-center justify-center text-white shadow-sm mb-1 mt-0.5 backdrop-blur-md">
+          <KeyRound className="w-4 h-4 text-white drop-shadow" />
         </div>
 
-        <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
+        <h2 className="text-sm sm:text-base font-bold text-white tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
           Create or Join Room
         </h2>
-        <p className="text-[11px] sm:text-xs text-white/90 font-medium mt-1 max-w-[300px] drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-          Enter a 6-digit key to connect, or generate a fresh room instantly.
+        <p className="text-[10px] sm:text-[11px] text-white/85 font-medium mt-0.5 max-w-[260px] drop-shadow">
+          Enter 6-digit PIN or generate fresh room.
         </p>
 
-        <div className="w-full mt-3">
-          <form onSubmit={handleJoinSubmit} className="flex flex-col gap-2.5 w-full">
+        <div className="w-full mt-2.5">
+          <form onSubmit={handleJoinSubmit} className="flex flex-col gap-2 w-full">
             {/* Optional Room Name Input */}
-            <div className={`w-full flex flex-col items-start gap-1 transition-all duration-300 ${isJoining ? 'opacity-30 pointer-events-none blur-[0.3px]' : 'opacity-100'}`}>
-              <div className="w-full flex items-center justify-between px-1">
+            <div className={`w-full flex flex-col items-start gap-0.5 transition-all duration-300 ${isJoining ? 'opacity-30 pointer-events-none blur-[0.3px]' : 'opacity-100'}`}>
+              <div className="w-full flex items-center justify-between px-0.5">
                 <label
                   htmlFor="input-custom-room-name"
-                  className="text-[11px] font-bold text-white flex items-center gap-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+                  className="text-[10px] font-bold text-white flex items-center gap-1"
                 >
-                  <Tag className="w-3 h-3 text-white" />
-                  <span className="text-white">Room Name</span>
-                  <span className="text-[10px] font-normal text-white/80">(Optional)</span>
+                  <Tag className="w-2.5 h-2.5 text-white" />
+                  <span>Room Name</span>
+                  <span className="text-[9px] font-normal text-white/70">(Optional)</span>
                 </label>
-                <span className="text-[10px] text-white/80 font-medium drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                  Auto-assigned if empty
-                </span>
               </div>
               <div className="relative w-full">
                 <input
                   id="input-custom-room-name"
                   type="text"
                   maxLength={50}
-                  placeholder="e.g. Rahul's Wedding, Office Files..."
+                  placeholder="e.g. Vacation Photos, Project..."
                   value={roomNameInput}
                   onChange={(e) => setRoomNameInput(e.target.value)}
-                  className="w-full px-3 py-2 bg-black/30 backdrop-blur-md border border-white/20 focus:border-white/60 focus:bg-black/40 rounded-xl text-left text-xs text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-white/20 transition-all shadow-inner font-medium"
+                  className="w-full px-2.5 py-1.5 bg-black/30 backdrop-blur-md border border-white/20 focus:border-white/60 focus:bg-black/40 rounded-lg text-left text-xs text-white placeholder-white/50 focus:outline-none transition-all shadow-inner font-medium"
                 />
               </div>
             </div>
@@ -211,12 +202,12 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                 id="input-existing-room-code"
                 type="text"
                 maxLength={6}
-                placeholder="E.G. 482937"
+                placeholder="PIN: E.G. 482937"
                 value={existingCode}
                 onChange={handleInputChange}
                 onFocus={() => setIsCodeFocused(true)}
                 onBlur={() => setIsCodeFocused(false)}
-                className={`w-full px-4 py-2.5 bg-black/35 backdrop-blur-md border rounded-xl text-center font-mono font-black text-lg text-white placeholder-white/50 uppercase tracking-widest focus:outline-none transition-all shadow-inner ${
+                className={`w-full px-3 py-2 bg-black/35 backdrop-blur-md border rounded-xl text-center font-mono font-black text-base sm:text-lg text-white placeholder-white/40 uppercase tracking-[0.2em] focus:outline-none transition-all shadow-inner ${
                   joinError
                     ? 'border-rose-400 focus:border-rose-300 bg-rose-950/40 text-white ring-2 ring-rose-500/20'
                     : 'border-white/25 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/30'
@@ -228,21 +219,21 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               id="btn-submit-existing-code"
               type="submit"
               disabled={existingCode.trim().length !== 6 || isLoading}
-              className={`w-full py-2.5 px-4 font-extrabold text-xs sm:text-sm rounded-xl shadow-lg transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] ${
+              className={`w-full py-2 px-3 font-bold text-xs rounded-xl shadow-md transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] ${
                 existingCode.trim().length === 6
-                  ? 'bg-sky-400 hover:bg-sky-300 active:bg-sky-500 text-white shadow-sky-400/40 hover:shadow-sky-400/60 border border-sky-200'
-                  : 'bg-white/[0.08] hover:bg-white/[0.15] active:bg-white/[0.2] border border-white/15 hover:border-white/30 text-white/50 shadow-md backdrop-blur-md'
+                  ? 'bg-sky-400 hover:bg-sky-300 active:bg-sky-500 text-white shadow-sky-400/40 border border-sky-200'
+                  : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-white/50 backdrop-blur-md'
               }`}
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-white" />
-                  <span className="text-white">Entering Room...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                  <span>Entering...</span>
                 </>
               ) : (
                 <>
-                  <span className="text-white">Enter Room</span>
-                  <ArrowRight className="w-4 h-4 text-white" />
+                  <span>Enter Room</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-white" />
                 </>
               )}
             </button>
@@ -252,15 +243,15 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               type="button"
               onClick={handleTriggerGenerate}
               disabled={isGenerating || isLoading}
-              className="w-full py-2.5 px-4 bg-slate-700 hover:bg-slate-600 active:bg-slate-800 border border-slate-600 rounded-xl font-extrabold text-xs sm:text-sm text-white flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none"
+              className="w-full py-2 px-3 bg-slate-700/90 hover:bg-slate-600 active:bg-slate-800 border border-slate-600 rounded-xl font-bold text-xs text-white flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50"
             >
               {isGenerating ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-white/80" />
-                  <span className="text-white/90 font-medium">Generating Code...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white/80" />
+                  <span className="text-white/90">Generating...</span>
                 </>
               ) : (
-                <span className="text-white/90 font-medium">Generate Code</span>
+                <span className="text-white/90">Generate Code</span>
               )}
             </button>
 
@@ -269,23 +260,23 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                 id="msg-code-error"
                 initial={{ opacity: 0, y: -4, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                className="mt-0.5 flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl bg-rose-950/80 border border-rose-500/50 text-white text-xs font-semibold shadow-md text-center backdrop-blur-md"
+                className="mt-0.5 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950/80 border border-rose-500/50 text-white text-[11px] font-semibold shadow-sm text-center backdrop-blur-md"
               >
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span className="text-white">{joinError}</span>
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                <span>{joinError}</span>
               </motion.div>
             )}
           </form>
         </div>
 
-        <div className={`mt-3 pt-3 border-t border-white/15 w-full flex flex-col gap-2 transition-all duration-300 ${isJoining ? 'opacity-30 pointer-events-none blur-[0.3px]' : 'opacity-100'}`}>
+        <div className={`mt-2.5 pt-2.5 border-t border-white/15 w-full flex flex-col gap-1.5 transition-all duration-300 ${isJoining ? 'opacity-30 pointer-events-none blur-[0.3px]' : 'opacity-100'}`}>
           <div className="w-full flex flex-col items-start gap-1">
-            <div className="flex items-center justify-between w-full">
-              <span className="text-[11px] font-bold text-white flex items-center gap-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                Room Duration / Expiry
+            <div className="flex items-center justify-between w-full px-0.5">
+              <span className="text-[10px] font-bold text-white flex items-center gap-1">
+                Room Expiry
               </span>
-              <span className="text-[10px] font-extrabold text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                Up to 90 Days (3m)
+              <span className="text-[9px] font-bold text-amber-300">
+                Up to 90 Days
               </span>
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-1 w-full">
@@ -294,9 +285,9 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                 { days: 3, label: '3 Days', isFree: true },
                 { days: 7, label: '7 Days', isFree: true },
                 { days: 14, label: '14 Days', isFree: false },
-                { days: 30, label: '30 Days (1m)', isFree: false },
-                { days: 60, label: '60 Days (2m)', isFree: false },
-                { days: 90, label: '90 Days (3m)', isFree: false, highlight: true },
+                { days: 30, label: '30d (1m)', isFree: false },
+                { days: 60, label: '60d (2m)', isFree: false },
+                { days: 90, label: '90d (3m)', isFree: false, highlight: true },
               ].map((opt) => {
                 const isSelected = selectedDuration === opt.days;
                 const isPaid = !opt.isFree;
@@ -313,19 +304,19 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                         setSelectedDuration(opt.days);
                       }
                     }}
-                    className={`py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all cursor-pointer backdrop-blur-md flex items-center justify-center gap-1 ${
+                    className={`py-1 px-1 rounded-md text-[9px] font-bold transition-all cursor-pointer backdrop-blur-md flex items-center justify-center gap-0.5 ${
                       isSelected
                         ? opt.highlight
-                          ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md border border-amber-300 shadow-amber-500/30'
-                          : 'bg-sky-500 text-white shadow-md border border-sky-300 shadow-sky-500/30'
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-xs border border-amber-300'
+                          : 'bg-sky-500 text-white shadow-xs border border-sky-300'
                         : isPaid
-                        ? 'bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-500/40 shadow-xs'
+                        ? 'bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-500/40'
                         : 'bg-black/25 hover:bg-black/45 text-white/80 border border-white/15'
                     } ${opt.highlight ? 'col-span-3 sm:col-span-2' : ''}`}
                   >
                     <span>{opt.label}</span>
                     {isPaid && (
-                      <Lock className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                      <Lock className="w-2 h-2 text-amber-300 shrink-0" />
                     )}
                   </button>
                 );

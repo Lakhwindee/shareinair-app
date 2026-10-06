@@ -127,6 +127,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
   // Form State for creating a campaign
   const [brandName, setBrandName] = useState('');
   const [campaignTitle, setCampaignTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [tagline, setTagline] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [ctaText, setCtaText] = useState('Explore Drop');
@@ -427,8 +428,8 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
       subtitle: `${effectiveDays} Day Full-Screen Takeover (${currentFlight.shareOfVoice})`,
       sponsorOrArtist: brandName.trim(),
       category,
-      tagline: tagline.trim() || `Official brand presentation by ${brandName.trim()}.`,
-      description: `Premium full-screen takeover flight running for ${effectiveHours} hours on AirShare. Target: ${estimatedImpressions.toLocaleString()} views.`,
+      tagline: tagline.trim() || description.trim() || `Official brand presentation by ${brandName.trim()}.`,
+      description: description.trim() || tagline.trim() || `Official brand presentation by ${brandName.trim()}.`,
       author: {
         name: currentUser?.displayName || brandName.trim(),
         handle: `@${(currentUser?.displayName || brandName).trim().toLowerCase().replace(/[^a-z0-9]/g, '')}`,
@@ -787,6 +788,35 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                             {hasAttemptedSubmit && !campaignTitle.trim() && (
                               <p className="text-[11px] font-bold text-rose-600 mt-1">Campaign headline is required.</p>
                             )}
+                          </div>
+
+                          {/* Dedicated Campaign Description / Story Column */}
+                          <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="block text-xs font-bold text-stone-900">
+                                Campaign Description / Information (Left-Side Display)
+                              </label>
+                              <span className="text-[10px] font-bold text-amber-800 bg-amber-200/60 px-2 py-0.5 rounded-full">
+                                Left-Side Spotlight
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-stone-600">
+                              💡 <strong>Guide for Advertisers:</strong> Aapka likha hua description live platform par <strong>Left Side</strong> par Headline ke neeche dikhega.
+                            </p>
+                            <textarea
+                              rows={3}
+                              value={description || tagline}
+                              onChange={(e) => {
+                                setDescription(e.target.value);
+                                setTagline(e.target.value);
+                              }}
+                              placeholder="e.g. Experience Scandinavian minimalism and pure electric power engineered for the modern journey."
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#d6cec0] text-stone-900 placeholder-stone-400 text-xs focus:outline-none focus:border-stone-900 shadow-sm leading-relaxed"
+                            />
+                            <div className="flex items-center justify-between text-[10px] text-stone-500">
+                              <span>Example: &ldquo;{description || tagline || 'Aapka brand description yahan show hoga'}&rdquo;</span>
+                              <span className="font-mono">{(description || tagline).length}/250 chars</span>
+                            </div>
                           </div>
                         </div>
 
@@ -1279,7 +1309,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                             <div className="relative z-10 flex items-center justify-between">
                               <div className="flex items-center gap-1.5">
                                 <span className="px-2 py-0.5 rounded-full text-[9px] font-bold text-stone-950 bg-amber-400 uppercase tracking-wider shadow-sm">
-                                  {badgeText || 'SPONSORED'}
+                                  {brandName || 'OFFICIAL BRAND'}
                                 </span>
                                 <span className="px-2 py-0.5 rounded bg-black/60 text-[9px] text-stone-200">
                                   {category}
@@ -1290,11 +1320,24 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                               </div>
                             </div>
 
-                            {/* Mock Floating Transfer Box */}
-                            <div className="relative z-10 mx-auto w-36 p-2 rounded-xl bg-stone-950/80 backdrop-blur-md border border-white/10 text-center shadow-lg pointer-events-none">
-                              <div className="text-[10px] font-bold text-white">Send Files</div>
-                              <div className="text-[8px] text-stone-400 mt-0.5">
-                                Click wallpaper to visit URL
+                            {/* Realistic Live Screen Simulation: Left Spotlight + Right Room Box */}
+                            <div className="relative z-10 flex-1 my-auto flex items-center justify-between gap-3 px-1">
+                              {/* Left Headline & Description */}
+                              <div className="flex-1 text-left max-w-[60%]">
+                                <div className="text-xs sm:text-sm font-black text-white leading-tight drop-shadow-md truncate">
+                                  {campaignTitle || 'Your Brand Headline'}
+                                </div>
+                                <div className="text-[9px] sm:text-[10px] text-slate-100 font-serif italic line-clamp-2 mt-1 drop-shadow-sm">
+                                  &ldquo;{description || tagline || 'Aapka likha hua description aise left side par Headline ke neeche dikhega.'}&rdquo;
+                                </div>
+                              </div>
+
+                              {/* Right Docked Sharing Module */}
+                              <div className="w-24 p-2 rounded-xl bg-stone-950/80 backdrop-blur-md border border-white/10 text-center shadow-lg shrink-0 pointer-events-none">
+                                <div className="text-[8px] font-bold text-white">Sharing Room</div>
+                                <div className="text-[7px] text-amber-300 font-mono mt-0.5 font-bold">
+                                  ● RIGHT SIDE
+                                </div>
                               </div>
                             </div>
 
