@@ -4424,7 +4424,7 @@ export default function App() {
                 exit="exit"
                 className="w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-2 xl:pr-4 2xl:pr-6 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-8 flex-1 my-auto">
+                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-10 xl:pr-16 2xl:pr-20 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-10 flex-1 my-auto">
                   {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
                   <div className="hidden lg:flex flex-1 flex-col justify-center max-w-3xl self-center pb-4 text-left lg:pl-2">
                     <motion.div
@@ -4446,8 +4446,8 @@ export default function App() {
                     </motion.div>
                   </div>
 
-                  {/* RIGHT: SHARING ROOM FOLDER MODULE (TIGHT RIGHT-DOCKED AGAINST BORDER) */}
-                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-0">
+                  {/* RIGHT: SHARING ROOM FOLDER MODULE (SHIFTED LEFT 2X) */}
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-4 xl:mr-8">
                     <SharingRoomFolderStep
                       isPro={isPro}
                       onOpenFolder={() => {
@@ -4492,7 +4492,7 @@ export default function App() {
                 data-google-anno-skip="true"
                 className="google-anno-skip w-full flex-1 flex flex-col justify-center overflow-y-auto pt-2 pb-6 px-4 sm:px-6 lg:px-8"
               >
-                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-2 xl:pr-4 2xl:pr-6 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-8 flex-1 my-auto">
+                <div className="w-full max-w-none px-4 sm:px-6 lg:pl-10 lg:pr-10 xl:pr-16 2xl:pr-20 flex flex-col lg:flex-row items-center lg:items-center justify-between gap-8 lg:gap-10 flex-1 my-auto">
                   {/* LEFT: EDITORIAL CAMPAIGN SPOTLIGHT (DESKTOP) */}
                   <div className="hidden lg:flex flex-1 flex-col justify-center max-w-3xl self-center pb-4 text-left lg:pl-2">
                     <motion.div
@@ -4514,8 +4514,8 @@ export default function App() {
                     </motion.div>
                   </div>
 
-                  {/* RIGHT: GENERATE / JOIN CODE MODULE (TIGHT RIGHT-DOCKED AGAINST BORDER) */}
-                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-0">
+                  {/* RIGHT: GENERATE / JOIN CODE MODULE (SHIFTED LEFT 2X) */}
+                  <div className="w-full lg:w-auto lg:max-w-[320px] xl:max-w-[340px] shrink-0 flex flex-col items-center lg:items-end justify-center lg:ml-auto lg:mr-4 xl:mr-8">
                     <GenerateCodeStep
                       onGenerateCode={(allowUploads, durationDays, storageGb, roomName) => {
                         handleGenerateCodeOnly(allowUploads, durationDays, storageGb, roomName);

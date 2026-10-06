@@ -263,9 +263,9 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
   const effectiveHours = selectedFlightId === 'flight_custom' ? customHours : currentFlight.hours;
   const effectiveDays = Math.max(1, Math.round((effectiveHours / 24) * 10) / 10);
   const totalBudget =
-    currentFlight.fixedTotalBudget !== undefined
-      ? currentFlight.fixedTotalBudget
-      : Math.max(1, Math.round(dailyBudget * (effectiveHours / 24)));
+    selectedFlightId === 'flight_custom'
+      ? Math.max(1, Math.round((customHours / 24) * 12))
+      : currentFlight.totalPrice;
   const cpmRate = currentFlight.cpm;
   const estimatedImpressions = Math.max(
     100,
@@ -1034,8 +1034,8 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                         ) : null}
                       </div>
 
-                      {/* Right Side: Docked ShareInAir Transfer Module (Tight against right border edge) */}
-                      <div className="shrink-0 w-full sm:w-[230px] lg:w-[260px] p-4 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-2.5 sm:ml-auto sm:mr-0">
+                      {/* Right Side: Docked ShareInAir Transfer Module (Shifted left 2x) */}
+                      <div className="shrink-0 w-full sm:w-[230px] lg:w-[260px] p-4 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/20 text-center shadow-2xl space-y-2.5 sm:ml-auto sm:mr-4 lg:mr-8">
                         <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
                           <span className="uppercase tracking-wider">ShareInAir Room</span>
                           <span className="text-emerald-400 font-mono flex items-center gap-1 text-[9px]">
@@ -1287,9 +1287,6 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                               key={opt.id}
                               onClick={() => {
                                 setSelectedFlightId(opt.id);
-                                if (opt.id !== 'flight_custom') {
-                                  setDailyBudget(opt.recommendedDailyBudget);
-                                }
                               }}
                               className={`relative p-3 rounded-2xl border cursor-pointer transition-all flex flex-col justify-between ${
                                 isSelected
@@ -1308,15 +1305,19 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
                                   {opt.shortLabel}
                                 </div>
                                 <div className="text-[10px] text-stone-500 font-mono mt-0.5">
-                                  {opt.hours}h Flight
+                                  {opt.hours === 1 ? '1 Hour Flight' : `${opt.hours}h (${opt.days || Math.round(opt.hours/24)} Days)`}
                                 </div>
                               </div>
 
-                              <div className="mt-2 pt-2 border-t border-stone-200/60 flex items-center justify-between">
-                                <span className="text-[10px] text-stone-500">Rate</span>
-                                <span className="text-xs font-bold text-stone-900">
-                                  ${opt.cpm.toFixed(2)}
+                              <div className="mt-2 pt-2 border-t border-stone-200/60 flex items-baseline justify-between">
+                                <span className="text-sm font-black text-stone-950 font-mono">
+                                  ${opt.totalPrice} <span className="text-[10px] font-normal text-stone-500">USD</span>
                                 </span>
+                                {opt.pricePerDay && (
+                                  <span className="text-[10px] text-amber-700 font-bold font-mono">
+                                    ${opt.pricePerDay}/d
+                                  </span>
+                                )}
                               </div>
                             </div>
                           );
@@ -1325,68 +1326,31 @@ export const AdvertiserDashboardPage: React.FC<AdvertiserDashboardPageProps> = (
 
                       {/* Custom flight input */}
                       {selectedFlightId === 'flight_custom' && (
-                        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3">
-                          <div>
-                            <div className="text-xs font-bold text-stone-900">Custom Hours</div>
-                            <div className="text-[10px] text-stone-600">Runtime duration</div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              min={1}
-                              max={2160}
-                              value={customHours}
-                              onChange={(e) =>
-                                setCustomHours(Math.max(1, parseInt(e.target.value) || 1))
-                              }
-                              className="w-20 px-2.5 py-1 rounded-xl bg-white border border-stone-300 text-stone-900 font-bold text-xs text-center shadow-sm"
-                            />
-                            <span className="text-xs font-semibold text-stone-700">Hours</span>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Daily Budget Slider */}
-                      {selectedFlightId === 'flight_test' ? (
-                        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 shadow-xs flex items-center justify-between">
-                          <div>
-                            <span className="text-xs font-bold text-stone-900 block">$1 Test Flight (Verification Mode)</span>
-                            <span className="text-[11px] text-stone-600">Special 1-hour verification flight</span>
-                          </div>
-                          <div className="px-3 py-1 rounded-xl bg-emerald-600 text-white font-extrabold text-xs shadow-xs">
-                            $1.00 USD
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="pt-2 border-t border-stone-100 space-y-2.5">
+                        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-stone-900">Daily Budget</span>
-                            <div className="flex items-center gap-1 bg-[#f5f1e8] px-3 py-1 rounded-xl border border-[#e0d6c5]">
-                              <span className="text-xs font-bold text-stone-500">$</span>
+                            <div>
+                              <div className="text-xs font-bold text-stone-900">Custom Duration</div>
+                              <div className="text-[10px] text-stone-600">Standard rate: $12 USD per 24 hours</div>
+                            </div>
+                            <div className="flex items-center gap-2">
                               <input
                                 type="number"
                                 min={1}
-                                max={5000}
-                                step={25}
-                                value={dailyBudget}
-                                onChange={(e) =>
-                                  setDailyBudget(Math.max(1, parseInt(e.target.value) || 1))
-                                }
-                                className="w-16 bg-transparent text-xs font-bold text-stone-900 text-right focus:outline-none"
+                                max={90}
+                                value={Math.max(1, Math.round(customHours / 24))}
+                                onChange={(e) => {
+                                  const days = Math.max(1, parseInt(e.target.value) || 1);
+                                  setCustomHours(days * 24);
+                                }}
+                                className="w-16 px-2.5 py-1.5 rounded-xl bg-white border border-stone-300 text-stone-900 font-bold text-xs text-center shadow-xs"
                               />
-                              <span className="text-xs text-stone-500 font-medium">/day</span>
+                              <span className="text-xs font-bold text-stone-700">Days</span>
                             </div>
                           </div>
-
-                          <input
-                            type="range"
-                            min={25}
-                            max={1000}
-                            step={25}
-                            value={dailyBudget}
-                            onChange={(e) => setDailyBudget(parseInt(e.target.value))}
-                            className="w-full h-1.5 bg-[#e5dfd5] rounded-lg appearance-none cursor-pointer accent-stone-900"
-                          />
+                          <div className="text-[11px] text-stone-600 font-mono pt-1.5 border-t border-amber-200/60 flex items-center justify-between">
+                            <span>{Math.max(1, Math.round(customHours / 24))} Days &times; $12/day</span>
+                            <span className="font-bold text-stone-900">= ${Math.max(1, Math.round(customHours / 24)) * 12} USD Total</span>
+                          </div>
                         </div>
                       )}
                     </div>
