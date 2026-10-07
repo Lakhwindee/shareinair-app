@@ -4350,7 +4350,7 @@ export default function App() {
             />
           </>
         ) : (
-          <header className="shrink-0 sticky top-0 z-30 py-1 px-3 sm:px-6 w-full max-w-full box-border bg-gradient-to-r from-sky-500/15 via-cyan-500/12 to-blue-500/15 backdrop-blur-2xl shadow-[0_4px_16px_rgba(14,165,233,0.15)] relative">
+          <header className="shrink-0 sticky top-0 z-30 pt-1.5 pb-2.5 px-3 sm:px-6 w-full max-w-full box-border bg-gradient-to-r from-sky-500/10 via-cyan-500/8 to-blue-500/10 backdrop-blur-xl border-b-0 relative">
             <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {/* Invisible spacer matching exact dimensions & margin of back button in ActiveRoomHeader so logo stays 100% locked */}

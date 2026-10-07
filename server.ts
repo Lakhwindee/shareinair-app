@@ -2061,6 +2061,51 @@ async function startServer() {
     });
   });
 
+  // GET /api/rooms/:code/files/:fileId/download - Download file reliably from server
+  app.get("/api/rooms/:code/files/:fileId/download", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const fileId = req.params.fileId;
+    let room = getOrLoadRoom(code);
+    if (!room) {
+      loadRoomsFromDisk();
+      room = rooms.get(code);
+    }
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    const file = room.files.find(f => f.id === fileId || f.downloadUrl?.includes(fileId) || f.storagePath?.includes(fileId));
+    if (!file) {
+      return res.status(404).json({ error: "File not found" });
+    }
+
+    if (file.storagePath && fs.existsSync(file.storagePath)) {
+      return res.download(file.storagePath, file.name || 'download');
+    }
+
+    if (file.downloadUrl && file.downloadUrl.startsWith('/uploads/')) {
+      const filePath = path.join(process.cwd(), file.downloadUrl);
+      if (fs.existsSync(filePath)) {
+        return res.download(filePath, file.name || 'download');
+      }
+    }
+
+    if (file.dataUrl && file.dataUrl.startsWith('data:')) {
+      try {
+        const matches = file.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (matches && matches.length === 3) {
+          const mimeType = matches[1];
+          const buffer = Buffer.from(matches[2], 'base64');
+          res.setHeader('Content-Type', mimeType);
+          res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(file.name || 'download')}"`);
+          return res.send(buffer);
+        }
+      } catch {}
+    }
+
+    return res.status(404).json({ error: "File stream not found on disk" });
+  });
+
   // DELETE /api/rooms/:code/files/:fileId - Delete a single file (strictly folder owner only)
   app.delete("/api/rooms/:code/files/:fileId", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
@@ -3231,7 +3276,10 @@ async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);

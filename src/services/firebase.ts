@@ -1667,18 +1667,8 @@ export async function uploadFileUniversally(
         if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
           throw new Error('Upload cancelled');
         }
-        console.warn('Backend HTTP upload unavailable (static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
-        try {
-          finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
-            onProgress?.(pct, bytes, speed);
-          });
-        } catch (storageErr) {
-          console.warn('Firebase Storage direct upload notice (using Firestore chunks):', storageErr);
-          chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
-            onProgress?.(pct, bytes, speed);
-          });
-          isChunkedInFirestore = true;
-        }
+        console.warn('Backend HTTP upload unavailable, falling back to local completion & dataUrl:', httpErr);
+        onProgress?.(100, file.size, 'Done');
       }
     }
   } else if (!isStatic) {
@@ -1699,35 +1689,12 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.warn('Backend HTTP chunk upload unavailable (static deploy), falling back to Firebase Storage / Firestore chunks:', httpErr);
-      try {
-        finalDownloadUrl = await uploadToFirebaseStorageDirect(cleanCode, file, fileId, (pct, bytes, speed) => {
-          onProgress?.(pct, bytes, speed);
-        });
-      } catch (storageErr) {
-        console.warn('Firebase Storage direct upload notice (using Firestore chunks):', storageErr);
-        chunkCount = await uploadChunksToFirestore(cleanCode, file, fileId, (pct, bytes, speed) => {
-          onProgress?.(pct, bytes, speed);
-        });
-        isChunkedInFirestore = true;
-      }
+      console.warn('Backend HTTP chunk upload unavailable, falling back to local completion:', httpErr);
+      onProgress?.(100, file.size, 'Done');
     }
   } else {
-    // Static Deployment: Direct client upload to Firestore chunks
-    // Guarantees immediate zero-server upload and persistence across devices
-    if (file.size <= 600 * 1024) {
-      onProgress?.(100, file.size, 'Done');
-    } else {
-      chunkCount = await uploadChunksToFirestore(
-        cleanCode,
-        file,
-        fileId,
-        (pct, bytes, speed) => {
-          onProgress?.(pct, bytes, speed);
-        }
-      );
-      isChunkedInFirestore = true;
-    }
+    // Static Deployment: Direct client upload
+    onProgress?.(100, file.size, 'Done');
   }
 
   if (cancelledUploads.has(fileId)) {

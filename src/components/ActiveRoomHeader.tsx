@@ -219,7 +219,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   return (
     <header
       id="active-room-header"
-      className="shrink-0 sticky top-0 z-40 bg-transparent py-2 px-2 sm:px-4 w-full max-w-full box-border"
+      className="shrink-0 sticky top-0 z-40 bg-gradient-to-r from-sky-500/10 via-cyan-500/8 to-blue-500/10 backdrop-blur-xl border-b-0 pt-1.5 pb-2.5 px-2 sm:px-4 w-full max-w-full box-border relative"
     >
       {/* DESKTOP HEADER (md & up) - 100% LOCKED AS REQUESTED BY USER */}
       <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full">
@@ -1096,6 +1096,8 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
           )}
         </div>
       </div>
+      {/* 4D Motion VFX Shining Partition Line */}
+      <ShiningPartitionLine className="absolute bottom-0 left-0 right-0 z-20" />
     </header>
   );
 };
