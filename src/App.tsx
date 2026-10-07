@@ -717,7 +717,7 @@ export default function App() {
   const headerFileInputRef = useRef<HTMLInputElement>(null);
   const headerFolderInputRef = useRef<HTMLInputElement>(null);
 
-  // Smooth upload progress fallback ticker to ensure progress bar never stays stuck at 0B
+  // Smooth upload progress fallback ticker to ensure progress bar never stays stuck at 0B and never flickers
   useEffect(() => {
     if (!isUploading) return;
     const interval = setInterval(() => {
@@ -730,10 +730,12 @@ export default function App() {
             const currentProg = f.uploadProgress ?? 0;
             const nextProg = currentProg === 0 ? 10 : Math.min(92, currentProg + Math.max(1, Math.round((95 - currentProg) / 10)));
             const nextBytes = Math.min(f.size - 1, Math.round((f.size * nextProg) / 100));
+            const newProg = Math.max(f.uploadProgress ?? 0, nextProg);
+            const newBytes = Math.max(f.uploadedBytes ?? 0, nextBytes);
             return {
               ...f,
-              uploadProgress: nextProg,
-              uploadedBytes: Math.max(f.uploadedBytes || 0, nextBytes),
+              uploadProgress: newProg,
+              uploadedBytes: newBytes,
               uploadSpeed: f.uploadSpeed || 'Uploading...',
             };
           }
@@ -3589,14 +3591,16 @@ export default function App() {
                 }
                 // @ts-ignore
                 const meta = window._uploadProgressMeta.get(tempId) || { lastProg: 0, lastTime: 0 };
-                const safeProgress = Math.max(
+                const rawProgress = Math.max(
                   0,
                   Math.min(100, isNaN(progress) || !isFinite(progress) ? 0 : Math.round(progress))
                 );
+                const safeProgress = Math.max(meta.lastProg, rawProgress);
+                const computedBytes = bytesTransferred > 0 ? bytesTransferred : Math.round((file.size * safeProgress) / 100);
                 
                 activeUploadingFilesRef.current.set(tempId, {
                   progress: safeProgress,
-                  bytes: bytesTransferred,
+                  bytes: computedBytes,
                   speed: speed || undefined,
                 });
 
@@ -3615,8 +3619,8 @@ export default function App() {
                         if (f.id === tempId) {
                           return {
                             ...f,
-                            uploadProgress: safeProgress,
-                            uploadedBytes: bytesTransferred,
+                            uploadProgress: Math.max(f.uploadProgress ?? 0, safeProgress),
+                            uploadedBytes: Math.max(f.uploadedBytes ?? 0, computedBytes),
                             uploadSpeed: safeProgress === 100 ? undefined : (speed || f.uploadSpeed),
                             isUploading: safeProgress < 100,
                           };
@@ -4035,10 +4039,11 @@ export default function App() {
           const meta = window._uploadProgressMeta.get(fileId) || { lastProg: 0, lastTime: 0 };
           const rawProgress = Math.max(0, Math.min(100, isNaN(progress) || !isFinite(progress) ? 0 : progress));
           const safeProgress = Math.max(meta.lastProg, rawProgress);
+          const computedBytes = bytesTransferred > 0 ? bytesTransferred : Math.round(((file as File).size * safeProgress) / 100);
 
           activeUploadingFilesRef.current.set(fileId, {
             progress: safeProgress,
-            bytes: bytesTransferred,
+            bytes: computedBytes,
             speed: speed || undefined,
           });
 
@@ -4054,8 +4059,8 @@ export default function App() {
                 if (f.id === fileId) {
                   return {
                     ...f,
-                    uploadProgress: safeProgress,
-                    uploadedBytes: bytesTransferred,
+                    uploadProgress: Math.max(f.uploadProgress ?? 0, safeProgress),
+                    uploadedBytes: Math.max(f.uploadedBytes ?? 0, computedBytes),
                     uploadSpeed: safeProgress === 100 ? undefined : (speed || f.uploadSpeed),
                     isUploading: true,
                   };
