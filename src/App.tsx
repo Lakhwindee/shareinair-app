@@ -705,6 +705,7 @@ export default function App() {
   const localFilesMapRef = useRef<Map<string, File>>(new Map());
   const deletedFileIdsRef = useRef<Set<string>>(new Set());
   const activeUploadingFilesRef = useRef<Map<string, { progress: number; bytes: number; speed?: string }>>(new Map());
+  const clientUploadingIdsRef = useRef<Set<string>>(new Set());
 
   // Modals state
   const [showEndSessionModal, setShowEndSessionModal] = useState(false);
@@ -2641,6 +2642,7 @@ export default function App() {
             const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.get(fsFile.id) : undefined);
             const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.has(fsFile.id) : false);
             const isActivelyUploading = Boolean(
+              clientUploadingIdsRef.current.has(prevLocalFile.id) ||
               hasActiveUploadEntry ||
               prevLocalFile?.isUploading === true ||
               (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100)
@@ -3522,6 +3524,7 @@ export default function App() {
       blobUrlCacheRef.current.set(tempId, localBlobUrl);
       localFilesMapRef.current.set(tempId, file);
       activeUploadingFilesRef.current.set(tempId, { progress: 0, bytes: 0 });
+      clientUploadingIdsRef.current.add(tempId);
 
       const relPath = (file as any).webkitRelativePath;
       let folderName = '';
@@ -3653,6 +3656,7 @@ export default function App() {
             );
 
             activeUploadingFilesRef.current.delete(tempId);
+            clientUploadingIdsRef.current.delete(tempId);
 
             // Show Processing state briefly after 100% upload completion
             setActiveRoom((prev) => {
@@ -4035,6 +4039,7 @@ export default function App() {
     if (!file || !activeRoom) return;
     
     activeUploadingFilesRef.current.set(fileId, { progress: 0, bytes: 0 });
+    clientUploadingIdsRef.current.add(fileId);
 
     setActiveRoom((prev) => {
       if (!prev) return null;
@@ -4100,6 +4105,7 @@ export default function App() {
       );
       
       activeUploadingFilesRef.current.delete(fileId);
+      clientUploadingIdsRef.current.delete(fileId);
 
       setActiveRoom((prev) => {
         if (!prev) return null;
