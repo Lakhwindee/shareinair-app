@@ -717,36 +717,6 @@ export default function App() {
   const headerFileInputRef = useRef<HTMLInputElement>(null);
   const headerFolderInputRef = useRef<HTMLInputElement>(null);
 
-  // Smooth upload progress fallback ticker to ensure progress bar never stays stuck at 0B and never flickers
-  useEffect(() => {
-    if (!isUploading) return;
-    const interval = setInterval(() => {
-      setActiveRoom((prev) => {
-        if (!prev || !prev.files) return prev;
-        let hasChanges = false;
-        const updatedFiles = prev.files.map((f) => {
-          if (f.isUploading && (f.uploadProgress === undefined || f.uploadProgress < 95)) {
-            hasChanges = true;
-            const currentProg = f.uploadProgress ?? 0;
-            const nextProg = currentProg === 0 ? 10 : Math.min(92, currentProg + Math.max(1, Math.round((95 - currentProg) / 10)));
-            const nextBytes = Math.min(f.size - 1, Math.round((f.size * nextProg) / 100));
-            const newProg = Math.max(f.uploadProgress ?? 0, nextProg);
-            const newBytes = Math.max(f.uploadedBytes ?? 0, nextBytes);
-            return {
-              ...f,
-              uploadProgress: newProg,
-              uploadedBytes: newBytes,
-              uploadSpeed: f.uploadSpeed || 'Uploading...',
-            };
-          }
-          return f;
-        });
-        return hasChanges ? { ...prev, files: updatedFiles } : prev;
-      });
-    }, 300);
-    return () => clearInterval(interval);
-  }, [isUploading]);
-
   // Cache active room to localStorage so page refresh never loses the session
   useEffect(() => {
     if (activeRoom && activeRoom.code && !activeRoom.isEnded) {
