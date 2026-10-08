@@ -38,6 +38,7 @@ import {
   getR2DownloadUrl,
   deleteFromCloudflareR2,
 } from "./server/storageManager.ts";
+import { GoogleGenAI, Type } from "@google/genai";
 
 const RANDOM_ROOM_NAMES = [
   'Cosmic Vault',
@@ -545,6 +546,59 @@ if (existingDemo) {
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
+
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      }
+    }
+  });
+
+  // POST /api/gemini/analyze-wallpaper-theme - Analyze wallpaper theme and return adaptive transparent header theme
+  app.post("/api/gemini/analyze-wallpaper-theme", express.json({ limit: "10mb" }), async (req, res) => {
+    try {
+      const { title, category } = req.body;
+      const prompt = `You are an expert UI color theorist. Given a wallpaper titled "${title || 'Wallpaper'}" (Category: "${category || 'art'}"), generate a matching transparent glassmorphism header theme. Return a JSON object with:
+      - bgRgba: a semi-transparent rgba string for glass header (e.g. 'rgba(15, 23, 42, 0.35)')
+      - borderColor: rgba border matching the aesthetic (e.g. 'rgba(255, 255, 255, 0.15)')
+      - textColor: primary text color ('#ffffff')
+      - accentColor: hex accent color matching this wallpaper ('#38bdf8' or '#f43f5e' or '#fbbf24' etc.)
+      - glassGlow: subtle box-shadow string ('0 8px 32px rgba(0,0,0,0.3)')`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              bgRgba: { type: Type.STRING },
+              borderColor: { type: Type.STRING },
+              textColor: { type: Type.STRING },
+              accentColor: { type: Type.STRING },
+              glassGlow: { type: Type.STRING }
+            },
+            required: ["bgRgba", "borderColor", "textColor", "accentColor"]
+          }
+        }
+      });
+
+      const jsonTheme = JSON.parse(response.text.trim());
+      res.json(jsonTheme);
+    } catch (err: any) {
+      console.error("Gemini wallpaper theme analysis error:", err);
+      res.json({
+        bgRgba: "rgba(15, 23, 42, 0.35)",
+        borderColor: "rgba(255, 255, 255, 0.12)",
+        textColor: "#ffffff",
+        accentColor: "#38bdf8",
+        glassGlow: "0 8px 32px rgba(0, 0, 0, 0.2)"
+      });
+    }
+  });
 
   // Trust reverse proxy so client IP and protocol are accurate
   app.set("trust proxy", true);

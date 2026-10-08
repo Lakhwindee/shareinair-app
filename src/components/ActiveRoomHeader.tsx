@@ -66,6 +66,13 @@ interface ActiveRoomHeaderProps {
   userProfile?: UserProfile | null;
   onOpenDashboard?: () => void;
   onOpenAuth?: () => void;
+  aiHeaderTheme?: {
+    bgRgba: string;
+    borderColor: string;
+    textColor: string;
+    accentColor: string;
+    glassGlow: string;
+  } | null;
 }
 
 export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
@@ -102,6 +109,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   userProfile,
   onOpenDashboard,
   onOpenAuth,
+  aiHeaderTheme,
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [showMembersPopover, setShowMembersPopover] = useState(false);
@@ -219,7 +227,12 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   return (
     <header
       id="active-room-header"
-      className="shrink-0 sticky top-0 z-40 bg-slate-950/20 backdrop-blur-md pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative"
+      className="shrink-0 sticky top-0 z-40 backdrop-blur-xl pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative transition-colors duration-700"
+      style={{
+        backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.25)',
+        borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.12)'}`,
+        boxShadow: aiHeaderTheme?.glassGlow || '0 8px 32px rgba(0, 0, 0, 0.2)'
+      }}
     >
       {/* DESKTOP HEADER (md & up) - 100% LOCKED AS REQUESTED BY USER */}
       <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full pb-2">

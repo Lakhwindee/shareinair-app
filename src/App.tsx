@@ -1097,6 +1097,36 @@ export default function App() {
     campaignsList[0] ||
     getAllActiveCampaigns()[0];
 
+  const [aiHeaderTheme, setAiHeaderTheme] = useState<{
+    bgRgba: string;
+    borderColor: string;
+    textColor: string;
+    accentColor: string;
+    glassGlow: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!currentHeroCampaign?.imageUrl) return;
+    const fetchAiTheme = async () => {
+      try {
+        const res = await safeFetchJson('/api/gemini/analyze-wallpaper-theme', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageUrl: currentHeroCampaign.imageUrl,
+            title: currentHeroCampaign.title,
+          }),
+        });
+        if (res && res.bgRgba) {
+          setAiHeaderTheme(res);
+        }
+      } catch (err) {
+        console.warn('Gemini theme fetch notice:', err);
+      }
+    };
+    fetchAiTheme();
+  }, [currentHeroCampaign?.imageUrl, currentHeroCampaign?.title]);
+
   const handleNextHeroWallpaper = () => {
     if (campaignsList.length > 0) {
       setActiveCampaignIndex((prev) => (prev + 1) % campaignsList.length);
@@ -4412,10 +4442,18 @@ export default function App() {
               userProfile={userProfile}
               onOpenDashboard={navigateToDashboard}
               onOpenAuth={() => setShowAuthModal(true)}
+              aiHeaderTheme={aiHeaderTheme}
             />
           </>
         ) : (
-          <header className="shrink-0 sticky top-0 z-30 pt-2 pb-0 px-3 sm:px-6 w-full max-w-full box-border bg-slate-950/20 backdrop-blur-md relative">
+          <header 
+            className="shrink-0 sticky top-0 z-30 pt-2 pb-0 px-3 sm:px-6 w-full max-w-full box-border backdrop-blur-xl relative transition-colors duration-700"
+            style={{
+              backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.25)',
+              borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.12)'}`,
+              boxShadow: aiHeaderTheme?.glassGlow || '0 8px 32px rgba(0, 0, 0, 0.2)'
+            }}
+          >
             <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2 pb-2">
               <div className="flex items-center gap-2">
                 {/* Invisible spacer matching exact dimensions & margin of back button in ActiveRoomHeader so logo stays 100% locked */}

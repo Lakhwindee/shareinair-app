@@ -278,13 +278,13 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
         id="wallpaper-click-layer"
         data-wallpaper-backdrop="true"
         onClick={handleDirectWallpaperClick}
-        className="fixed inset-0 z-0 cursor-default overflow-hidden"
+        className="fixed inset-0 z-0 cursor-default overflow-hidden bg-slate-950"
       >
         <AnimatePresence mode="sync">
           <motion.div
             key={currentCampaign.id}
             data-wallpaper-backdrop="true"
-            initial={{ opacity: 0, scale: 1.03 }}
+            initial={{ opacity: 0, scale: 1.02 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.8, ease: 'easeInOut' }}
@@ -296,8 +296,8 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
         </AnimatePresence>
 
         {/* Natural Wallpaper Layer - pure and vibrant without artificial dark fading */}
-        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-black/5 pointer-events-none" />
-        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/20 pointer-events-none" />
+        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-black/10 pointer-events-none" />
+        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-black/10 pointer-events-none" />
       </div>
 
       {/* Main Foreground Content (Header, Hero card, Room files, etc.) - completely isolated from background ad clicks */}
