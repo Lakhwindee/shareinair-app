@@ -1898,7 +1898,7 @@ export async function uploadFileUniversally(
     category,
     uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
     thumbnailUrl,
-    downloadUrl: finalDownloadUrl,
+    downloadUrl: finalDownloadUrl || (typeof window !== 'undefined' ? URL.createObjectURL(file) : ''),
     storagePath: finalStoragePath,
     dataUrl: inlineDataUrl || undefined,
     isChunkedInFirestore,
