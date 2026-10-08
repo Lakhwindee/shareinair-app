@@ -32,6 +32,12 @@ import {
   getCachedVisual,
 } from "./server/campaignManager.ts";
 import { sendRealOtpEmail, getMailConfig, saveMailConfig, sendRealEmail } from "./server/mailService.ts";
+import {
+  getStorageConfig,
+  uploadToCloudflareR2,
+  getR2DownloadUrl,
+  deleteFromCloudflareR2,
+} from "./server/storageManager.ts";
 
 const RANDOM_ROOM_NAMES = [
   'Cosmic Vault',
@@ -436,7 +442,8 @@ function checkRoomExpiration(room: ServerRoom): boolean {
 }
 
 // Background cleanup interval checking for abandoned empty rooms every 15 seconds
-setInterval(() => {
+// And purge expired files based on Auto-Delete Days policy to prevent storage accumulation
+setInterval(async () => {
   let changed = false;
   for (const [code, room] of Array.from(rooms.entries())) {
     if (isRoomAbandonedEmpty(room)) {
@@ -444,6 +451,46 @@ setInterval(() => {
       changed = true;
     }
   }
+
+  // Auto-expiry cleanup for files older than autoDeleteDays
+  try {
+    const storageCfg = getStorageConfig();
+    const expiryDays = storageCfg.autoDeleteDays || 3;
+    const expiryMs = expiryDays * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+
+    for (const [code, room] of Array.from(rooms.entries())) {
+      if (code === "AIR888") continue; // keep demo room intact
+      const filesBefore = room.files.length;
+      const survivingFiles: ServerFileInfo[] = [];
+
+      for (const file of room.files) {
+        const fileAge = now - (file.uploadedAt || room.createdAt || now);
+        if (fileAge > expiryMs) {
+          // File has expired, delete local file if present
+          if (file.storagePath && fs.existsSync(file.storagePath)) {
+            try { fs.unlinkSync(file.storagePath); } catch {}
+          }
+          // Delete from Cloudflare R2 if applicable
+          if ((file as any).r2Key) {
+            deleteFromCloudflareR2((file as any).r2Key).catch(() => {});
+          }
+          changed = true;
+        } else {
+          survivingFiles.push(file);
+        }
+      }
+
+      if (survivingFiles.length !== filesBefore) {
+        room.files = survivingFiles;
+        room.updatedAt = Date.now();
+        changed = true;
+      }
+    }
+  } catch (cleanErr) {
+    console.warn('[StorageEngine] Auto-cleanup check notice:', cleanErr);
+  }
+
   if (changed) {
     saveRoomsToDisk();
   }
@@ -682,6 +729,19 @@ async function startServer() {
     const isHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true";
     if (room.isPaused && !isHost) {
       return res.status(403).json({ error: "File transfers and downloads are currently paused by the room host", isPaused: true });
+    }
+
+    // If file has an R2 storage key (or stored on R2), fetch signed URL or redirect
+    if ((file as any).r2Key) {
+      try {
+        const presignedUrl = await getR2DownloadUrl((file as any).r2Key, file.name);
+        if (presignedUrl) {
+          trackFileDownload(file.id || fileId, file.size || 0);
+          return res.redirect(presignedUrl);
+        }
+      } catch (err) {
+        console.warn('R2 download presigned URL fallback:', err);
+      }
     }
 
     if (file.storagePath && fs.existsSync(file.storagePath)) {
@@ -1026,6 +1086,22 @@ async function startServer() {
           uploaderColor: finalUploaderColor,
         };
 
+        // Hybrid Engine: If Cloudflare R2 is configured, asynchronously offload to R2 edge for zero-egress global speed
+        const storageCfg = getStorageConfig();
+        if (storageCfg.provider === 'cloudflare_r2') {
+          const r2Key = `rooms/${code}/${fileId}/${sanitizedName}`;
+          (fileItem as any).r2Key = r2Key;
+          uploadToCloudflareR2(finalFilePath, r2Key, mimeType)
+            .then((r2Url) => {
+              if (r2Url) {
+                fileItem.downloadUrl = r2Url;
+                saveRoomsToDisk();
+                console.log(`[StorageEngine] File ${fileId} offloaded to Cloudflare R2 successfully.`);
+              }
+            })
+            .catch((e) => console.warn('[StorageEngine] Background R2 sync notice:', e));
+        }
+
         const existingIdx = room.files.findIndex(
           (f) => f.id === fileId || (f.name === fileItem.name && f.size === fileItem.size)
         );
@@ -1193,7 +1269,7 @@ async function startServer() {
       const category = getServerFileCategory(file.originalname, file.mimetype);
       const uploadedAt = req.body.uploadedAt ? Number(req.body.uploadedAt) : Date.now();
 
-      return {
+      const fileItem: ServerFileInfo = {
         id: fileId,
         name: file.originalname,
         folderName: folderName || (file.originalname.includes('/') ? file.originalname.split('/')[0] : undefined),
@@ -1208,6 +1284,23 @@ async function startServer() {
         uploaderName,
         uploaderColor,
       };
+
+      const storageCfg = getStorageConfig();
+      if (storageCfg.provider === 'cloudflare_r2') {
+        const sanitized = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const r2Key = `rooms/${code}/${fileId}/${sanitized}`;
+        (fileItem as any).r2Key = r2Key;
+        uploadToCloudflareR2(file.path, r2Key, file.mimetype)
+          .then((r2Url) => {
+            if (r2Url) {
+              fileItem.downloadUrl = r2Url;
+              saveRoomsToDisk();
+            }
+          })
+          .catch((e) => console.warn('[StorageEngine] Multipart R2 sync notice:', e));
+      }
+
+      return fileItem;
     });
 
     room.files = deduplicateServerFiles(room.files, newFileItems);

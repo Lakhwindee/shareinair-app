@@ -1,7 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Settings, Save, AlertTriangle, CheckCircle2, Lock, Upload, Trash2, Image as ImageIcon } from 'lucide-react';
+import { Settings, Save, AlertTriangle, CheckCircle2, Lock, Upload, Trash2, Image as ImageIcon, Cloud, Zap, Shield, RefreshCw } from 'lucide-react';
 import { AdminAppSettings } from '../../../types/admin';
 import { updateAdminSettings } from '../../../services/adminApi';
+
+interface R2Config {
+  provider: 'local' | 'cloudflare_r2';
+  accountId?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  bucketName?: string;
+  publicUrl?: string;
+  autoDeleteDays?: number;
+  p2pEnabled?: boolean;
+}
 
 interface SettingsTabProps {
   settings: AdminAppSettings | null;
@@ -55,6 +66,33 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
+
+  // Cloudflare R2 & Hybrid Engine state
+  const [r2Config, setR2Config] = useState<R2Config>({
+    provider: 'local',
+    accountId: '',
+    accessKeyId: '',
+    secretAccessKey: '',
+    bucketName: 'airshare-files',
+    publicUrl: '',
+    autoDeleteDays: 3,
+    p2pEnabled: true,
+  });
+  const [isSavingR2, setIsSavingR2] = useState(false);
+  const [isTestingR2, setIsTestingR2] = useState(false);
+  const [r2TestResult, setR2TestResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    // Fetch Storage Config
+    fetch('/api/admin/storage/config')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && data.config) {
+          setR2Config(data.config);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetch('/api/logo')
@@ -502,6 +540,210 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
             />
             <p className="text-[11px] text-slate-500 mt-1">Comma-separated (e.g. .exe, .bat, .cmd, .scr, .vbs)</p>
+          </div>
+        </div>
+
+        {/* Global Cloudflare R2 & Hybrid Smart Engine Section */}
+        <div className="p-5 bg-gradient-to-br from-slate-900/90 via-slate-900/60 to-indigo-950/30 border border-indigo-500/20 rounded-2xl space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Cloud className="w-4 h-4 text-sky-400" />
+                <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                  Global Cloud Storage & Hybrid Smart Engine (2TB - 50TB Zero Egress)
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  Global Edge Ready
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Empower users abroad to upload & download huge files (2TB+) globally without high bandwidth costs using Cloudflare R2 ($0 egress fees) and automated smart TTL cleanup.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isTestingR2 || !isSuperAdmin}
+                onClick={async () => {
+                  setIsTestingR2(true);
+                  setR2TestResult(null);
+                  try {
+                    const res = await fetch('/api/admin/storage/test-connection', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(r2Config),
+                    });
+                    const data = await res.json();
+                    setR2TestResult(data);
+                  } catch (e: any) {
+                    setR2TestResult({ success: false, message: e.message || 'Connection failed' });
+                  } finally {
+                    setIsTestingR2(false);
+                  }
+                }}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-medium transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isTestingR2 ? 'animate-spin' : ''}`} />
+                Test Connection
+              </button>
+
+              <button
+                type="button"
+                disabled={isSavingR2 || !isSuperAdmin}
+                onClick={async () => {
+                  setIsSavingR2(true);
+                  try {
+                    const res = await fetch('/api/admin/storage/config', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify(r2Config),
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                      setSuccessMessage('Cloudflare R2 & Hybrid Engine settings saved successfully!');
+                      setTimeout(() => setSuccessMessage(null), 4000);
+                    } else {
+                      alert(data.error || 'Failed to save R2 configuration');
+                    }
+                  } catch (e: any) {
+                    alert('Error saving storage configuration: ' + e.message);
+                  } finally {
+                    setIsSavingR2(false);
+                  }
+                }}
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {isSavingR2 ? 'Saving...' : 'Save Storage Engine'}
+              </button>
+            </div>
+          </div>
+
+          {r2TestResult && (
+            <div className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+              r2TestResult.success
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+            }`}>
+              {r2TestResult.success ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+              <span>{r2TestResult.message}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Storage Provider Engine
+              </label>
+              <select
+                value={r2Config.provider}
+                onChange={(e) => setR2Config({ ...r2Config, provider: e.target.value as any })}
+                disabled={!isSuperAdmin}
+                className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              >
+                <option value="local">Server Disk Storage (Standard)</option>
+                <option value="cloudflare_r2">Cloudflare R2 (Global Edge + Zero Egress Bandwidth Fees)</option>
+              </select>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Switch to Cloudflare R2 for unlimited free downloads abroad with 0 egress bandwidth cost.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Auto-Delete Expiry (Days)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={90}
+                value={r2Config.autoDeleteDays ?? 3}
+                onChange={(e) => setR2Config({ ...r2Config, autoDeleteDays: parseInt(e.target.value, 10) || 3 })}
+                disabled={!isSuperAdmin}
+                className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Auto-deletes files after specified days to keep active storage low and eliminate big bills.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Cloudflare Account ID
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. 8f6b21c4e97a3..."
+                value={r2Config.accountId || ''}
+                onChange={(e) => setR2Config({ ...r2Config, accountId: e.target.value.trim() })}
+                disabled={!isSuperAdmin}
+                className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">Found in your Cloudflare Dashboard &gt; R2 Overview.</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                R2 Bucket Name
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. airshare-files"
+                value={r2Config.bucketName || ''}
+                onChange={(e) => setR2Config({ ...r2Config, bucketName: e.target.value.trim() })}
+                disabled={!isSuperAdmin}
+                className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">Your Cloudflare R2 bucket name.</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                R2 Access Key ID
+              </label>
+              <input
+                type="text"
+                placeholder="R2 API Token Access Key"
+                value={r2Config.accessKeyId || ''}
+                onChange={(e) => setR2Config({ ...r2Config, accessKeyId: e.target.value.trim() })}
+                disabled={!isSuperAdmin}
+                className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                R2 Secret Access Key
+              </label>
+              <input
+                type="password"
+                placeholder="••••••••••••••••"
+                value={r2Config.secretAccessKey || ''}
+                onChange={(e) => setR2Config({ ...r2Config, secretAccessKey: e.target.value.trim() })}
+                disabled={!isSuperAdmin}
+                className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-400" />
+              <div>
+                <span className="text-xs font-semibold text-slate-200">Hybrid P2P + Cloud Fallback Mode</span>
+                <p className="text-[11px] text-slate-500">
+                  When enabled, sender & receiver use direct encrypted P2P WebRTC tunnel if both online. Files fallback to Cloudflare R2 automatically for abroad/asynchronous transfers.
+                </p>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={r2Config.p2pEnabled ?? true}
+              onChange={(e) => setR2Config({ ...r2Config, p2pEnabled: e.target.checked })}
+              disabled={!isSuperAdmin}
+              className="w-4 h-4 text-indigo-600 rounded bg-slate-950 border-slate-800 focus:ring-0 cursor-pointer"
+            />
           </div>
         </div>
       </div>

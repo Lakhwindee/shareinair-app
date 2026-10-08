@@ -1299,5 +1299,85 @@ export function createAdminRouter(
     });
   });
 
+  // -------------------------------------------------------------
+  // CLOUDFLARE R2 & HYBRID STORAGE ENGINE SETTINGS
+  // -------------------------------------------------------------
+
+  // GET /api/admin/storage/config
+  router.get('/storage/config', requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const { getStorageConfig } = await import('./storageManager.ts');
+      const config = getStorageConfig();
+      // Mask secret key for UI display
+      const safeConfig = {
+        ...config,
+        secretAccessKey: config.secretAccessKey ? '••••••••••••••••' : '',
+      };
+      res.json({ success: true, config: safeConfig });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Failed to read storage configuration' });
+    }
+  });
+
+  // POST /api/admin/storage/config
+  router.post('/storage/config', requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const session = (req as any).adminSession as AdminSession;
+      if (session.role !== 'super_admin') {
+        res.status(403).json({ error: 'Only Super Administrators can configure storage providers.' });
+        return;
+      }
+      const { getStorageConfig, updateStorageConfig } = await import('./storageManager.ts');
+      const current = getStorageConfig();
+      const updates = req.body;
+
+      // Keep existing secret if mask was sent back
+      if (updates.secretAccessKey && updates.secretAccessKey.includes('•••')) {
+        delete updates.secretAccessKey;
+      }
+
+      const updated = updateStorageConfig(updates);
+      logAuditEvent({
+        actor: session.email,
+        action: 'UPDATE_STORAGE_ENGINE',
+        targetType: 'settings',
+        details: `Updated storage provider to ${updated.provider} (Auto-delete: ${updated.autoDeleteDays} days, P2P: ${updated.p2pEnabled})`,
+        severity: 'critical',
+      });
+
+      res.json({
+        success: true,
+        message: 'Storage configuration saved successfully',
+        config: {
+          ...updated,
+          secretAccessKey: updated.secretAccessKey ? '••••••••••••••••' : '',
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Failed to update storage configuration' });
+    }
+  });
+
+  // POST /api/admin/storage/test-connection
+  router.post('/storage/test-connection', requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { testR2Connection, getStorageConfig } = await import('./storageManager.ts');
+      const bodyConfig = req.body;
+      const current = getStorageConfig();
+      const testConfig = {
+        ...current,
+        ...bodyConfig,
+        secretAccessKey: (bodyConfig.secretAccessKey && !bodyConfig.secretAccessKey.includes('•••'))
+          ? bodyConfig.secretAccessKey
+          : current.secretAccessKey,
+      };
+
+      const result = await testR2Connection(testConfig);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message || 'Connection test failed' });
+    }
+  });
+
   return router;
 }
