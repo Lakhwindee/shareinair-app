@@ -25,6 +25,7 @@ export interface FileItem {
   isChunkedInFirestore?: boolean; // When binary data is chunked in Firestore
   chunkCount?: number;  // Number of Firestore chunks
   isUploading?: boolean;
+  isProcessing?: boolean;
   uploadProgress?: number;
   uploadedBytes?: number;
   uploadSpeed?: string;

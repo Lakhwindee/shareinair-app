@@ -3654,6 +3654,18 @@ export default function App() {
 
             activeUploadingFilesRef.current.delete(tempId);
 
+            // Show Processing state briefly after 100% upload completion
+            setActiveRoom((prev) => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                files: prev.files.map((f) =>
+                  f.id === tempId ? { ...f, isUploading: false, isProcessing: true, uploadProgress: 100 } : f
+                ),
+              };
+            });
+            await new Promise((r) => setTimeout(r, 700));
+
             const origFile = optimisticFiles[i];
             const finalizedFile: FileItem = {
               ...origFile,
@@ -3664,6 +3676,7 @@ export default function App() {
               uploaderColor: origFile.uploaderColor || uploadedFile.uploaderColor,
               folderName: origFile.folderName || uploadedFile.folderName,
               isUploading: false,
+              isProcessing: false,
               uploadProgress: 100,
               uploadedBytes: file.size,
             };
