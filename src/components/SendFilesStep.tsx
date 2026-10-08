@@ -68,13 +68,13 @@ export const SendFilesStep: React.FC<SendFilesStepProps> = ({
             </button>
           ) : (
             <form onSubmit={handleReceiveSubmit} className="flex flex-col gap-2 w-full">
-              <span className="text-xs font-semibold text-slate-500">Enter 6-digit room code:</span>
+              <span className="text-xs font-semibold text-slate-500">Enter 6-character room code:</span>
               <div className="flex gap-2">
                 <input
                   id="input-receive-code"
                   type="text"
                   maxLength={6}
-                  placeholder="e.g. 482937"
+                  placeholder="e.g. FAST42"
                   value={receiveCode}
                   onChange={(e) =>
                     setReceiveCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))

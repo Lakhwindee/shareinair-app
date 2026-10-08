@@ -196,13 +196,13 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               </div>
             </div>
 
-            {/* 6-Digit Room Code Input */}
+            {/* Room Code Input */}
             <div className="relative w-full">
               <input
                 id="input-existing-room-code"
                 type="text"
                 maxLength={6}
-                placeholder="PIN: E.G. 482937"
+                placeholder="CODE: E.G. FAST42"
                 value={existingCode}
                 onChange={handleInputChange}
                 onFocus={() => setIsCodeFocused(true)}
