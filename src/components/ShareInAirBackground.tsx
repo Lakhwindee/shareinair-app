@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Crown,
   Layers,
   Info,
   ExternalLink,
@@ -12,10 +11,8 @@ import {
   ChevronDown,
   ChevronUp,
   CheckCircle2,
-  Megaphone,
   MoreHorizontal,
   X,
-  User,
   CreditCard,
   HelpCircle,
   Mail,
@@ -319,34 +316,30 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
             <div className="hidden sm:flex items-center px-4 py-1.5 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100/50 gap-4">
               <button
                 onClick={(e) => handleOpenStudio(e)}
-                className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+                className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Megaphone className="w-3.5 h-3.5 text-indigo-500" />
                 <span>Promote / Advertise</span>
               </button>
               <span className="text-slate-300">&bull;</span>
               <button
                 onClick={() => setShowPricing(true)}
-                className="text-xs font-bold text-amber-600 hover:text-amber-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+                className="text-xs font-bold text-amber-600 hover:text-amber-700 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Crown className="w-3.5 h-3.5 text-amber-500" />
                 <span>Upgrade Plan</span>
               </button>
               <span className="text-slate-300">&bull;</span>
               {currentUser ? (
                 <button
                   onClick={onOpenDashboard}
-                  className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+                  className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <User className="w-3.5 h-3.5" />
                   <span>My Account</span>
                 </button>
               ) : (
                 <button
                   onClick={onOpenAuth}
-                  className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+                  className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <User className="w-3.5 h-3.5 text-sky-500" />
                   <span>Sign In / Sign Up</span>
                 </button>
               )}

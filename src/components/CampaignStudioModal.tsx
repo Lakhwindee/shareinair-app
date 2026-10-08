@@ -954,19 +954,16 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                         {/* BOTTOM BAR: CLEAN REAL FOOTER IN CORNER/CENTER (NO DISTURBING BLACK ADS CARD) */}
                         <div className="relative z-10 flex flex-col items-center justify-center gap-1 w-full pt-1">
                           <div className="hidden sm:flex items-center px-3 py-0.5 rounded-full bg-white/95 backdrop-blur-md shadow-md border border-slate-100/50 gap-2.5 text-[9px] font-bold text-slate-700">
-                            <span className="text-indigo-600 flex items-center gap-1">
-                              <Megaphone className="w-2.5 h-2.5" />
-                              <span>Promote / Advertise</span>
+                            <span className="text-indigo-600">
+                              Promote / Advertise
                             </span>
                             <span className="text-slate-300">&bull;</span>
-                            <span className="text-amber-600 flex items-center gap-1">
-                              <Crown className="w-2.5 h-2.5" />
-                              <span>Upgrade Plan</span>
+                            <span className="text-amber-600">
+                              Upgrade Plan
                             </span>
                             <span className="text-slate-300">&bull;</span>
-                            <span className="text-sky-600 flex items-center gap-1">
-                              <UserIcon className="w-2.5 h-2.5" />
-                              <span>Sign In</span>
+                            <span className="text-sky-600">
+                              Sign In
                             </span>
                           </div>
 

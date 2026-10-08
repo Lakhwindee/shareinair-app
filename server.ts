@@ -3381,7 +3381,7 @@ async function startServer() {
       ? path.join(process.cwd(), "dist")
       : path.resolve(__dirname);
 
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { index: false }));
     app.get("*", (_req, res) => {
       const indexPath = path.join(distPath, "index.html");
       if (fs.existsSync(indexPath)) {

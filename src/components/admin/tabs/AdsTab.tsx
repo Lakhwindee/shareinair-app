@@ -1642,19 +1642,16 @@ export const AdsTab: React.FC<AdsTabProps> = ({ isLoading, onRefresh, isSuperAdm
               {/* Bottom Bar: Clean Authentic Live Bottom Bar in Extreme Bottom */}
               <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 w-full pt-2">
                 <div className="hidden sm:flex items-center px-4 py-1 rounded-full bg-white/95 backdrop-blur-md shadow-md border border-slate-100/50 gap-4 text-xs font-bold text-slate-700">
-                  <span className="text-indigo-600 flex items-center gap-1">
-                    <Megaphone className="w-3.5 h-3.5" />
-                    <span>Promote / Advertise</span>
+                  <span className="text-indigo-600">
+                    Promote / Advertise
                   </span>
                   <span className="text-slate-300">&bull;</span>
-                  <span className="text-amber-600 flex items-center gap-1">
-                    <Crown className="w-3.5 h-3.5" />
-                    <span>Upgrade Plan</span>
+                  <span className="text-amber-600">
+                    Upgrade Plan
                   </span>
                   <span className="text-slate-300">&bull;</span>
-                  <span className="text-sky-600 flex items-center gap-1">
-                    <User className="w-3.5 h-3.5" />
-                    <span>Sign In</span>
+                  <span className="text-sky-600">
+                    Sign In
                   </span>
                 </div>
 
