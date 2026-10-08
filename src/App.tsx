@@ -2705,13 +2705,13 @@ export default function App() {
                   (fsFile.category === 'image' && fsFile.dataUrl ? fsFile.dataUrl : prevLocalFile?.thumbnailUrl || ''),
                 isUploading: isActivelyUploading,
                 uploadProgress: isActivelyUploading
-                  ? (activeUpload?.progress ?? prevLocalFile?.uploadProgress ?? 0)
+                  ? Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0)
                   : 100,
                 uploadedBytes: isActivelyUploading
-                  ? (activeUpload?.bytes ?? prevLocalFile?.uploadedBytes ?? 0)
+                  ? Math.max(activeUpload?.bytes ?? 0, prevLocalFile?.uploadedBytes ?? 0)
                   : (fsFile.size || prevLocalFile.size),
                 uploadSpeed: isActivelyUploading
-                  ? (activeUpload?.speed ?? prevLocalFile?.uploadSpeed)
+                  ? (activeUpload?.speed || prevLocalFile?.uploadSpeed)
                   : undefined,
                 uploadedAt: prevLocalFile.uploadedAt || fsFile.uploadedAt || Date.now(),
                 uploaderId: prevLocalFile.uploaderId || fsFile.uploaderId,
@@ -2723,7 +2723,7 @@ export default function App() {
                 ...prevLocalFile,
                 isUploading: isActivelyUploading,
                 uploadProgress: isActivelyUploading
-                  ? (activeUpload?.progress ?? prevLocalFile?.uploadProgress ?? 0)
+                  ? Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0)
                   : prevLocalFile.uploadProgress,
                 blobUrl: validBlob,
               });
@@ -3589,6 +3589,15 @@ export default function App() {
                 const simulatedPct = Math.min(98, Math.round((elapsed / minDurationMs) * 100));
                 const computedBytes = Math.round((file.size * simulatedPct) / 100);
 
+                const currentMeta = activeUploadingFilesRef.current.get(tempId) || { progress: 0, bytes: 0 };
+                const newProg = Math.max(currentMeta.progress, simulatedPct);
+                const newBytes = Math.max(currentMeta.bytes, computedBytes);
+                activeUploadingFilesRef.current.set(tempId, {
+                  progress: newProg,
+                  bytes: newBytes,
+                  speed: simulatedPct > 90 ? 'Finishing...' : '14.2 MB/s',
+                });
+
                 setActiveRoom((prev) => {
                   if (!prev) return null;
                   return {
@@ -3597,8 +3606,8 @@ export default function App() {
                       if (f.id === tempId && f.isUploading) {
                         return {
                           ...f,
-                          uploadProgress: Math.max(f.uploadProgress ?? 0, simulatedPct),
-                          uploadedBytes: Math.max(f.uploadedBytes ?? 0, computedBytes),
+                          uploadProgress: Math.max(f.uploadProgress ?? 0, newProg),
+                          uploadedBytes: Math.max(f.uploadedBytes ?? 0, newBytes),
                           uploadSpeed: simulatedPct > 90 ? 'Finishing...' : '14.2 MB/s',
                           isUploading: true,
                         };
@@ -3726,10 +3735,11 @@ export default function App() {
               try {
                 const latestRoomSnap = await getRoomFromFirestore(targetRoomCode);
                 const existingFsFiles = latestRoomSnap?.files || [];
-                const filteredFsFiles = existingFsFiles.filter((f) => f.id !== finalizedFile.id);
+                const filteredFsFiles = existingFsFiles.filter((f) => f.id !== finalizedFile.id && f.id !== tempId);
+                const mergedFsFiles = [finalizedFile, ...filteredFsFiles];
                 createOrUpdateRoomInFirestore({
                   ...activeRoom,
-                  files: [finalizedFile, ...filteredFsFiles],
+                  files: mergedFsFiles,
                   updatedAt: Date.now(),
                 }).catch(() => {});
                 fetch(`/api/rooms/${targetRoomCode}/files`, {

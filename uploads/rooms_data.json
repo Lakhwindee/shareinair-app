@@ -3,8 +3,8 @@
     "code": "AIR888",
     "isPaused": false,
     "isEnded": false,
-    "createdAt": 1790537665656,
-    "updatedAt": 1790537676159,
+    "createdAt": 1791445819320,
+    "updatedAt": 1791445819320,
     "files": [
       {
         "id": "demo-doc-1",
@@ -31,9 +31,9 @@
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1790537665656,
+        "joinedAt": 1791445419810,
         "canUpload": true,
-        "lastSeen": 1790855278829
+        "lastSeen": 1791445819320
       }
     ],
     "hostId": "host",
@@ -58,7 +58,7 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1790855278829
+        "lastSeen": 1791445819320
       }
     ],
     "hostId": "host",
@@ -83,7 +83,7 @@
         "isHost": true,
         "joinedAt": 1790854670452,
         "canUpload": true,
-        "lastSeen": 1790855278829
+        "lastSeen": 1791445819320
       }
     ],
     "hostId": "host",
@@ -101,9 +101,96 @@
     "updatedAt": 1790855289269,
     "lastHostActivityTimestamp": 1790855278869,
     "files": [],
-    "members": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1790855278829,
+        "canUpload": true,
+        "lastSeen": 1791445819320
+      }
+    ],
     "hostId": "host",
     "hostName": "Host",
     "hostDisconnectedAt": 1790855278869
+  },
+  {
+    "code": "145328",
+    "roomName": "Room #145328",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "createdAt": 1791444768141,
+    "updatedAt": 1791444795570,
+    "lastHostActivityTimestamp": 1791444794566,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791444768141,
+        "canUpload": true,
+        "lastSeen": 1791445819320
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host",
+    "deletedFileIds": []
+  },
+  {
+    "code": "886203",
+    "roomName": "Room #886203",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "createdAt": 1791445216407,
+    "updatedAt": 1791445839446,
+    "lastHostActivityTimestamp": 1791446186461,
+    "files": [
+      {
+        "id": "file_1791445644216_rni8t3k",
+        "name": "Final File For Youtube 4K New 2.mp4",
+        "size": 1257295197,
+        "type": "video/mp4",
+        "category": "video",
+        "uploadedAt": 1791445644217,
+        "downloadUrl": "",
+        "storagePath": "",
+        "dataUrl": "",
+        "thumbnailUrl": "",
+        "isChunkedInFirestore": false,
+        "chunkCount": 0,
+        "uploaderId": "host",
+        "uploaderName": "Host",
+        "uploaderColor": "cream"
+      }
+    ],
+    "members": [
+      {
+        "id": "m_muz8ct64_uevqsbr",
+        "name": "Aero17",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791445216407,
+        "canUpload": true,
+        "lastSeen": 1791446185463
+      }
+    ],
+    "hostId": "m_muz8ct64_uevqsbr",
+    "hostName": "Aero17",
+    "deletedFileIds": [
+      "file_1791445223988_z52qzau",
+      "Final File For Youtube 4K New 2.mp4_1257295197",
+      "file_1791445632057_rhpivhj",
+      "/uploads/1791445632588-590013619-bbbb__1_.mp3",
+      "/app/applet/uploads/1791445632588-590013619-bbbb__1_.mp3",
+      "bbbb (1).mp3_594484"
+    ]
   }
 ]
