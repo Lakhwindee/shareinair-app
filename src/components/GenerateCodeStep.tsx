@@ -146,18 +146,6 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
           <ArrowLeft className="w-3.5 h-3.5" />
         </button>
 
-        {onOpenGuide && (
-          <button
-            id="btn-open-guide-step"
-            onClick={onOpenGuide}
-            className="absolute top-2.5 right-2.5 p-1.5 rounded-lg text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 transition-all cursor-pointer backdrop-blur-md flex items-center gap-1 text-[10px] font-bold"
-            title="How It Works Guide"
-          >
-            <HelpCircle className="w-3.5 h-3.5 text-sky-300" />
-            <span className="hidden sm:inline">Guide</span>
-          </button>
-        )}
-
         <div className="w-8 h-8 rounded-xl bg-white/[0.12] border border-white/25 flex items-center justify-center text-white shadow-sm mb-1 mt-0.5 backdrop-blur-md">
           <KeyRound className="w-4 h-4 text-white drop-shadow" />
         </div>
