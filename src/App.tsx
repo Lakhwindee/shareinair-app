@@ -2751,13 +2751,15 @@ export default function App() {
                 uploaderName: prevLocalFile.uploaderName || fsFile.uploaderName,
                 uploaderColor: prevLocalFile.uploaderColor || fsFile.uploaderColor,
               });
-            } else {
+            } else if (
+              clientUploadingIdsRef.current.has(prevLocalFile.id) ||
+              activeUploadingFilesRef.current.has(prevLocalFile.id) ||
+              (prevLocalFile.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
+            ) {
               mergedFiles.push({
                 ...prevLocalFile,
-                isUploading: isActivelyUploading,
-                uploadProgress: isActivelyUploading
-                  ? Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0)
-                  : prevLocalFile.uploadProgress,
+                isUploading: true,
+                uploadProgress: Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0),
                 blobUrl: validBlob,
               });
             }
@@ -3082,12 +3084,11 @@ export default function App() {
               uploaderColor: prevLocalFile.uploaderColor || sFile.uploaderColor || '',
             });
           } else if (
-            isActivelyUploading ||
-            !prevLocalFile.downloadUrl ||
-            (prevLocalFile.blobUrl && prevLocalFile.blobUrl.startsWith('blob:')) ||
-            (Date.now() - (prevLocalFile.uploadedAt || 0) < 300000)
+            clientUploadingIdsRef.current.has(prevLocalFile.id) ||
+            activeUploadingFilesRef.current.has(prevLocalFile.id) ||
+            (prevLocalFile.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
           ) {
-            // Maintain local file while uploading or recently uploaded - NEVER drop unless explicitly deleted
+            // Maintain local file ONLY while actively uploading
             processedIds.add(prevLocalFile.id);
             if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
             if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
