@@ -160,12 +160,10 @@ body,
 
 @keyframes beamAmbientGlow {
   0%, 100% {
-    opacity: 0.35;
-    filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.3));
+    opacity: 0.4;
   }
   50% {
-    opacity: 0.85;
-    filter: drop-shadow(0 0 14px rgba(129, 140, 248, 0.8)) drop-shadow(0 0 24px rgba(56, 189, 248, 0.5));
+    opacity: 0.9;
   }
 }
 

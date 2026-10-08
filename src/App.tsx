@@ -4383,8 +4383,8 @@ export default function App() {
             />
           </>
         ) : (
-          <header className="shrink-0 sticky top-0 z-30 pt-1.5 pb-2.5 px-3 sm:px-6 w-full max-w-full box-border bg-gradient-to-r from-sky-500/10 via-cyan-500/8 to-blue-500/10 backdrop-blur-xl border-b-0 relative">
-            <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2">
+          <header className="shrink-0 sticky top-0 z-30 pt-2 pb-0 px-3 sm:px-6 w-full max-w-full box-border bg-slate-950/20 backdrop-blur-md relative">
+            <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2 pb-2">
               <div className="flex items-center gap-2">
                 {/* Invisible spacer matching exact dimensions & margin of back button in ActiveRoomHeader so logo stays 100% locked */}
                 <div
@@ -4444,8 +4444,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* 4D Motion VFX Shining Partition Line */}
-            <ShiningPartitionLine className="absolute bottom-0 left-0 right-0 z-20" />
+            {/* 4D Motion VFX Shining Partition Line - Main Header Bottom Boundary */}
+            <ShiningPartitionLine className="w-full absolute bottom-0 left-0 right-0 z-20 pointer-events-none" />
           </header>
         )}
 

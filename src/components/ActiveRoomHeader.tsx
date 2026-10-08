@@ -219,10 +219,10 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   return (
     <header
       id="active-room-header"
-      className="shrink-0 sticky top-0 z-40 bg-gradient-to-r from-sky-500/10 via-cyan-500/8 to-blue-500/10 backdrop-blur-xl border-b-0 pt-1.5 pb-2.5 px-2 sm:px-4 w-full max-w-full box-border relative"
+      className="shrink-0 sticky top-0 z-40 bg-slate-950/20 backdrop-blur-md pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative"
     >
       {/* DESKTOP HEADER (md & up) - 100% LOCKED AS REQUESTED BY USER */}
-      <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full">
+      <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full pb-2">
         {/* LEFT / CENTER: All controls in ONE single horizontal line with overflow-visible so popovers do not get clipped */}
         <div className="flex items-center gap-2 min-w-0 flex-1 overflow-visible py-1">
           {/* Back button */}
@@ -671,7 +671,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
       </div>
 
       {/* ===================== MOBILE HEADER (< md) ===================== */}
-      <div className="flex md:hidden flex-col gap-1.5 w-full max-w-full">
+      <div className="flex md:hidden flex-col gap-1.5 w-full max-w-full pb-2">
         {/* ROW 1: Back | Room Capsule (Centered) | End Session (Pinned inside right edge) */}
         <div className="w-full flex items-center justify-between gap-1.5 sm:gap-2 px-0.5">
           {/* Back button */}
@@ -1096,8 +1096,8 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
           )}
         </div>
       </div>
-      {/* 4D Motion VFX Shining Partition Line */}
-      <ShiningPartitionLine className="absolute bottom-0 left-0 right-0 z-20" />
+      {/* 4D Motion VFX Shining Partition Line - Main Header Bottom Boundary */}
+      <ShiningPartitionLine className="w-full absolute bottom-0 left-0 right-0 z-20 pointer-events-none" />
     </header>
   );
 };
