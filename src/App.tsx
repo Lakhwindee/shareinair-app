@@ -2795,6 +2795,25 @@ export default function App() {
             (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
           );
 
+          if (
+            prev.files.length === resultFiles.length &&
+            prev.files.every((f, idx) => {
+              const rf = resultFiles[idx];
+              return (
+                f.id === rf.id &&
+                f.uploadProgress === rf.uploadProgress &&
+                f.isUploading === rf.isUploading &&
+                f.downloadUrl === rf.downloadUrl &&
+                f.name === rf.name &&
+                f.size === rf.size
+              );
+            }) &&
+            JSON.stringify(prev.members) === JSON.stringify(mergedMembers) &&
+            prev.allowMemberUploads === finalAllowUploads
+          ) {
+            return prev;
+          }
+
           return {
             ...firestoreRoom,
             isPaused: firestoreRoom.isPaused,
@@ -3098,6 +3117,26 @@ export default function App() {
           (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
         );
 
+        if (
+          prev.files.length === resultFiles.length &&
+          prev.files.every((f, idx) => {
+            const rf = resultFiles[idx];
+            return (
+              f.id === rf.id &&
+              f.uploadProgress === rf.uploadProgress &&
+              f.isUploading === rf.isUploading &&
+              f.downloadUrl === rf.downloadUrl &&
+              f.name === rf.name &&
+              f.size === rf.size
+            );
+          }) &&
+          JSON.stringify(prev.members) === JSON.stringify(finalMembers) &&
+          prev.allowMemberUploads === newAllowUploads &&
+          prev.isPaused === (serverRoom.isPaused !== undefined ? serverRoom.isPaused : prev.isPaused)
+        ) {
+          return prev;
+        }
+
         return {
           ...prev,
           isPaused: serverRoom.isPaused !== undefined ? serverRoom.isPaused : prev.isPaused,
@@ -3362,6 +3401,9 @@ export default function App() {
       try {
         sendHeartbeat();
         if (!isServerApiAvailable) return;
+        // Skip polling during active uploads to prevent UI jitter/flickering
+        if (activeUploadingFilesRef.current.size > 0) return;
+
         const res = await fetch(`/api/rooms/${currentCode}?_t=${Date.now()}`, {
           cache: 'no-store',
           headers: { Pragma: 'no-cache', 'Cache-Control': 'no-cache' },
@@ -3389,7 +3431,7 @@ export default function App() {
       } catch (pollErr) {
         // Silent network catch
       }
-    }, 1000);
+    }, 4000);
 
     const handleBeforeUnload = () => {
       if (userRole === 'receiver' && currentMember?.id) {
