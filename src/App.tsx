@@ -2504,9 +2504,31 @@ export default function App() {
             } catch {}
             setActiveRoom((prev) => {
               if (!prev || prev.code !== code) return prev;
+              const incomingFiles = event.data.files.filter((f: any) => f && f.id && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id));
+              const localUploadingMap = new Map<string, FileItem>();
+              for (const f of prev.files) {
+                if (f.isUploading || activeUploadingFilesRef.current.has(f.id) || clientUploadingIdsRef.current.has(f.id)) {
+                  localUploadingMap.set(f.id, f);
+                }
+              }
+
+              const mergedFiles = incomingFiles.map((inc: FileItem) => {
+                const localUp = localUploadingMap.get(inc.id);
+                if (localUp && localUp.isUploading) {
+                  return { ...inc, ...localUp };
+                }
+                return inc;
+              });
+
+              for (const [id, localUp] of localUploadingMap.entries()) {
+                if (!mergedFiles.some((m: FileItem) => m.id === id)) {
+                  mergedFiles.unshift(localUp);
+                }
+              }
+
               return {
                 ...prev,
-                files: event.data.files.filter((f: any) => f && f.id && !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)),
+                files: mergedFiles,
               };
             });
           }
