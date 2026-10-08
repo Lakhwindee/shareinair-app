@@ -199,12 +199,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                   <span>
                     Sign in to activate{' '}
                     {pendingPlan === 'enterprise'
-                      ? 'Enterprise Ultra (200TB)'
+                      ? 'Enterprise (200 TB)'
                       : pendingPlan === 'agency'
-                      ? 'Agency (50TB)'
+                      ? 'Agency (50 TB)'
                       : pendingPlan === 'business'
-                      ? 'Studio / Business (10TB)'
-                      : 'Pro Creator (2TB)'}{' '}
+                      ? 'Business (10 TB)'
+                      : 'Pro (2 TB)'}{' '}
                     Plan
                   </span>
                 </div>

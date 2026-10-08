@@ -580,8 +580,8 @@ export const ContentPages: React.FC<ContentPagesProps> = ({
                   a: 'You can choose between 1 Day, 3 Days, 7 Days, or 30 Days when creating your room. Once the timer expires or the host terminates the session, all files are permanently purged.',
                 },
                 {
-                  q: 'What is the Pro Creator plan?',
-                  a: 'The Pro Creator plan unlocks massive storage limits (up to 2TB - 200TB), custom vanity room codes, multi-member upload rooms, permanent vault storage, and ad-free priority transfer speeds.',
+                  q: 'What is the Pro plan?',
+                  a: 'The Pro plan unlocks 2 TB of secure cloud storage, 14-day room retention, password-protected transfer rooms, and fast high-capacity downloads.',
                 },
                 {
                   q: 'Can I transfer files between iPhone and Windows PC?',

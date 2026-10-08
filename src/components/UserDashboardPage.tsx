@@ -154,14 +154,14 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
 
   const planLabel =
     plan === 'enterprise'
-      ? 'Enterprise Ultra (200TB)'
+      ? 'Enterprise (200 TB)'
       : plan === 'agency'
-      ? 'Agency Studio (50TB)'
+      ? 'Agency (50 TB)'
       : plan === 'business'
-      ? 'Business Pro (10TB)'
+      ? 'Business (10 TB)'
       : plan === 'pro'
-      ? 'Pro Creator (2TB)'
-      : 'Free Starter (5GB)';
+      ? 'Pro (2 TB)'
+      : 'Starter (10 GB)';
 
   const planBadgeBg =
     plan === 'enterprise'

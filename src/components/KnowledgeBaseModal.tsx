@@ -32,19 +32,19 @@ export const KnowledgeBaseModal: React.FC<KnowledgeBaseModalProps> = ({ isOpen, 
       `
     },
     {
-      title: "How Cloud Storage Quotas & Pro Creator Plans Work",
+      title: "How Cloud Storage Quotas & Pro Plans Work",
       category: "Storage & Cloud",
       readTime: "5 min read",
       content: `
         <h3 class="text-xl font-bold text-slate-900 mb-3">Optimizing Your Digital Storage and Active Rooms</h3>
         <p class="text-slate-600 mb-4 leading-relaxed">
-          Managing large file archives requires scalable cloud infrastructure coupled with high-speed caching. ShareInAir provides tiered storage models ranging from free 5GB allocations up to 200TB Enterprise Ultra configurations.
+          Managing large file transfers requires scalable cloud infrastructure coupled with high-speed delivery. ShareInAir provides tiered storage models ranging from free 10 GB allocations up to 200 TB enterprise configurations.
         </p>
         <h4 class="text-lg font-semibold text-slate-800 mb-2">Understanding Storage Tiers:</h4>
         <ul class="list-disc pl-5 space-y-2 text-slate-600 mb-4">
-          <li><strong>Free Tier:</strong> Ideal for quick daily file sharing with 1 active room and generous bandwidth.</li>
-          <li><strong>Pro Creator (2TB):</strong> Designed for photographers, videographers, and independent creators handling massive media files.</li>
-          <li><strong>Studio & Enterprise (10TB - 200TB):</strong> Enterprise-grade redundancy, lightning-fast CDN acceleration, and multi-user collaboration folders.</li>
+          <li><strong>Starter:</strong> Ideal for quick daily file sharing with 1 active room.</li>
+          <li><strong>Pro (2 TB):</strong> Designed for photographers, videographers, and independent professionals handling large media files.</li>
+          <li><strong>Business & Enterprise (10 TB – 200 TB):</strong> Scalable storage, fast global delivery, and multi-user collaboration folders.</li>
         </ul>
         <p class="text-slate-600 leading-relaxed">
           All storage allocations are monitored in real-time via intuitive storage meters, ensuring you never run out of space when delivering deliverables to clients.

@@ -23,112 +23,117 @@ export const PricingModal: React.FC<
     }
   };
 
-  // International USD Pricing & Capacity configurations
+  // Professional SaaS cloud storage and workspace tiers
   const plans = [
     {
       id: 'free',
-      name: 'Free Starter',
-      badge: 'STARTER',
-      badgeColor: 'bg-slate-100 text-slate-700',
+      name: 'Starter',
+      badge: 'FREE',
+      badgeColor: 'bg-slate-100 text-slate-700 border border-slate-200/80',
       price: '$0',
-      period: '/ Free forever',
-      storage: '10 GB Cloud Vault',
-      duration: '1 – 3 Days Room Expiry',
+      period: '/ month',
+      storage: '10 GB Cloud Storage',
+      duration: 'Up to 3-day room retention',
       features: [
-        '10 GB storage per room session',
-        '1 to 3-Day active room retention',
-        'Direct WebRTC P2P mesh transfer',
-        'Zero sign-up / Instant 6-digit drop',
-        'Up to 10 connected members per room',
+        '10 GB storage per transfer session',
+        'Up to 3-day active room retention',
+        'Direct high-speed file transfers',
+        'Instant 6-digit access codes',
+        'Up to 10 participants per room',
       ],
       cta: 'Current Plan',
       isCurrent: true,
       highlight: false,
+      footerNote: 'No credit card required',
     },
     {
       id: 'pro',
-      name: 'Pro Creator',
-      badge: 'POPULAR',
-      badgeColor: 'bg-sky-500/20 text-sky-400 border border-sky-400/30',
+      name: 'Pro',
+      badge: 'MOST POPULAR',
+      badgeColor: 'bg-sky-500/20 text-sky-300 border border-sky-400/40',
       price: billingCycle === 'monthly' ? '$9.99' : '$7.99',
-      period: billingCycle === 'monthly' ? '/month' : '/mo ($95/yr)',
-      storage: '2 TB (2,000 GB) Vault',
-      duration: '14 Days (2 Weeks) Expiry',
+      period: billingCycle === 'monthly' ? '/ month' : '/ month, billed annually',
+      storage: '2 TB Cloud Storage',
+      duration: '14-day room retention',
       features: [
-        '2 TB total persistent cloud storage',
-        '14-Day room retention period',
-        '50 GB uncapped single file streams',
-        'Password-protected custom rooms',
+        '2 TB secure cloud storage',
+        '14-day room retention',
+        'Password-protected transfer rooms',
         'Up to 50 active room collaborators',
-        'Global CDN direct edge download',
+        'Large file transfers up to 50 GB',
+        'High-speed downloads',
       ],
-      cta: 'Upgrade to Pro ($)',
+      cta: 'Upgrade to Pro',
       isCurrent: false,
       highlight: true,
+      footerNote: 'Instant activation • Cancel anytime',
     },
     {
       id: 'business',
-      name: 'Studio / Business',
-      badge: 'HIGH CAPACITY',
-      badgeColor: 'bg-indigo-100 text-indigo-700',
+      name: 'Business',
+      badge: 'TEAM',
+      badgeColor: 'bg-indigo-50 text-indigo-700 border border-indigo-200/70',
       price: billingCycle === 'monthly' ? '$29.99' : '$24.99',
-      period: billingCycle === 'monthly' ? '/month' : '/mo ($299/yr)',
-      storage: '10 TB (10,000 GB) Vault',
-      duration: '30 Days (1 Month) Expiry',
+      period: billingCycle === 'monthly' ? '/ month' : '/ month, billed annually',
+      storage: '10 TB Cloud Storage',
+      duration: '30-day room retention',
       features: [
-        '10 TB massive cloud workspace',
-        '30-Day (1 Month) room lifespan',
-        '100 GB+ single file transfer limit',
-        'Team folder management & branding',
-        'Up to 250 connected members per room',
-        'Priority high-speed multi-lane CDN',
+        '10 TB shared cloud workspace',
+        '30-day room retention',
+        'Team workspace & folder organization',
+        'Up to 250 room participants',
+        'Large file transfers up to 100 GB',
+        'Multi-file batch download',
       ],
-      cta: 'Get Business ($)',
+      cta: 'Get Business',
       isCurrent: false,
       highlight: false,
+      footerNote: 'Designed for small teams & studios',
     },
     {
       id: 'agency',
-      name: 'Agency Mega',
-      badge: 'PRODUCTION READY',
-      badgeColor: 'bg-purple-100 text-purple-700',
+      name: 'Agency',
+      badge: 'HIGH CAPACITY',
+      badgeColor: 'bg-purple-50 text-purple-700 border border-purple-200/70',
       price: billingCycle === 'monthly' ? '$79.99' : '$69.99',
-      period: billingCycle === 'monthly' ? '/month' : '/mo ($839/yr)',
-      storage: '50 TB (50,000 GB) Vault',
-      duration: '60 Days (2 Months) Expiry',
+      period: billingCycle === 'monthly' ? '/ month' : '/ month, billed annually',
+      storage: '50 TB Cloud Storage',
+      duration: '60-day room retention',
       features: [
-        '50 TB high-volume enterprise archive',
-        '60-Day (2 Months) long-term room retention',
-        '250 GB+ uncompressed master uploads',
-        'Custom subdomains & white-label links',
-        'Unlimited concurrent active rooms',
-        'Dedicated 10 Gbps network bandwidth',
+        '50 TB high-capacity workspace',
+        '60-day room retention',
+        'Multiple concurrent active transfer rooms',
+        'Advanced member & folder permissions',
+        'Large file transfers up to 250 GB',
+        'Priority email support',
       ],
-      cta: 'Get Agency 50TB ($)',
+      cta: 'Get Agency',
       isCurrent: false,
       highlight: false,
+      footerNote: 'Ideal for creative agencies & studios',
     },
     {
       id: 'enterprise',
-      name: 'Enterprise Ultra',
-      badge: '🏆 200 TB HIGHEST TIER',
-      badgeColor: 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black',
+      name: 'Enterprise',
+      badge: 'ENTERPRISE',
+      badgeColor: 'bg-amber-400/15 text-amber-300 border border-amber-400/30',
       price: billingCycle === 'monthly' ? '$199.99' : '$169.99',
-      period: billingCycle === 'monthly' ? '/month' : '/mo ($2,039/yr)',
-      storage: '200 TB (200,000 GB) Vault',
-      duration: '90 Days (3 Months / Quarter) Expiry',
+      period: billingCycle === 'monthly' ? '/ month' : '/ month, billed annually',
+      storage: '200 TB Cloud Storage',
+      duration: '90-day room retention',
       features: [
-        '200 TB mega cloud cluster capacity',
-        '90-Day (3 Full Months) Room Duration',
-        'Unlimited raw file size direct stream',
-        'Quarterly project client rooms & archives',
-        'Enterprise SLA & 24/7 dedicated support',
-        'Custom encryption keys & audit trail',
+        '200 TB enterprise cloud storage',
+        '90-day room retention',
+        'Customized workspace administration',
+        'High-capacity file distribution',
+        'Flexible annual invoicing',
+        'Dedicated onboarding support',
       ],
-      cta: 'Get Enterprise 200TB ($)',
+      cta: 'Get Enterprise',
       isCurrent: false,
       highlight: false,
       ultra: true,
+      footerNote: 'Tailored for large organizations',
     },
   ];
 
@@ -152,51 +157,44 @@ export const PricingModal: React.FC<
               id="btn-close-pricing-modal"
               onClick={onClose}
               className="absolute top-4 right-4 p-2.5 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition-colors z-20 cursor-pointer shadow-xs"
+              title="Close"
             >
               <X className="w-5 h-5" />
             </button>
             
             {/* Header with Title & Controls */}
             <div className="pt-8 sm:pt-10 px-6 sm:px-12 text-center pb-6">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold uppercase tracking-wider mb-3 border border-sky-100">
-                <Globe className="w-3.5 h-3.5 text-sky-500" />
-                Global International Storage Plans ($ USD)
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold tracking-wide mb-3 border border-slate-200/80">
+                <span>Plans & Pricing</span>
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                High-Volume Storage & Extended Room Durations
+                Storage Plans for Individuals, Teams & Businesses
               </h2>
               <p className="text-slate-500 mt-2 max-w-2xl mx-auto text-sm sm:text-base">
-                From fast 10 GB daily sharing to massive 200 TB enterprise clusters with up to 3 Months (90 Days) room retention.
+                Secure cloud storage and flexible file sharing designed for individuals, creative studios, and growing enterprises.
               </p>
 
-              {/* Currency Badge & Billing Toggle */}
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-                {/* Global Currency Pill */}
-                <div className="inline-flex items-center gap-1.5 bg-slate-100 px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">
-                  <span>🌎 Currency:</span>
-                  <span className="text-indigo-600 font-extrabold">USD ($)</span>
-                </div>
-
-                {/* Billing Cycle Switcher */}
-                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
+              {/* Billing Cycle Switcher */}
+              <div className="mt-6 flex items-center justify-center">
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
                   <button
                     type="button"
                     onClick={() => setBillingCycle('monthly')}
-                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      billingCycle === 'monthly' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                    className={`px-4 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      billingCycle === 'monthly' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Monthly Billing
+                    Monthly
                   </button>
                   <button
                     type="button"
                     onClick={() => setBillingCycle('yearly')}
-                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                      billingCycle === 'yearly' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                    className={`px-4 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                      billingCycle === 'yearly' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <span>Annual Billing</span>
-                    <span className="bg-emerald-100 text-emerald-700 text-[10px] px-1.5 py-0.5 rounded font-extrabold uppercase">
+                    <span>Annual</span>
+                    <span className="bg-emerald-100 text-emerald-800 text-[10px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
                       Save 20%
                     </span>
                   </button>
@@ -219,7 +217,7 @@ export const PricingModal: React.FC<
                 >
                   {plan.badge && (
                     <div className="mb-2">
-                      <span className={`inline-block text-[10px] font-extrabold tracking-wider px-2.5 py-0.5 rounded-full ${plan.badgeColor}`}>
+                      <span className={`inline-block text-[10px] font-bold tracking-wider px-2.5 py-0.5 rounded-full ${plan.badgeColor}`}>
                         {plan.badge}
                       </span>
                     </div>
@@ -235,8 +233,8 @@ export const PricingModal: React.FC<
                         <span className={`text-xs font-bold ${plan.highlight || plan.ultra ? 'text-sky-300' : 'text-indigo-600'}`}>
                           {plan.storage}
                         </span>
-                        <span className={`text-[11px] font-semibold ${plan.highlight || plan.ultra ? 'text-emerald-400' : 'text-emerald-600'}`}>
-                          ⏳ {plan.duration}
+                        <span className={`text-[11px] font-medium ${plan.highlight || plan.ultra ? 'text-slate-300' : 'text-slate-500'}`}>
+                          {plan.duration}
                         </span>
                       </div>
                     </div>
@@ -253,7 +251,7 @@ export const PricingModal: React.FC<
                     {plan.isCurrent ? (
                       <button
                         disabled
-                        className="w-full py-2 px-3 rounded-xl font-bold text-xs text-slate-600 bg-white border border-slate-200 cursor-default mb-4"
+                        className="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-slate-500 bg-slate-200/60 border border-slate-200 cursor-default mb-4"
                       >
                         {plan.cta}
                       </button>
@@ -262,9 +260,9 @@ export const PricingModal: React.FC<
                         onClick={() => handlePlanSelect(plan.id as any)}
                         className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs transition-all mb-4 cursor-pointer shadow-xs ${
                           plan.ultra
-                            ? 'bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 shadow-amber-900/30'
+                            ? 'bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-extrabold shadow-amber-950/20'
                             : plan.highlight
-                            ? 'bg-gradient-to-r from-sky-400 to-cyan-300 hover:from-sky-300 hover:to-cyan-200 text-slate-950 shadow-sky-950/40'
+                            ? 'bg-gradient-to-r from-sky-400 to-cyan-300 hover:from-sky-300 hover:to-cyan-200 text-slate-950 font-extrabold shadow-sky-950/40'
                             : 'bg-slate-900 hover:bg-slate-800 text-white'
                         }`}
                       >
@@ -286,12 +284,12 @@ export const PricingModal: React.FC<
 
                   <p className={`mt-4 pt-3 border-t text-[10px] text-center font-medium ${
                     plan.ultra 
-                      ? 'border-slate-800 text-amber-200/70' 
+                      ? 'border-slate-800 text-slate-400' 
                       : plan.highlight 
                       ? 'border-slate-800 text-slate-400' 
                       : 'border-slate-200 text-slate-400'
                   }`}>
-                    {plan.ultra ? '3 Months quarterly retention' : 'Instant activation & auto-sync'}
+                    {plan.footerNote}
                   </p>
                 </div>
               ))}
@@ -299,18 +297,18 @@ export const PricingModal: React.FC<
 
             {/* Customer Trust & Security Guarantee */}
             <div className="px-5 sm:px-8 pb-8 space-y-3">
-              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-wrap items-center justify-around gap-3 text-xs text-slate-600 font-medium">
-                <div className="flex items-center gap-1.5">
+              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 flex flex-wrap items-center justify-around gap-4 text-xs text-slate-600 font-medium">
+                <div className="flex items-center gap-2">
                   <Shield className="w-4 h-4 text-emerald-600" />
-                  <span>256-bit AES Transfer Encryption</span>
+                  <span>End-to-End Transfer Security (256-bit encryption)</span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <Zap className="w-4 h-4 text-amber-500" />
-                  <span>Multi-Gigabit CDN & Direct P2P Acceleration</span>
+                  <span>High-Speed Global Distribution</span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-sky-600" />
-                  <span>Instant Account Activation & Fast Global Checkout</span>
+                  <span>Instant Activation • Cancel Anytime</span>
                 </div>
               </div>
             </div>

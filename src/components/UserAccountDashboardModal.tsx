@@ -98,14 +98,14 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
 
   const planLabel =
     plan === 'enterprise'
-      ? 'Enterprise Ultra (200TB)'
+      ? 'Enterprise (200 TB)'
       : plan === 'agency'
-      ? 'Agency Studio (50TB)'
+      ? 'Agency (50 TB)'
       : plan === 'business'
-      ? 'Business Pro (10TB)'
+      ? 'Business (10 TB)'
       : plan === 'pro'
-      ? 'Pro Creator (2TB)'
-      : 'Free Starter (5GB)';
+      ? 'Pro (2 TB)'
+      : 'Starter (10 GB)';
 
   const planBadgeBg =
     plan === 'enterprise'
@@ -954,14 +954,14 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                     <div className={`p-4 rounded-2xl border flex flex-col justify-between ${plan === 'pro' ? 'bg-sky-950/40 border-sky-500' : 'bg-slate-800/50 border-slate-700'}`}>
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-xs font-bold text-sky-400 uppercase">Pro Creator</span>
+                          <span className="text-xs font-bold text-sky-400 uppercase">Pro</span>
                           {plan === 'pro' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500 text-slate-950">Active</span>}
                         </div>
-                        <h4 className="text-lg font-black text-white">2 TB Cloud</h4>
-                        <p className="text-xs text-slate-400 mt-1">Huge multi-room capacity, custom expiry up to 30 days.</p>
+                        <h4 className="text-lg font-black text-white">2 TB Cloud Storage</h4>
+                        <p className="text-xs text-slate-400 mt-1">14-day retention, password-protected rooms, up to 50 collaborators.</p>
                       </div>
                       <div className="mt-4 pt-3 border-t border-slate-800">
-                        <span className="text-sm font-black text-sky-400">$9</span>
+                        <span className="text-sm font-black text-sky-400">$9.99</span>
                         <span className="text-xs text-slate-400"> / month</span>
                       </div>
                     </div>
@@ -970,14 +970,14 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                     <div className={`p-4 rounded-2xl border flex flex-col justify-between ${plan === 'business' ? 'bg-emerald-950/40 border-emerald-500' : 'bg-slate-800/50 border-slate-700'}`}>
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-xs font-bold text-emerald-400 uppercase">Studio</span>
+                          <span className="text-xs font-bold text-emerald-400 uppercase">Business</span>
                           {plan === 'business' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950">Active</span>}
                         </div>
-                        <h4 className="text-lg font-black text-white">10 TB Studio</h4>
-                        <p className="text-xs text-slate-400 mt-1">Multi-creator collaborative folders, unlimited active rooms.</p>
+                        <h4 className="text-lg font-black text-white">10 TB Shared Storage</h4>
+                        <p className="text-xs text-slate-400 mt-1">30-day retention, team folders, up to 250 room participants.</p>
                       </div>
                       <div className="mt-4 pt-3 border-t border-slate-800">
-                        <span className="text-sm font-black text-emerald-400">$29</span>
+                        <span className="text-sm font-black text-emerald-400">$29.99</span>
                         <span className="text-xs text-slate-400"> / month</span>
                       </div>
                     </div>
@@ -989,11 +989,11 @@ export const UserAccountDashboardModal: React.FC<UserAccountDashboardModalProps>
                           <span className="text-xs font-bold text-amber-400 uppercase">Enterprise</span>
                           {plan === 'enterprise' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-slate-950">Active</span>}
                         </div>
-                        <h4 className="text-lg font-black text-white">200 TB Ultra</h4>
-                        <p className="text-xs text-slate-400 mt-1">Dedicated cloud speed, custom subdomains & branding.</p>
+                        <h4 className="text-lg font-black text-white">200 TB Cloud Storage</h4>
+                        <p className="text-xs text-slate-400 mt-1">90-day retention, custom administration, dedicated onboarding.</p>
                       </div>
                       <div className="mt-4 pt-3 border-t border-slate-800">
-                        <span className="text-sm font-black text-amber-400">$99</span>
+                        <span className="text-sm font-black text-amber-400">$199.99</span>
                         <span className="text-xs text-slate-400"> / month</span>
                       </div>
                     </div>
