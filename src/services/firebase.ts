@@ -415,6 +415,63 @@ export async function logoutUser(): Promise<void> {
   }
 }
 
+let lastFirestoreProgressTime = 0;
+export async function syncInProgressFileToFirestore(code: string, fileItem: any, force = false) {
+  const now = Date.now();
+  if (!force && now - lastFirestoreProgressTime < 1200) return;
+  lastFirestoreProgressTime = now;
+
+  try {
+    const cleanCode = code.trim().toUpperCase();
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const roomSnap = await getDoc(roomDocRef);
+    if (!roomSnap.exists()) return;
+    const currentFiles: any[] = roomSnap.data().files || [];
+
+    const cleanInProg = {
+      id: fileItem.id,
+      name: fileItem.name || 'File',
+      folderName: fileItem.folderName || '',
+      size: Number(fileItem.size) || 0,
+      type: fileItem.type || 'application/octet-stream',
+      category: fileItem.category || getFileCategory(fileItem.name || '', fileItem.type || ''),
+      uploadedAt: fileItem.uploadedAt || Date.now(),
+      thumbnailUrl: fileItem.thumbnailUrl || '',
+      downloadUrl: fileItem.downloadUrl || '',
+      storagePath: fileItem.storagePath || '',
+      dataUrl: fileItem.dataUrl || '',
+      isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
+      chunkCount: Number(fileItem.chunkCount) || 0,
+      uploaderId: fileItem.uploaderId || '',
+      uploaderName: fileItem.uploaderName || '',
+      uploaderColor: fileItem.uploaderColor || '',
+      isUploading: true,
+      uploadProgress: Number(fileItem.uploadProgress ?? 0),
+      uploadedBytes: Number(fileItem.uploadedBytes ?? 0),
+      uploadSpeed: fileItem.uploadSpeed || '',
+    };
+
+    const existingIdx = currentFiles.findIndex((f: any) => f.id === fileItem.id);
+    let updatedFiles: any[];
+    if (existingIdx >= 0) {
+      updatedFiles = [...currentFiles];
+      updatedFiles[existingIdx] = {
+        ...updatedFiles[existingIdx],
+        ...cleanInProg,
+      };
+    } else {
+      updatedFiles = [cleanInProg, ...currentFiles];
+    }
+
+    await updateDoc(roomDocRef, {
+      files: updatedFiles,
+      updatedAt: Date.now(),
+    });
+  } catch (err) {
+    console.debug('In-progress Firestore sync notice:', err);
+  }
+}
+
 // -------------------------------------------------------------
 // REAL-TIME FIRESTORE & CLOUD STORAGE ROOM FUNCTIONS
 // -------------------------------------------------------------
@@ -1576,6 +1633,24 @@ export async function uploadFileUniversally(
     thumbnailUrl = await createFastImageThumbnail(file);
   }
 
+  // Register in-progress file state immediately in Firestore so all devices/receivers see real-time progress animation
+  syncInProgressFileToFirestore(cleanCode, {
+    id: fileId,
+    name: displayName,
+    folderName: folderName || '',
+    size: file.size,
+    type: file.type || 'application/octet-stream',
+    category,
+    uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+    uploaderId: uploaderInfo?.id || '',
+    uploaderName: uploaderInfo?.name || '',
+    uploaderColor: uploaderInfo?.color || '',
+    isUploading: true,
+    uploadProgress: 0,
+    uploadedBytes: 0,
+    uploadSpeed: '',
+  }, true);
+
   let finalDownloadUrl = '';
   let finalStoragePath = '';
   let isChunkedInFirestore = false;
@@ -1790,6 +1865,22 @@ export async function uploadFileUniversally(
         fileId,
         (pct, bytes, speed) => {
           onProgress?.(pct, bytes, speed);
+          syncInProgressFileToFirestore(cleanCode, {
+            id: fileId,
+            name: displayName,
+            folderName: folderName || '',
+            size: file.size,
+            type: file.type || 'application/octet-stream',
+            category,
+            uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+            uploaderId: uploaderInfo?.id || '',
+            uploaderName: uploaderInfo?.name || '',
+            uploaderColor: uploaderInfo?.color || '',
+            isUploading: true,
+            uploadProgress: pct,
+            uploadedBytes: bytes,
+            uploadSpeed: speed,
+          });
         }
       );
       isChunkedInFirestore = true;
