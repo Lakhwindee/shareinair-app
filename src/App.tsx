@@ -2693,14 +2693,15 @@ export default function App() {
 
             const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.get(fsFile.id) : undefined);
             const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.has(fsFile.id) : false);
-            const hasReadyBackendUrl = Boolean(fsFile?.downloadUrl || prevLocalFile?.downloadUrl || fsFile?.dataUrl || fsFile?.isChunkedInFirestore);
-            const isActivelyUploading = !hasReadyBackendUrl && Boolean(
-              clientUploadingIdsRef.current.has(prevLocalFile.id) ||
-              hasActiveUploadEntry ||
-              prevLocalFile?.isUploading === true ||
-              (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100) ||
-              !hasReadyBackendUrl
+            const hasReadyBackendUrl = Boolean(
+              fsFile?.downloadUrl ||
+              prevLocalFile?.downloadUrl ||
+              fsFile?.dataUrl ||
+              prevLocalFile?.dataUrl ||
+              fsFile?.isChunkedInFirestore ||
+              prevLocalFile?.isChunkedInFirestore
             );
+            const isActivelyUploading = !hasReadyBackendUrl;
 
             const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
             const validBlob =
@@ -2729,6 +2730,10 @@ export default function App() {
                 id: prevLocalFile.id || fsFile.id,
                 name: prevLocalFile.name || fsFile.name,
                 folderName: fsFile.folderName || prevLocalFile.folderName || undefined,
+                downloadUrl: fsFile.downloadUrl || prevLocalFile?.downloadUrl || '',
+                storagePath: fsFile.storagePath || prevLocalFile?.storagePath || '',
+                dataUrl: fsFile.dataUrl || prevLocalFile?.dataUrl || undefined,
+                isChunkedInFirestore: Boolean(fsFile.isChunkedInFirestore || prevLocalFile?.isChunkedInFirestore),
                 blobUrl: validBlob,
                 thumbnailUrl:
                   fsFile.thumbnailUrl ||
@@ -3020,22 +3025,20 @@ export default function App() {
 
           const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.get(sFile.id) : undefined);
           const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.has(sFile.id) : false) || clientUploadingIdsRef.current.has(prevLocalFile.id);
-          const hasReadyBackendUrl = Boolean(sFile?.downloadUrl || prevLocalFile?.downloadUrl || sFile?.dataUrl || sFile?.isChunkedInFirestore);
-          const isActivelyUploading = !hasReadyBackendUrl && Boolean(
-            hasActiveUploadEntry ||
-            prevLocalFile?.isUploading === true ||
-            (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100) ||
-            sFile?.isUploading === true ||
-            (sFile?.uploadProgress !== undefined && sFile.uploadProgress < 100) ||
-            !hasReadyBackendUrl
+          const hasReadyBackendUrl = Boolean(
+            sFile?.downloadUrl ||
+            prevLocalFile?.downloadUrl ||
+            sFile?.dataUrl ||
+            prevLocalFile?.dataUrl ||
+            sFile?.isChunkedInFirestore ||
+            prevLocalFile?.isChunkedInFirestore
           );
+          const isActivelyUploading = !hasReadyBackendUrl;
 
           const computedProgress = hasReadyBackendUrl
             ? 100
-            : isActivelyUploading
-            ? Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, sFile?.uploadProgress ?? 0))
-            : 100;
-          const computedIsUploading = !hasReadyBackendUrl && (isActivelyUploading || computedProgress < 100);
+            : Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, sFile?.uploadProgress ?? 0));
+          const computedIsUploading = !hasReadyBackendUrl;
 
           const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
           const validBlob =
