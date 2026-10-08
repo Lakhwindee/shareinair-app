@@ -2693,11 +2693,13 @@ export default function App() {
 
             const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.get(fsFile.id) : undefined);
             const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.has(fsFile.id) : false);
-            const isActivelyUploading = Boolean(
+            const hasReadyBackendUrl = Boolean(fsFile?.downloadUrl || prevLocalFile?.downloadUrl || fsFile?.dataUrl || fsFile?.isChunkedInFirestore);
+            const isActivelyUploading = !hasReadyBackendUrl && Boolean(
               clientUploadingIdsRef.current.has(prevLocalFile.id) ||
               hasActiveUploadEntry ||
               prevLocalFile?.isUploading === true ||
-              (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100)
+              (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100) ||
+              !hasReadyBackendUrl
             );
 
             const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
@@ -2717,6 +2719,10 @@ export default function App() {
               if (fsFile.storagePath) processedIds.add(fsFile.storagePath);
               processedIds.add(fsFile.id);
 
+              const computedProgress = hasReadyBackendUrl
+                ? 100
+                : Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0));
+
               mergedFiles.push({
                 ...prevLocalFile,
                 ...fsFile,
@@ -2728,9 +2734,7 @@ export default function App() {
                   fsFile.thumbnailUrl ||
                   (fsFile.category === 'image' && fsFile.dataUrl ? fsFile.dataUrl : prevLocalFile?.thumbnailUrl || ''),
                 isUploading: isActivelyUploading,
-                uploadProgress: isActivelyUploading
-                  ? Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0)
-                  : 100,
+                uploadProgress: isActivelyUploading ? computedProgress : 100,
                 uploadedBytes: isActivelyUploading
                   ? Math.max(activeUpload?.bytes ?? 0, prevLocalFile?.uploadedBytes ?? 0)
                   : (fsFile.size || prevLocalFile.size),
@@ -3015,12 +3019,23 @@ export default function App() {
             serverFilesMap.get(`${prevLocalFile.name}_${prevLocalFile.size}`);
 
           const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.get(sFile.id) : undefined);
-          const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.has(sFile.id) : false);
-          const isActivelyUploading = Boolean(
+          const hasActiveUploadEntry = activeUploadingFilesRef.current.has(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.has(sFile.id) : false) || clientUploadingIdsRef.current.has(prevLocalFile.id);
+          const hasReadyBackendUrl = Boolean(sFile?.downloadUrl || prevLocalFile?.downloadUrl || sFile?.dataUrl || sFile?.isChunkedInFirestore);
+          const isActivelyUploading = !hasReadyBackendUrl && Boolean(
             hasActiveUploadEntry ||
             prevLocalFile?.isUploading === true ||
-            (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100)
+            (prevLocalFile?.uploadProgress !== undefined && prevLocalFile.uploadProgress < 100) ||
+            sFile?.isUploading === true ||
+            (sFile?.uploadProgress !== undefined && sFile.uploadProgress < 100) ||
+            !hasReadyBackendUrl
           );
+
+          const computedProgress = hasReadyBackendUrl
+            ? 100
+            : isActivelyUploading
+            ? Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, sFile?.uploadProgress ?? 0))
+            : 100;
+          const computedIsUploading = !hasReadyBackendUrl && (isActivelyUploading || computedProgress < 100);
 
           const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
           const validBlob =
@@ -3051,15 +3066,13 @@ export default function App() {
               storagePath: sFile.storagePath || prevLocalFile?.storagePath || '',
               thumbnailUrl: sFile.thumbnailUrl || prevLocalFile?.thumbnailUrl || '',
               blobUrl: validBlob,
-              isUploading: isActivelyUploading,
-              uploadProgress: isActivelyUploading
-                ? (activeUpload?.progress ?? prevLocalFile?.uploadProgress ?? 0)
-                : 100,
-              uploadedBytes: isActivelyUploading
-                ? (activeUpload?.bytes ?? prevLocalFile?.uploadedBytes ?? 0)
+              isUploading: computedIsUploading,
+              uploadProgress: computedIsUploading ? computedProgress : 100,
+              uploadedBytes: computedIsUploading
+                ? (activeUpload?.bytes ?? prevLocalFile?.uploadedBytes ?? Math.round((sFile.size * computedProgress) / 100))
                 : sFile.size,
-              uploadSpeed: isActivelyUploading
-                ? (activeUpload?.speed ?? prevLocalFile?.uploadSpeed)
+              uploadSpeed: computedIsUploading
+                ? (activeUpload?.speed || prevLocalFile?.uploadSpeed || sFile?.uploadSpeed)
                 : undefined,
               uploaderId: prevLocalFile.uploaderId || sFile.uploaderId || '',
               uploaderName: prevLocalFile.uploaderName || sFile.uploaderName || '',

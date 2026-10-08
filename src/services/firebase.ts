@@ -534,7 +534,7 @@ export function subscribeToRoom(
           createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
           updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
           files: (data.files || []).map((f: any) => {
-            const hasReadyUrl = Boolean(f.downloadUrl || f.url || f.dataUrl || f.blobUrl || f.isChunkedInFirestore);
+            const hasReadyUrl = Boolean(f.downloadUrl || f.url || f.dataUrl || f.isChunkedInFirestore);
             const isUploading = f.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
             const uploadProgress = f.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
             return {
@@ -599,7 +599,7 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
           createdAt: data.createdAt || Date.now(),
           updatedAt: data.updatedAt || Date.now(),
           files: (data.files || []).map((f: any) => {
-            const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.blobUrl || f?.isChunkedInFirestore);
+            const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
             const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
             const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
             return {
@@ -689,7 +689,7 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
             createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
             updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
             files: (data.files || []).map((f: any) => {
-              const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.blobUrl || f?.isChunkedInFirestore);
+              const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
               const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
               const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
               return {
