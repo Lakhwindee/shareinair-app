@@ -1856,8 +1856,8 @@ export async function uploadFileUniversally(
     } catch {}
   }
 
-  // For files over 600KB on any environment, ensure Firestore chunks exist if no server download URL was generated
-  if (!isChunkedInFirestore && !finalDownloadUrl && file.size > 600 * 1024) {
+  // For files over 600KB on any environment, ensure Firestore chunks exist as zero-failure cloud persistence
+  if (!isChunkedInFirestore && file.size > 600 * 1024) {
     try {
       chunkCount = await uploadChunksToFirestore(
         cleanCode,

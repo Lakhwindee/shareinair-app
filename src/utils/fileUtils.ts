@@ -181,38 +181,52 @@ export async function downloadFile(
   for (const rawUrl of candidateUrls) {
     if (!rawUrl) continue;
 
-    // For files under 100MB, fetch as Blob to guarantee proper browser download handling in iframes
-    if (file.size < 100 * 1024 * 1024) {
-      try {
-        const response = await fetch(rawUrl);
-        if (response.ok) {
-          const contentType = response.headers.get('content-type') || '';
-          if (
-            !contentType.includes('text/html') &&
-            !contentType.includes('application/json')
-          ) {
-            const blob = await response.blob();
+    try {
+      const response = await fetch(rawUrl);
+      if (response.ok) {
+        const contentType = response.headers.get('content-type') || '';
+        if (
+          !contentType.includes('text/html') &&
+          !contentType.includes('application/json')
+        ) {
+          const blob = await response.blob();
+          if (blob.size > 1024 || file.size <= 1024) {
             const objUrl = URL.createObjectURL(blob);
             triggerBlobDownload(objUrl, file.name);
             setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
             return;
           }
         }
-      } catch (fetchErr) {
-        console.warn(`Fetch blob attempt failed for ${rawUrl}:`, fetchErr);
       }
-    }
-
-    // For large files (or blob fallback), trigger direct browser download via anchor
-    try {
-      triggerBlobDownload(rawUrl, file.name);
-      return;
-    } catch (directErr) {
-      console.warn(`Direct download trigger failed for ${rawUrl}:`, directErr);
+    } catch (fetchErr) {
+      console.warn(`Fetch blob attempt failed for ${rawUrl}:`, fetchErr);
     }
   }
 
-  throw new Error('No valid binary download source available.');
+  // 5. Ultimate Fallback: Try Firestore chunks if not already attempted
+  if (cleanCode && file.id) {
+    try {
+      // Estimate chunkCount if omitted based on size (chunk size = 512KB)
+      const estimatedChunks = file.chunkCount || Math.ceil(file.size / (512 * 1024)) || 1;
+      const blob = await fetchFileFromFirestoreChunks(
+        cleanCode,
+        file.id,
+        estimatedChunks,
+        file.type,
+        onProgress
+      );
+      if (blob && blob.size > 0) {
+        const objUrl = URL.createObjectURL(blob);
+        triggerBlobDownload(objUrl, file.name);
+        setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
+        return;
+      }
+    } catch (finalChunkErr) {
+      console.warn('Final Firestore chunk download fallback failed:', finalChunkErr);
+    }
+  }
+
+  throw new Error('File download unavailable. The file may have expired or was removed from server disk.');
 }
 
 export function formatRelativeTime(timestamp: number): string {
