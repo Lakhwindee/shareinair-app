@@ -1185,23 +1185,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                               <span>{formatRelativeTime(file.uploadedAt)}</span>
                             </div>
 
-                            {/* Processing State Indicator */}
-                            {Boolean(file.isProcessing) && (
-                              <div className="mt-2 pt-1.5 border-t border-white/10">
-                                <div className="flex items-center justify-between text-[11px] text-cyan-300 font-mono mb-1.5 font-medium">
-                                  <span className="flex items-center gap-1.5 truncate">
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400 shrink-0" />
-                                    <span className="font-semibold text-white/90 truncate">Processing & syncing...</span>
-                                  </span>
-                                </div>
-                                <div className="w-full bg-slate-900/90 rounded-full h-2 overflow-hidden p-0.5 border border-white/15 shadow-inner">
-                                  <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 w-full animate-pulse shadow-[0_0_10px_rgba(45,212,191,0.6)]" />
-                                </div>
-                              </div>
-                            )}
-
                             {/* Upload Loading Progress Animation */}
-                            {Boolean(!file.isProcessing && (file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.blobUrl && !file.isChunkedInFirestore && !file.error))) && (
+                            {Boolean(file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.blobUrl && !file.isChunkedInFirestore && !file.error)) && (
                               <div className="mt-2 pt-1.5 border-t border-white/10">
                                 <div className="flex items-center justify-between text-[11px] text-sky-300 font-mono mb-1.5 font-medium">
                                   <span className="flex items-center gap-1.5 truncate">
@@ -1251,12 +1236,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
                           {/* Card Action Buttons: Preview, Delete (Host or Uploader), Download */}
                           <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center justify-between gap-1">
-                            {file.isProcessing ? (
-                              <div className="w-full py-1 px-2 rounded-md bg-cyan-500/10 border border-cyan-500/20 text-[10px] font-mono text-cyan-300 flex items-center gap-1.5 font-medium">
-                                <Loader2 className="w-3 h-3 animate-spin text-cyan-400 shrink-0" />
-                                <span>Processing...</span>
-                              </div>
-                            ) : (!file.isProcessing && (file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.blobUrl && !file.isChunkedInFirestore && !file.error))) ? (
+                            {(file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.blobUrl && !file.isChunkedInFirestore && !file.error)) ? (
                               <div className="w-full py-1 px-2 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-mono text-sky-300 flex items-center justify-between font-medium">
                                 <div className="flex items-center gap-1.5">
                                   {file.uploadSpeed === 'Queued' ? (

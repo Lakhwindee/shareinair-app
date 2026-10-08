@@ -3710,18 +3710,6 @@ export default function App() {
             activeUploadingFilesRef.current.delete(tempId);
             clientUploadingIdsRef.current.delete(tempId);
 
-            // Show Processing state briefly after 100% upload completion
-            setActiveRoom((prev) => {
-              if (!prev) return null;
-              return {
-                ...prev,
-                files: prev.files.map((f) =>
-                  f.id === tempId ? { ...f, isUploading: false, isProcessing: true, uploadProgress: 100 } : f
-                ),
-              };
-            });
-            await new Promise((r) => setTimeout(r, 700));
-
             const origFile = optimisticFiles[i];
             const finalizedFile: FileItem = {
               ...origFile,
