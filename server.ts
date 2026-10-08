@@ -560,36 +560,63 @@ async function startServer() {
   app.post("/api/gemini/analyze-wallpaper-theme", express.json({ limit: "10mb" }), async (req, res) => {
     try {
       const { title, category } = req.body;
-      const prompt = `You are an expert UI color theorist. Given a wallpaper titled "${title || 'Wallpaper'}" (Category: "${category || 'art'}"), generate a matching transparent glassmorphism header theme. Return a JSON object with:
-      - bgRgba: a semi-transparent rgba string for glass header (e.g. 'rgba(15, 23, 42, 0.35)')
-      - borderColor: rgba border matching the aesthetic (e.g. 'rgba(255, 255, 255, 0.15)')
-      - textColor: primary text color ('#ffffff')
-      - accentColor: hex accent color matching this wallpaper ('#38bdf8' or '#f43f5e' or '#fbbf24' etc.)
-      - glassGlow: subtle box-shadow string ('0 8px 32px rgba(0,0,0,0.3)')`;
+      const cleanTitle = (title || '').toLowerCase();
+      const cleanCat = (category || '').toLowerCase();
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              bgRgba: { type: Type.STRING },
-              borderColor: { type: Type.STRING },
-              textColor: { type: Type.STRING },
-              accentColor: { type: Type.STRING },
-              glassGlow: { type: Type.STRING }
-            },
-            required: ["bgRgba", "borderColor", "textColor", "accentColor"]
+      let accent = '#38bdf8';
+      let bg = 'rgba(15, 23, 42, 0.35)';
+      let border = 'rgba(255, 255, 255, 0.15)';
+
+      if (cleanTitle.includes('kyoto') || cleanTitle.includes('golden') || cleanCat.includes('nature') || cleanTitle.includes('pagoda')) {
+        accent = '#fbbf24';
+        bg = 'rgba(20, 15, 10, 0.4)';
+        border = 'rgba(251, 191, 36, 0.25)';
+      } else if (cleanTitle.includes('neon') || cleanTitle.includes('cyber') || cleanCat.includes('abstract')) {
+        accent = '#f43f5e';
+        bg = 'rgba(15, 10, 25, 0.4)';
+        border = 'rgba(244, 63, 94, 0.25)';
+      } else if (cleanTitle.includes('ocean') || cleanTitle.includes('blue') || cleanCat.includes('minimal')) {
+        accent = '#38bdf8';
+        bg = 'rgba(10, 20, 35, 0.4)';
+        border = 'rgba(56, 189, 248, 0.25)';
+      }
+
+      try {
+        const prompt = `Generate a matching transparent glassmorphism header theme for wallpaper titled "${title || 'Wallpaper'}" (Category: "${category || 'art'}"). Return JSON with bgRgba, borderColor, textColor ("#ffffff"), accentColor, glassGlow.`;
+        const response = await ai.models.generateContent({
+          model: "gemini-3.8-flash",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                bgRgba: { type: Type.STRING },
+                borderColor: { type: Type.STRING },
+                textColor: { type: Type.STRING },
+                accentColor: { type: Type.STRING },
+                glassGlow: { type: Type.STRING }
+              },
+              required: ["bgRgba", "borderColor", "textColor", "accentColor"]
+            }
           }
+        });
+        if (response && response.text) {
+          const jsonTheme = JSON.parse(response.text.trim());
+          return res.json(jsonTheme);
         }
-      });
+      } catch (aiErr: any) {
+        // Graceful fallback on quota / rate limit
+      }
 
-      const jsonTheme = JSON.parse(response.text.trim());
-      res.json(jsonTheme);
+      res.json({
+        bgRgba: bg,
+        borderColor: border,
+        textColor: "#ffffff",
+        accentColor: accent,
+        glassGlow: "0 8px 32px rgba(0, 0, 0, 0.3)"
+      });
     } catch (err: any) {
-      console.error("Gemini wallpaper theme analysis error:", err);
       res.json({
         bgRgba: "rgba(15, 23, 42, 0.35)",
         borderColor: "rgba(255, 255, 255, 0.12)",
