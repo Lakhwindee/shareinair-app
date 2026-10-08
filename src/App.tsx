@@ -2722,7 +2722,7 @@ export default function App() {
 
               const computedProgress = hasReadyBackendUrl
                 ? 100
-                : Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0));
+                : Math.min(100, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0));
 
               mergedFiles.push({
                 ...prevLocalFile,
@@ -3037,7 +3037,7 @@ export default function App() {
 
           const computedProgress = hasReadyBackendUrl
             ? 100
-            : Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, sFile?.uploadProgress ?? 0));
+            : Math.min(100, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, sFile?.uploadProgress ?? 0));
           const computedIsUploading = !hasReadyBackendUrl;
 
           const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
