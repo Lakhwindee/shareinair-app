@@ -1254,14 +1254,14 @@ async function startServer() {
 
   // Merge active in-progress uploading chunk sessions with saved room files so all room members/receivers see live upload progress across devices
   function getMergedRoomFiles(code: string, roomFiles: ServerFileInfo[]): ServerFileInfo[] {
-    const activeUploading: ServerFileInfo[] = [];
+    const activeUploadingMap = new Map<string, ServerFileInfo>();
     for (const [sKey, sess] of activeChunkSessions.entries()) {
       if (sKey.startsWith(`${code}_`)) {
         const fileId = sKey.substring(code.length + 1);
         const total = sess.totalChunks || 1;
         const currentRec = sess.receivedChunks?.size || 0;
         const progress = Math.min(99, Math.round((currentRec / total) * 100));
-        activeUploading.push({
+        const upItem: ServerFileInfo = {
           id: fileId,
           name: sess.fileName,
           folderName: sess.folderName,
@@ -1276,13 +1276,36 @@ async function startServer() {
           uploaderColor: sess.uploaderColor || '',
           isUploading: true,
           uploadProgress: progress,
-        } as any);
+        } as any;
+        activeUploadingMap.set(fileId, upItem);
       }
     }
+
     const clean = cleanFileDuplicates(roomFiles || []);
-    const finishedSet = new Set(clean.map((f) => f.id));
-    const filteredUploading = activeUploading.filter((f) => !finishedSet.has(f.id));
-    return [...filteredUploading, ...clean];
+    const merged: ServerFileInfo[] = [];
+
+    for (const f of clean) {
+      if (activeUploadingMap.has(f.id)) {
+        merged.push(activeUploadingMap.get(f.id)!);
+        activeUploadingMap.delete(f.id);
+      } else {
+        const upMatching = Array.from(activeUploadingMap.values()).find(
+          (up) => up.name === f.name && Number(up.size) === Number(f.size)
+        );
+        if (upMatching) {
+          merged.push(upMatching);
+          activeUploadingMap.delete(upMatching.id);
+        } else {
+          merged.push(f);
+        }
+      }
+    }
+
+    for (const upItem of activeUploadingMap.values()) {
+      merged.unshift(upItem);
+    }
+
+    return merged;
   }
 
   // GET /api/anonymous/session
