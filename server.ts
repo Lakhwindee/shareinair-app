@@ -1222,6 +1222,11 @@ async function startServer() {
         });
       }
 
+      if (session.receivedChunks.size === 1 || session.receivedChunks.size % 3 === 0) {
+        const mergedFiles = getMergedRoomFiles(code, room ? room.files : []);
+        broadcastToRoom(code, "files_updated", { files: mergedFiles });
+      }
+
       return res.json({
         success: true,
         complete: false,
@@ -1245,6 +1250,39 @@ async function startServer() {
     if (mimeType.includes('javascript') || mimeType.includes('json') || ['js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'py', 'java', 'sql', 'sh'].includes(ext)) return 'code';
     if (mimeType.includes('zip') || ['zip', 'rar', '7z', 'tar', 'gz', 'iso'].includes(ext)) return 'archive';
     return 'other';
+  }
+
+  // Merge active in-progress uploading chunk sessions with saved room files so all room members/receivers see live upload progress across devices
+  function getMergedRoomFiles(code: string, roomFiles: ServerFileInfo[]): ServerFileInfo[] {
+    const activeUploading: ServerFileInfo[] = [];
+    for (const [sKey, sess] of activeChunkSessions.entries()) {
+      if (sKey.startsWith(`${code}_`)) {
+        const fileId = sKey.substring(code.length + 1);
+        const total = sess.totalChunks || 1;
+        const currentRec = sess.receivedChunks?.size || 0;
+        const progress = Math.min(99, Math.round((currentRec / total) * 100));
+        activeUploading.push({
+          id: fileId,
+          name: sess.fileName,
+          folderName: sess.folderName,
+          size: sess.fileSize,
+          type: sess.mimeType,
+          category: getServerFileCategory(sess.fileName, sess.mimeType),
+          uploadedAt: sess.lastActive || Date.now(),
+          downloadUrl: '',
+          storagePath: '',
+          uploaderId: sess.uploaderId || '',
+          uploaderName: sess.uploaderName || '',
+          uploaderColor: sess.uploaderColor || '',
+          isUploading: true,
+          uploadProgress: progress,
+        } as any);
+      }
+    }
+    const clean = cleanFileDuplicates(roomFiles || []);
+    const finishedSet = new Set(clean.map((f) => f.id));
+    const filteredUploading = activeUploading.filter((f) => !finishedSet.has(f.id));
+    return [...filteredUploading, ...clean];
   }
 
   // GET /api/anonymous/session
@@ -1498,7 +1536,7 @@ async function startServer() {
       hostId: room.hostId,
       hostName: room.hostName,
       members: room.members || [],
-      files: room.files || [],
+      files: getMergedRoomFiles(room.code, room.files || []),
       createdAt: room.createdAt,
       updatedAt: room.updatedAt
     };
@@ -1648,7 +1686,7 @@ async function startServer() {
       members: room.members || [],
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
-      files: room.files
+      files: getMergedRoomFiles(code, room.files)
     });
   });
 

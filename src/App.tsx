@@ -4497,6 +4497,20 @@ export default function App() {
                     )}
                   </button>
                 )}
+
+                <button
+                  id="btn-nav-guide"
+                  onClick={() => {
+                    setContentTab('how-it-works');
+                    window.history.pushState(null, '', '/how-it-works');
+                    setViewMode('content');
+                  }}
+                  className="text-[11px] font-semibold text-white/90 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/35 hover:bg-black/50 border border-white/20 shadow-sm backdrop-blur-sm cursor-pointer"
+                  title="How ShareInAir Works (Guide)"
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="hidden sm:inline">Guide</span>
+                </button>
               </div>
             </div>
 
