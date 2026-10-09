@@ -1716,12 +1716,11 @@ async function startServer() {
       isEnded: false,
       allowMemberUploads: room.allowMemberUploads === true,
       isPasswordProtected: Boolean((room as any).isPasswordProtected),
-      roomPassword: (room as any).roomPassword || "",
       hostId: room.hostId,
       hostName: room.hostName,
       hostUserId: room.hostUserId,
       hostEmail: room.hostEmail,
-      members: room.members || [],
+      members: sanitizeMembers(room.members),
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
       files: getMergedRoomFiles(code, room.files)
@@ -2267,6 +2266,12 @@ async function startServer() {
     room.lastHostActivityTimestamp = Date.now();
     saveRoomsToDisk();
 
+    broadcastToRoom(code, "room_updated", {
+      isPasswordProtected: Boolean((room as any).isPasswordProtected),
+      allowMemberUploads: room.allowMemberUploads === true,
+      customBranding: (room as any).customBranding,
+    });
+
     res.json({
       success: true,
       room: {
@@ -2276,13 +2281,12 @@ async function startServer() {
         allowMemberUploads: room.allowMemberUploads === true,
         hostId: room.hostId,
         hostName: room.hostName,
-        members: room.members || [],
+        members: sanitizeMembers(room.members),
         createdAt: room.createdAt,
         updatedAt: room.updatedAt,
         sessionDurationDays: room.sessionDurationDays,
         storageLimitGb: room.storageLimitGb,
         isPasswordProtected: (room as any).isPasswordProtected,
-        roomPassword: (room as any).roomPassword,
         customBranding: (room as any).customBranding,
         planTier: (room as any).planTier,
         files: room.files

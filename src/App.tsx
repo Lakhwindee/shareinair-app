@@ -921,6 +921,22 @@ export default function App() {
             files: mergedFiles,
           };
 
+          const isPassProtected = Boolean(finalRoom.isPasswordProtected || (serverVal && serverVal.isPasswordProtected));
+          const isAuthenticated = sessionStorage.getItem('airshare_auth_' + finalRoom.code) === 'true' || localStorage.getItem('airshare_auth_' + finalRoom.code) === 'true';
+          const isHostOnThisDevice = localStorage.getItem('airshare_is_host_' + finalRoom.code) === 'true' || role === 'sender';
+
+          if (isPassProtected && !isHostOnThisDevice && !isAuthenticated) {
+            setPendingJoinData({
+              code: finalRoom.code,
+              nickname: currentMember.name,
+              colorId: currentMember.color,
+              asSender: false,
+            });
+            setShowJoinPasswordModal(true);
+            setStep('code');
+            return;
+          }
+
           setActiveRoom(finalRoom);
           setUserRole(role);
           setStep('upload');
@@ -2010,6 +2026,11 @@ export default function App() {
 
       const data = serverData;
       const room: Room = data.room || data;
+
+      try {
+        sessionStorage.setItem('airshare_auth_' + room.code, 'true');
+        localStorage.setItem('airshare_auth_' + room.code, 'true');
+      } catch {}
 
       // Attach any cached blobUrls and combine with Firestore files if server is newly spun up
       const rawServerFiles = Array.isArray(room.files) ? room.files : [];
