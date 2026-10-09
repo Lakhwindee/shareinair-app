@@ -1919,6 +1919,27 @@ export default function App() {
       if (!serverData) {
         // If local server returned 404 or on static deploy, use Firestore state directly
         if (firestoreRoom) {
+          // Check Password Protection for static Firestore deployment
+          if (isReceiverJoin && firestoreRoom.isPasswordProtected) {
+            const expectedPwd = String(firestoreRoom.roomPassword || '').trim();
+            const givenPwd = String(enteredPassword || '').trim();
+
+            if (expectedPwd && givenPwd !== expectedPwd) {
+              setPendingJoinData({
+                code: cleanCode || '',
+                nickname,
+                colorId,
+                asSender,
+                allowUploadsOption,
+                customRoomName,
+              });
+              setPasswordModalError(enteredPassword ? 'Incorrect room password. Please try again.' : null);
+              setShowJoinPasswordModal(true);
+              setIsLoading(false);
+              clearTimeout(safetyTimeout);
+              return;
+            }
+          }
           const hasCompletedSetup =
             localStorage.getItem(`airshare_folder_setup_${firestoreRoom.code}`) === 'true';
           const isMemberUploadsOn = Boolean(firestoreRoom.allowMemberUploads);

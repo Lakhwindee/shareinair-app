@@ -31,7 +31,8 @@ import {
 import { FileItem, Room, RoomMember } from '../types';
 import { formatFileSize, formatRelativeTime, downloadFile, getAllFileEntries } from '../utils/fileUtils';
 import { getColorById } from '../utils/memberUtils';
-import { safeFetchJson } from '../utils/apiUtils';
+import { safeFetchJson, isStaticDeployment } from '../utils/apiUtils';
+import { joinMemberInFirestore } from '../services/firebase';
 import { FilePreviewModal } from './FilePreviewModal';
 import { MacFolderWidget } from './MacFolderWidget';
 import { MemberManageModal } from './MemberManageModal';
@@ -110,52 +111,98 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   // Folder Lock Handlers
   const handleSaveLock = async (isLocked: boolean, password?: string) => {
     if (!lockModalTarget) return;
-    const res = await safeFetchJson(`/api/rooms/${room.code}/folder-lock`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        memberId: lockModalTarget.folderId,
-        isLocked,
-        password,
-      }),
-    });
-    if (res?.error) {
-      throw new Error(res.error);
+
+    const folderId = lockModalTarget.folderId;
+    const folderName = lockModalTarget.folderName;
+    const cleanPassword = isLocked ? (password || '').trim() : '';
+
+    if (!isStaticDeployment()) {
+      try {
+        await safeFetchJson(`/api/rooms/${room.code}/folder-lock`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            memberId: folderId,
+            isLocked,
+            password: cleanPassword,
+          }),
+        });
+      } catch (err) {
+        console.warn('Express folder-lock notice:', err);
+      }
     }
+
+    // Sync to Firestore for shareinair.com static deployment
+    await joinMemberInFirestore(room.code, {
+      id: folderId,
+      name: folderName,
+      color: 'purple',
+      isFolderLocked: isLocked,
+      folderPassword: cleanPassword,
+    } as any).catch((e) => console.warn('Firestore folder lock sync notice:', e));
+
     if (isLocked) {
-      setUnlockedFolderIds((prev) => new Set(prev).add(lockModalTarget.folderId));
+      setUnlockedFolderIds((prev) => new Set(prev).add(folderId));
     } else {
       setUnlockedFolderIds((prev) => {
         const next = new Set(prev);
-        next.delete(lockModalTarget.folderId);
+        next.delete(folderId);
         return next;
       });
     }
+
     onShowToast?.(
       isLocked ? 'Folder Locked' : 'Folder Lock Removed',
-      isLocked ? `Password protection active on "${lockModalTarget.folderName}".` : `Password protection removed from "${lockModalTarget.folderName}".`,
+      isLocked ? `Password protection active on "${folderName}".` : `Password protection removed from "${folderName}".`,
       'success'
     );
   };
 
   const handleVerifyPassword = async (password: string) => {
     if (!lockModalTarget) return { success: false, error: 'Folder not found' };
-    const res = await safeFetchJson(`/api/rooms/${room.code}/folder-lock/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        memberId: lockModalTarget.folderId,
-        password,
-      }),
-    });
-    if (res?.success) {
-      setUnlockedFolderIds((prev) => new Set(prev).add(lockModalTarget.folderId));
-      setSelectedMemberFilter(lockModalTarget.folderId);
+
+    const folderId = lockModalTarget.folderId;
+    const cleanPassword = password.trim();
+
+    if (!isStaticDeployment()) {
+      try {
+        const res = await safeFetchJson(`/api/rooms/${room.code}/folder-lock/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            memberId: folderId,
+            password: cleanPassword,
+          }),
+        });
+        if (res && res.success) {
+          setUnlockedFolderIds((prev) => new Set(prev).add(folderId));
+          setSelectedMemberFilter(folderId);
+          setViewAllFilesFlat(false);
+          onShowToast?.('Folder Unlocked', `Successfully unlocked folder "${lockModalTarget.folderName}".`, 'success');
+          return { success: true };
+        }
+        if (res && res.error) {
+          return { success: false, error: res.error };
+        }
+      } catch {}
+    }
+
+    // Firestore / Static deployment verification fallback
+    const targetMember = (room.members || []).find(
+      (m) => m.id === folderId || (folderId === 'host' && (m.isHost || m.id === 'host' || m.id === room.hostId))
+    );
+
+    const targetPassword = targetMember?.folderPassword || '';
+
+    if (!targetMember?.isFolderLocked || (targetPassword && targetPassword === cleanPassword)) {
+      setUnlockedFolderIds((prev) => new Set(prev).add(folderId));
+      setSelectedMemberFilter(folderId);
       setViewAllFilesFlat(false);
       onShowToast?.('Folder Unlocked', `Successfully unlocked folder "${lockModalTarget.folderName}".`, 'success');
       return { success: true };
     }
-    return { success: false, error: res?.error || 'Incorrect folder password' };
+
+    return { success: false, error: 'Incorrect folder password. Please try again.' };
   };
 
   // Auto switch to flat view or user's folder view when uploading starts or files are added so user immediately sees their files
