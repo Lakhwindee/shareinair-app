@@ -478,16 +478,25 @@ export default function App() {
         }),
       });
       if (!res.ok) throw new Error('Failed to update room security & branding');
-      setActiveRoom((prev) =>
-        prev
-          ? {
-              ...prev,
-              isPasswordProtected: isPassword,
-              roomPassword: pwd,
-              customBranding: branding,
-            }
-          : null
+
+      const updatedRoom: Room = {
+        ...activeRoom,
+        isPasswordProtected: isPassword,
+        roomPassword: pwd,
+        customBranding: branding,
+      };
+
+      setActiveRoom(updatedRoom);
+      activeRoomRef.current = updatedRoom;
+
+      try {
+        localStorage.setItem('airshare_cached_room_' + activeRoom.code, JSON.stringify(updatedRoom));
+      } catch {}
+
+      await createOrUpdateRoomInFirestore(updatedRoom).catch((e) =>
+        console.warn('Firestore room security sync notice:', e)
       );
+
       addToast(
         isPassword ? 'Room Password Set' : 'Room Password Removed',
         isPassword

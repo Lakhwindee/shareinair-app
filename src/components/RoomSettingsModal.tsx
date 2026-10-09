@@ -29,16 +29,25 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
   const [enablePassword, setEnablePassword] = useState<boolean>(isPasswordProtected);
   const [passwordInput, setPasswordInput] = useState<string>(roomPassword);
   const [showPasswordText, setShowPasswordText] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setEnablePassword(isPasswordProtected);
     setPasswordInput(roomPassword || '');
+    setErrorMsg(null);
   }, [isOpen, isPasswordProtected, roomPassword]);
 
   if (!isOpen) return null;
 
   const handleSave = () => {
+    setErrorMsg(null);
     const trimmed = passwordInput.trim();
+
+    if (enablePassword && !trimmed) {
+      setErrorMsg('Please enter a room password/PIN to enable protection.');
+      return;
+    }
+
     const finalEnabled = enablePassword && trimmed.length > 0;
 
     if (onSavePassword) {
@@ -125,6 +134,12 @@ export const RoomSettingsModal: React.FC<RoomSettingsModalProps> = ({
                   <p className="text-[11px] text-slate-400 leading-tight pt-1">
                     🔒 Members entering this room code will be required to type this password before joining.
                   </p>
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs font-semibold animate-in fade-in duration-150">
+                  {errorMsg}
                 </div>
               )}
             </div>

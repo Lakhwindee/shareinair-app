@@ -2017,6 +2017,7 @@ export async function joinMemberInFirestore(
         name: finalName,
         color: finalColor,
         isHost: Boolean(member.isHost),
+        isFolderLocked: (member as any).isFolderLocked !== undefined ? Boolean((member as any).isFolderLocked) : Boolean(existingMember?.isFolderLocked),
         joinedAt: existingMember?.joinedAt || Date.now(),
       },
     ];
