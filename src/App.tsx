@@ -468,17 +468,24 @@ export default function App() {
   ) => {
     if (!activeRoom) return;
     try {
-      const res = await fetch(`/api/rooms/${activeRoom.code}/settings`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          isPasswordProtected: isPassword,
-          roomPassword: pwd,
-          customBranding: branding,
-        }),
-      });
-      if (!res.ok) throw new Error('Failed to update room security & branding');
+      // Attempt Express backend patch if not static
+      if (!isStaticDeployment()) {
+        try {
+          await fetch(`/api/rooms/${activeRoom.code}/settings`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              isPasswordProtected: isPassword,
+              roomPassword: pwd,
+              customBranding: branding,
+            }),
+          }).catch(() => {});
+        } catch (e) {
+          console.warn('Express settings patch notice:', e);
+        }
+      }
 
+      // Always update local React state and Firestore (CRITICAL for shareinair.com static deployment)
       const updatedRoom: Room = {
         ...activeRoom,
         isPasswordProtected: isPassword,

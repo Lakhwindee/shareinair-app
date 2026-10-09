@@ -3,8 +3,8 @@
     "code": "AIR888",
     "isPaused": false,
     "isEnded": false,
-    "createdAt": 1791585551947,
-    "updatedAt": 1791585551947,
+    "createdAt": 1791586921402,
+    "updatedAt": 1791586921402,
     "files": [
       {
         "id": "demo-doc-1",
@@ -33,7 +33,7 @@
         "isHost": true,
         "joinedAt": 1791585551947,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921401
       }
     ],
     "hostId": "host",
@@ -58,7 +58,7 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921401
       }
     ],
     "hostId": "host",
@@ -83,7 +83,7 @@
         "isHost": true,
         "joinedAt": 1790854670452,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921401
       }
     ],
     "hostId": "host",
@@ -109,7 +109,7 @@
         "isHost": true,
         "joinedAt": 1790855278829,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921401
       }
     ],
     "hostId": "host",
@@ -135,7 +135,7 @@
         "isHost": true,
         "joinedAt": 1791444768141,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921401
       }
     ],
     "hostId": "host",
@@ -179,7 +179,7 @@
         "isHost": true,
         "joinedAt": 1791445216407,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921401
       }
     ],
     "hostId": "m_muz8ct64_uevqsbr",
@@ -212,7 +212,7 @@
         "isHost": true,
         "joinedAt": 1791585054869,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921401
       }
     ],
     "hostId": "host",
@@ -241,7 +241,7 @@
         "isHost": true,
         "joinedAt": 1791586014287,
         "canUpload": true,
-        "lastSeen": 1791586728840
+        "lastSeen": 1791586921402
       }
     ],
     "hostId": "host",
@@ -259,22 +259,22 @@
     "allowMemberUploads": false,
     "sessionDurationDays": 1,
     "createdAt": 1791586728840,
-    "updatedAt": 1791586736993,
-    "lastHostActivityTimestamp": 1791586907271,
+    "updatedAt": 1791586928652,
+    "lastHostActivityTimestamp": 1791587279248,
     "files": [],
     "members": [
       {
-        "id": "host",
-        "name": "Host",
+        "id": "m_mv1klkoy_j4ili7a",
+        "name": "Vortex52",
         "color": "sky",
         "isHost": true,
         "joinedAt": 1791586728840,
         "canUpload": true,
-        "lastSeen": 1791586907266
+        "lastSeen": 1791587279247
       }
     ],
-    "hostId": "host",
-    "hostName": "Host",
+    "hostId": "m_mv1klkoy_j4ili7a",
+    "hostName": "Vortex52",
     "deletedFileIds": [],
     "isPasswordProtected": true,
     "roomPassword": "njkm",

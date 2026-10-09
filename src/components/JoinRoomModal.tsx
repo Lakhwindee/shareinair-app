@@ -39,8 +39,12 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
     e.preventDefault();
     setPasswordError('');
     
-    if (isPasswordProtected && expectedPassword) {
-      if (enteredPassword.trim() !== expectedPassword.trim()) {
+    if (isPasswordProtected) {
+      if (!enteredPassword.trim()) {
+        setPasswordError('Please enter the room passcode.');
+        return;
+      }
+      if (expectedPassword && enteredPassword.trim() !== expectedPassword.trim()) {
         setPasswordError('Incorrect room password. Please try again.');
         return;
       }
