@@ -641,15 +641,15 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
               id="btn-header-room-settings"
               type="button"
               onClick={onOpenSettings}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 shadow-md backdrop-blur-md ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 shadow-md backdrop-blur-md ${
                 isPasswordProtected
-                  ? 'bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.6)] animate-pulse'
+                  ? 'bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.6)]'
                   : 'bg-slate-900/80 hover:bg-slate-800 border border-white/20 text-slate-200 hover:text-white hover:border-amber-400/50'
               }`}
               title={isPasswordProtected ? 'Room Password Active (Click to edit)' : 'Set Room Password Protection'}
             >
               <Lock className={`w-3.5 h-3.5 ${isPasswordProtected ? 'text-amber-400 fill-amber-400/30 drop-shadow-[0_0_6px_rgba(251,191,36,0.9)]' : 'text-amber-400'}`} />
-              <span className="hidden sm:inline">{isPasswordProtected ? 'Password Active' : 'Password'}</span>
+              <span className="hidden xl:inline">{isPasswordProtected ? 'Password Active' : 'Password'}</span>
             </button>
           )}
 

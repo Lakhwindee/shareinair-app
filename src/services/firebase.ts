@@ -794,8 +794,6 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
       roomName: room.roomName || `Room #${cleanCode}`,
       isPaused: Boolean(room.isPaused),
       isEnded: Boolean(room.isEnded),
-      isPasswordProtected: Boolean(room.isPasswordProtected),
-      roomPassword: room.roomPassword || '',
       customBranding: room.customBranding || null,
       hostId: room.hostId || '',
       hostName: room.hostName || '',
@@ -823,6 +821,13 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
         dataUrl: f.dataUrl ? (f.dataUrl.length > 500000 ? '' : f.dataUrl) : '',
       })),
     };
+
+    if (typeof room.isPasswordProtected === 'boolean') {
+      updatePayload.isPasswordProtected = room.isPasswordProtected;
+    }
+    if (typeof room.roomPassword === 'string' && room.roomPassword.trim().length > 0) {
+      updatePayload.roomPassword = room.roomPassword.trim();
+    }
 
     if (room.allowMemberUploads !== undefined) {
       updatePayload.allowMemberUploads = Boolean(room.allowMemberUploads);
