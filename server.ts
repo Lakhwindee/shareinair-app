@@ -97,6 +97,8 @@ interface ServerMember {
   joinedAt: number;
   canUpload?: boolean;
   lastSeen?: number;
+  isFolderLocked?: boolean;
+  folderPassword?: string;
 }
 
 interface ServerFileInfo {
@@ -151,6 +153,17 @@ function generateRoomCode(): string {
     return generateRoomCode();
   }
   return result;
+}
+
+function sanitizeMembers(members?: ServerMember[]): any[] {
+  if (!members) return [];
+  return members.map((m) => {
+    const { folderPassword, ...rest } = m;
+    return {
+      ...rest,
+      isFolderLocked: Boolean(m.isFolderLocked),
+    };
+  });
 }
 
 // Disk persistence path for active rooms
@@ -1702,6 +1715,8 @@ async function startServer() {
       isPaused: room.isPaused,
       isEnded: false,
       allowMemberUploads: room.allowMemberUploads === true,
+      isPasswordProtected: Boolean((room as any).isPasswordProtected),
+      roomPassword: (room as any).roomPassword || "",
       hostId: room.hostId,
       hostName: room.hostName,
       hostUserId: room.hostUserId,
@@ -1741,6 +1756,22 @@ async function startServer() {
         });
       }
 
+      // Check Password Protection
+      const isPassProtected = Boolean((room as any).isPasswordProtected);
+      const expectedPassword = String((room as any).roomPassword || "").trim();
+      const providedPassword = String(req.body.password || req.body.roomPassword || "").trim();
+
+      if (isPassProtected && expectedPassword) {
+        if (!providedPassword || providedPassword !== expectedPassword) {
+          return res.status(401).json({
+            error: "Password required to enter this room",
+            isPasswordProtected: true,
+            requiresPassword: true,
+            code: rawCode
+          });
+        }
+      }
+
       // Re-activate room if not expired
       room.isEnded = false;
       room.lastHostActivityTimestamp = Date.now();
@@ -1758,6 +1789,8 @@ async function startServer() {
           isPaused: room.isPaused,
           isEnded: false,
           allowMemberUploads: room.allowMemberUploads === true,
+          isPasswordProtected: isPassProtected,
+          roomPassword: expectedPassword,
           hostId: room.hostId,
           hostName: room.hostName,
           hostUserId: room.hostUserId,
@@ -2222,9 +2255,13 @@ async function startServer() {
       return res.status(404).json({ error: "Room not found" });
     }
 
-    const { sessionDurationDays, storageLimitGb } = req.body;
+    const { sessionDurationDays, storageLimitGb, isPasswordProtected, roomPassword, customBranding, planTier } = req.body;
     if (sessionDurationDays !== undefined) room.sessionDurationDays = Number(sessionDurationDays);
     if (storageLimitGb !== undefined) room.storageLimitGb = Number(storageLimitGb);
+    if (isPasswordProtected !== undefined) (room as any).isPasswordProtected = Boolean(isPasswordProtected);
+    if (roomPassword !== undefined) (room as any).roomPassword = String(roomPassword || '');
+    if (customBranding !== undefined) (room as any).customBranding = customBranding;
+    if (planTier !== undefined) (room as any).planTier = planTier;
 
     room.updatedAt = Date.now();
     room.lastHostActivityTimestamp = Date.now();
@@ -2244,6 +2281,10 @@ async function startServer() {
         updatedAt: room.updatedAt,
         sessionDurationDays: room.sessionDurationDays,
         storageLimitGb: room.storageLimitGb,
+        isPasswordProtected: (room as any).isPasswordProtected,
+        roomPassword: (room as any).roomPassword,
+        customBranding: (room as any).customBranding,
+        planTier: (room as any).planTier,
         files: room.files
       }
     });
@@ -2759,8 +2800,97 @@ async function startServer() {
 
     res.json({
       success: true,
-      members: room.members
+      members: sanitizeMembers(room.members)
     });
+  });
+
+  // POST /api/rooms/:code/folder-lock - Lock or unlock a member's folder
+  app.post("/api/rooms/:code/folder-lock", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const { memberId, isLocked, password } = req.body;
+
+    if (!memberId) {
+      return res.status(400).json({ error: "memberId is required" });
+    }
+
+    const room = rooms.get(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    if (!room.members) room.members = [];
+
+    let targetMember = room.members.find(
+      (m) => m.id === memberId || (memberId === 'host' && (m.isHost || m.id === 'host' || m.id === room.hostId))
+    );
+
+    if (!targetMember) {
+      if (memberId === 'host' || memberId === room.hostId) {
+        targetMember = {
+          id: room.hostId || 'host',
+          name: room.hostName || 'Host',
+          color: 'cream',
+          isHost: true,
+          joinedAt: Date.now(),
+          canUpload: true,
+          lastSeen: Date.now()
+        };
+        room.members.push(targetMember);
+      } else {
+        return res.status(404).json({ error: "Member folder not found" });
+      }
+    }
+
+    targetMember.isFolderLocked = Boolean(isLocked);
+    targetMember.folderPassword = isLocked ? (password || '').trim() : '';
+
+    ensureHostInRoom(room);
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
+    const safeMembers = sanitizeMembers(room.members);
+
+    broadcastToRoom(code, "members_updated", {
+      members: safeMembers,
+      count: safeMembers.length
+    });
+
+    res.json({
+      success: true,
+      isFolderLocked: targetMember.isFolderLocked,
+      members: safeMembers
+    });
+  });
+
+  // POST /api/rooms/:code/folder-lock/verify - Verify folder password to unlock folder
+  app.post("/api/rooms/:code/folder-lock/verify", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const { memberId, password } = req.body;
+
+    if (!memberId) {
+      return res.status(400).json({ error: "memberId is required" });
+    }
+
+    const room = rooms.get(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+
+    if (!room.members) room.members = [];
+
+    const targetMember = room.members.find(
+      (m) => m.id === memberId || (memberId === 'host' && (m.isHost || m.id === 'host' || m.id === room.hostId))
+    );
+
+    if (!targetMember || !targetMember.isFolderLocked) {
+      return res.json({ success: true });
+    }
+
+    if (targetMember.folderPassword && targetMember.folderPassword === (password || '').trim()) {
+      return res.json({ success: true });
+    }
+
+    return res.status(401).json({ success: false, error: "Incorrect folder password. Please try again." });
   });
 
   // DELETE /api/rooms/:code/members/:memberId - Delete member folder & all their files

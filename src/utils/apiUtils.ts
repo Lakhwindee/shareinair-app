@@ -98,12 +98,12 @@ export async function safeFetchJson<T = any>(
   try {
     const res = await fetch(input, init);
     if (!res.ok) {
-      if (res.status === 410) {
+      if (res.status === 410 || res.status === 401) {
         try {
           const body = await res.json();
-          return body as T;
+          return { ...body, status: res.status } as T;
         } catch {
-          return { isEnded: true, status: 410 } as unknown as T;
+          return { status: res.status } as unknown as T;
         }
       }
       if (res.status === 404 || res.status === 405) {

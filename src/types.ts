@@ -8,6 +8,8 @@ export interface RoomMember {
   isHost?: boolean;
   joinedAt: number;
   canUpload?: boolean; // Per-member upload permission (true by default)
+  isFolderLocked?: boolean;
+  folderPassword?: string;
 }
 
 export interface FileItem {
@@ -39,6 +41,15 @@ export interface FileItem {
   folderName?: string;
 }
 
+export interface CustomBranding {
+  companyName?: string;
+  logoUrl?: string;
+  bannerText?: string;
+  primaryColor?: string;
+  watermarkText?: string;
+  enableWhiteLabel?: boolean;
+}
+
 export interface Room {
   code: string;
   roomName?: string; // Optional user-defined name or auto-assigned fallback
@@ -55,6 +66,11 @@ export interface Room {
   hostEmail?: string;  // User Email when authenticated
   sessionDurationDays?: number;
   storageLimitGb?: number;
+  // B2B Enterprise & Paid Tier Features
+  roomPassword?: string;
+  isPasswordProtected?: boolean;
+  customBranding?: CustomBranding;
+  planTier?: 'free' | 'pro' | 'business' | 'agency' | 'enterprise';
 }
 
 export interface HostedRoomSummary {
@@ -70,6 +86,9 @@ export interface HostedRoomSummary {
   hostName?: string;
   hostUserId?: string;
   hostEmail?: string;
+  isPasswordProtected?: boolean;
+  customBranding?: CustomBranding;
+  planTier?: 'free' | 'pro' | 'business' | 'agency' | 'enterprise';
 }
 
 export interface RecentRoom {

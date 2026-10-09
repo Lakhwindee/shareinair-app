@@ -60,6 +60,7 @@ interface ActiveRoomHeaderProps {
   onCustomizeFolder?: () => void;
   onRenameRoom?: (newName: string) => void;
   sessionDurationDays?: number;
+  isPasswordProtected?: boolean;
   onOpenSettings?: () => void;
   onShowToast?: (title: string, message?: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
   currentUser?: any | null;
@@ -103,6 +104,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   onCustomizeFolder,
   onRenameRoom,
   sessionDurationDays = 1,
+  isPasswordProtected = false,
   onOpenSettings,
   onShowToast,
   currentUser,
@@ -306,6 +308,15 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                     <span className="font-mono text-[11px] sm:text-xs font-black text-sky-400 tracking-wider shrink-0 bg-sky-500/20 px-2 py-0.5 rounded-full border border-sky-400/30">
                       {roomCode}
                     </span>
+                    {isPasswordProtected && (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-black rounded-full bg-amber-500/30 text-amber-300 border border-amber-400/80 shadow-[0_0_12px_rgba(245,158,11,0.7)] backdrop-blur-md animate-pulse shrink-0"
+                        title="This Room is Password Protected"
+                      >
+                        <Lock className="w-3 h-3 text-amber-400 fill-amber-400/40 drop-shadow-[0_0_8px_rgba(251,191,36,1)]" />
+                        <span className="hidden xs:inline">Protected</span>
+                      </span>
+                    )}
                     {hostedRooms && hostedRooms.length > 1 && (
                       <span className="px-1.5 py-0.2 text-[10px] font-black rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40">
                         {hostedRooms.length}
@@ -621,6 +632,24 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
               <span className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${allowMemberUploads ? 'bg-emerald-500/30 text-emerald-300' : 'bg-white/10 text-slate-400'}`}>
                 {allowMemberUploads ? 'ON' : 'OFF'}
               </span>
+            </button>
+          )}
+
+          {/* Password Protection Button for Host */}
+          {!isReceiver && onOpenSettings && (
+            <button
+              id="btn-header-room-settings"
+              type="button"
+              onClick={onOpenSettings}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 shadow-md backdrop-blur-md ${
+                isPasswordProtected
+                  ? 'bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.6)] animate-pulse'
+                  : 'bg-slate-900/80 hover:bg-slate-800 border border-white/20 text-slate-200 hover:text-white hover:border-amber-400/50'
+              }`}
+              title={isPasswordProtected ? 'Room Password Active (Click to edit)' : 'Set Room Password Protection'}
+            >
+              <Lock className={`w-3.5 h-3.5 ${isPasswordProtected ? 'text-amber-400 fill-amber-400/30 drop-shadow-[0_0_6px_rgba(251,191,36,0.9)]' : 'text-amber-400'}`} />
+              <span className="hidden sm:inline">{isPasswordProtected ? 'Password Active' : 'Password'}</span>
             </button>
           )}
 
@@ -1092,6 +1121,20 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
               <span className={`px-1 py-0.2 rounded text-[9px] font-black uppercase ${allowMemberUploads ? 'bg-emerald-500/30 text-emerald-300' : 'bg-white/10 text-slate-400'}`}>
                 {allowMemberUploads ? 'ON' : 'OFF'}
               </span>
+            </button>
+          )}
+
+          {/* Password Lock Button on Mobile */}
+          {!isReceiver && onOpenSettings && (
+            <button
+              id="btn-header-room-settings-mobile"
+              type="button"
+              onClick={onOpenSettings}
+              className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/20 text-slate-200 hover:text-white transition-all cursor-pointer shrink-0 shadow-md backdrop-blur-md"
+              title="Set Room Password Protection"
+            >
+              <Lock className="w-3 h-3 text-amber-400" />
+              <span>Password</span>
             </button>
           )}
 

@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, type Variants } from 'motion/react';
 import { Folder, Loader2, HelpCircle } from 'lucide-react';
-import { FileItem, Room, RoomMember, ToastMessage, HostedRoomSummary } from './types';
+import { FileItem, Room, RoomMember, ToastMessage, HostedRoomSummary, CustomBranding } from './types';
 import { safeFetchJson, isStaticDeployment } from './utils/apiUtils';
 import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFiles } from './utils/fileUtils';
 import {
@@ -76,6 +76,7 @@ import { PricingModal } from './components/MarketingModals';
 import { CashfreePaymentModal } from './components/CashfreePaymentModal';
 import { MemberFolderSetupModal } from './components/MemberFolderSetupModal';
 import { RoomSettingsModal } from './components/RoomSettingsModal';
+import { JoinRoomModal } from './components/JoinRoomModal';
 import { KnowledgeBaseModal } from './components/KnowledgeBaseModal';
 import { ShareInAirLogo } from './components/ShareInAirLogo';
 import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } from './utils/memberUtils';
@@ -449,6 +450,55 @@ export default function App() {
   const [generatedCode, setGeneratedCode] = useState<string>('');
   const [isGeneratingCode, setIsGeneratingCode] = useState<boolean>(false);
   const [showRoomSettingsModal, setShowRoomSettingsModal] = useState<boolean>(false);
+  const [showJoinPasswordModal, setShowJoinPasswordModal] = useState<boolean>(false);
+  const [pendingJoinData, setPendingJoinData] = useState<{
+    code: string;
+    nickname?: string;
+    colorId?: string;
+    asSender?: boolean;
+    allowUploadsOption?: boolean;
+    customRoomName?: string;
+  } | null>(null);
+  const [passwordModalError, setPasswordModalError] = useState<string | null>(null);
+
+  const handleSaveSecurityAndBranding = async (
+    isPassword: boolean,
+    pwd: string,
+    branding: CustomBranding
+  ) => {
+    if (!activeRoom) return;
+    try {
+      const res = await fetch(`/api/rooms/${activeRoom.code}/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isPasswordProtected: isPassword,
+          roomPassword: pwd,
+          customBranding: branding,
+        }),
+      });
+      if (!res.ok) throw new Error('Failed to update room security & branding');
+      setActiveRoom((prev) =>
+        prev
+          ? {
+              ...prev,
+              isPasswordProtected: isPassword,
+              roomPassword: pwd,
+              customBranding: branding,
+            }
+          : null
+      );
+      addToast(
+        isPassword ? 'Room Password Set' : 'Room Password Removed',
+        isPassword
+          ? `Password protection enabled for room #${activeRoom.code}.`
+          : 'Password protection removed for this room.',
+        'success'
+      );
+    } catch (err: any) {
+      addToast('Error', err.message || 'Failed to update settings', 'error');
+    }
+  };
 
   const handleUpdateRoomDuration = async (days: number) => {
     if (!activeRoom) return;
@@ -1722,7 +1772,8 @@ export default function App() {
     colorId?: string,
     asSender = false,
     allowUploadsOption?: boolean,
-    customRoomName?: string
+    customRoomName?: string,
+    enteredPassword?: string
   ) => {
     setIsLoading(true);
     setCodeError(null);
@@ -1806,6 +1857,7 @@ export default function App() {
             body: JSON.stringify({
               code: codeToJoin ? codeToJoin.trim().toUpperCase() : undefined,
               isJoin: isReceiverJoin,
+              password: enteredPassword,
               allowMemberUploads: isReceiverJoin ? undefined : (allowUploadsOption !== undefined ? allowUploadsOption : false),
               hostId: isReceiverJoin ? undefined : myMemberProfile.id,
               hostName: isReceiverJoin ? undefined : myMemberProfile.name,
@@ -1817,6 +1869,22 @@ export default function App() {
             }),
           });
         } catch {}
+      }
+
+      if (serverData && isReceiverJoin && (serverData.status === 401 || serverData.requiresPassword || (serverData.error && serverData.error.toLowerCase().includes('password')))) {
+        setPendingJoinData({
+          code: cleanCode || '',
+          nickname,
+          colorId,
+          asSender,
+          allowUploadsOption,
+          customRoomName,
+        });
+        setPasswordModalError(enteredPassword ? 'Incorrect room password. Please try again.' : null);
+        setShowJoinPasswordModal(true);
+        setIsLoading(false);
+        clearTimeout(safetyTimeout);
+        return;
       }
 
       if (serverData && isReceiverJoin && (serverData.isEnded || serverData.status === 410)) {
@@ -4434,6 +4502,7 @@ export default function App() {
               fileCount={activeRoom.files.length}
               isReceiver={userRole === 'receiver'}
               allowMemberUploads={Boolean(activeRoom.allowMemberUploads)}
+              isPasswordProtected={Boolean(activeRoom.isPasswordProtected || activeRoom.roomPassword)}
               members={activeRoom.members || []}
               currentMember={currentMember}
               isOnline={isOnline}
@@ -4954,16 +5023,51 @@ export default function App() {
           onClose={() => setShowKnowledgeBaseModal(false)}
         />
 
-        {/* Room Settings / Duration Modal */}
+        {/* Room Settings / Duration & B2B Branding Modal */}
         {activeRoom && (
           <RoomSettingsModal
             isOpen={showRoomSettingsModal}
             onClose={() => setShowRoomSettingsModal(false)}
             currentDuration={activeRoom.sessionDurationDays || 1}
             onSelectDuration={handleUpdateRoomDuration}
+            isPasswordProtected={activeRoom.isPasswordProtected}
+            roomPassword={activeRoom.roomPassword}
+            customBranding={activeRoom.customBranding}
+            onSaveSecurityAndBranding={handleSaveSecurityAndBranding}
+            isPro={isPro}
             onOpenPricing={() => {
               setShowRoomSettingsModal(false);
               setShowPricingModal(true);
+            }}
+          />
+        )}
+
+        {/* Join Password Modal for Password-Protected Rooms */}
+        {showJoinPasswordModal && pendingJoinData && (
+          <JoinRoomModal
+            roomCode={pendingJoinData.code}
+            defaultName={pendingJoinData.nickname || currentMember.name}
+            defaultColor={pendingJoinData.colorId || currentMember.color}
+            isPasswordProtected={true}
+            externalError={passwordModalError}
+            isLoading={isLoading}
+            onConfirmJoin={(nick, col, pwd) => {
+              setPasswordModalError(null);
+              handleJoinOrCreateRoom(
+                pendingJoinData.code,
+                nick,
+                col,
+                pendingJoinData.asSender,
+                pendingJoinData.allowUploadsOption,
+                pendingJoinData.customRoomName,
+                pwd
+              );
+            }}
+            onCancel={() => {
+              setShowJoinPasswordModal(false);
+              setPendingJoinData(null);
+              setPasswordModalError(null);
+              setIsLoading(false);
             }}
           />
         )}

@@ -26,14 +26,17 @@ import {
   ChevronRight,
   Crown,
   Files,
+  Unlock,
 } from 'lucide-react';
 import { FileItem, Room, RoomMember } from '../types';
 import { formatFileSize, formatRelativeTime, downloadFile, getAllFileEntries } from '../utils/fileUtils';
 import { getColorById } from '../utils/memberUtils';
+import { safeFetchJson } from '../utils/apiUtils';
 import { FilePreviewModal } from './FilePreviewModal';
 import { MacFolderWidget } from './MacFolderWidget';
 import { MemberManageModal } from './MemberManageModal';
 import { ConfirmModal } from './ConfirmModal';
+import { FolderLockModal } from './FolderLockModal';
 
 interface UploadRoomStepProps {
   room: Room;
@@ -96,6 +99,64 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   });
   const [activeSubFolder, setActiveSubFolder] = useState<string | null>(null);
   const [viewAllFilesFlat, setViewAllFilesFlat] = useState(false);
+  const [unlockedFolderIds, setUnlockedFolderIds] = useState<Set<string>>(new Set());
+  const [lockModalTarget, setLockModalTarget] = useState<{
+    folderId: string;
+    folderName: string;
+    mode: 'manage' | 'unlock';
+    isLocked: boolean;
+  } | null>(null);
+
+  // Folder Lock Handlers
+  const handleSaveLock = async (isLocked: boolean, password?: string) => {
+    if (!lockModalTarget) return;
+    const res = await safeFetchJson(`/api/rooms/${room.code}/folder-lock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        memberId: lockModalTarget.folderId,
+        isLocked,
+        password,
+      }),
+    });
+    if (res?.error) {
+      throw new Error(res.error);
+    }
+    if (isLocked) {
+      setUnlockedFolderIds((prev) => new Set(prev).add(lockModalTarget.folderId));
+    } else {
+      setUnlockedFolderIds((prev) => {
+        const next = new Set(prev);
+        next.delete(lockModalTarget.folderId);
+        return next;
+      });
+    }
+    onShowToast?.(
+      isLocked ? 'Folder Locked' : 'Folder Lock Removed',
+      isLocked ? `Password protection active on "${lockModalTarget.folderName}".` : `Password protection removed from "${lockModalTarget.folderName}".`,
+      'success'
+    );
+  };
+
+  const handleVerifyPassword = async (password: string) => {
+    if (!lockModalTarget) return { success: false, error: 'Folder not found' };
+    const res = await safeFetchJson(`/api/rooms/${room.code}/folder-lock/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        memberId: lockModalTarget.folderId,
+        password,
+      }),
+    });
+    if (res?.success) {
+      setUnlockedFolderIds((prev) => new Set(prev).add(lockModalTarget.folderId));
+      setSelectedMemberFilter(lockModalTarget.folderId);
+      setViewAllFilesFlat(false);
+      onShowToast?.('Folder Unlocked', `Successfully unlocked folder "${lockModalTarget.folderName}".`, 'success');
+      return { success: true };
+    }
+    return { success: false, error: res?.error || 'Incorrect folder password' };
+  };
 
   // Auto switch to flat view or user's folder view when uploading starts or files are added so user immediately sees their files
   useEffect(() => {
@@ -289,8 +350,10 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
     const foldersMap = new Map<
       string,
-      { id: string; name: string; color: string; count: number; size: number; isHost?: boolean; canUpload?: boolean }
+      { id: string; name: string; color: string; count: number; size: number; isHost?: boolean; canUpload?: boolean; isLocked?: boolean }
     >();
+
+    const hostMember = (room.members || []).find((m) => m.isHost || m.id === 'host' || (room.hostId && m.id === room.hostId));
 
     // 1. Host's Folder (Always named 'Host' with signature creamy warm white 'cream' color)
     foldersMap.set('host', {
@@ -301,6 +364,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       size: 0,
       isHost: true,
       canUpload: true,
+      isLocked: Boolean(hostMember?.isFolderLocked),
     });
 
     // 2. Add all registered room members uniquely
@@ -336,6 +400,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         size: 0,
         isHost: false,
         canUpload: m.canUpload !== false,
+        isLocked: Boolean(m.isFolderLocked),
       });
     });
 
@@ -823,6 +888,24 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 content-start auto-rows-max scrollbar-thin">
               {allFolders.map((f) => {
                 const isCurrentMe = !f.isHost && currentMember?.id === f.id;
+                const isHostMe = Boolean(f.isHost && !isReceiver);
+                const isMyFolder = isCurrentMe || isHostMe;
+                const isUnlocked = unlockedFolderIds.has(f.id);
+
+                const handleFolderOpen = () => {
+                  if (f.isLocked && !isMyFolder && !isUnlocked) {
+                    setLockModalTarget({
+                      folderId: f.id,
+                      folderName: f.name,
+                      mode: 'unlock',
+                      isLocked: true,
+                    });
+                    return;
+                  }
+                  setSelectedMemberFilter(f.id);
+                  setViewAllFilesFlat(false);
+                };
+
                 return (
                   <div key={f.id} className="w-full">
                     <MacFolderWidget
@@ -833,9 +916,19 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                       color={f.color}
                       isHost={f.isHost}
                       isCurrentMe={isCurrentMe}
+                      isLocked={f.isLocked}
                       canUpload={f.canUpload !== false}
-                      onClick={() => setSelectedMemberFilter(f.id)}
+                      onClick={handleFolderOpen}
                       onDoubleClick={() => {
+                        if (f.isLocked && !isMyFolder && !isUnlocked) {
+                          setLockModalTarget({
+                            folderId: f.id,
+                            folderName: f.name,
+                            mode: 'unlock',
+                            isLocked: true,
+                          });
+                          return;
+                        }
                         if (!f.isHost) {
                           if (!isReceiver) {
                             setManagingMember(f);
@@ -846,6 +939,17 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           setSelectedMemberFilter('host');
                         }
                       }}
+                      onLockFolder={
+                        isMyFolder
+                          ? () =>
+                              setLockModalTarget({
+                                folderId: f.id,
+                                folderName: f.name,
+                                mode: 'manage',
+                                isLocked: Boolean(f.isLocked),
+                              })
+                          : undefined
+                      }
                       onManageClick={() => {
                         if (!f.isHost) {
                           if (!isReceiver) {
@@ -915,22 +1019,36 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                 >
                   All Folders
                 </button>
-                {allFolders.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      setViewAllFilesFlat(false);
-                      setSelectedMemberFilter(f.id);
-                    }}
-                    className="px-2.5 py-1 text-xs font-bold rounded-xl bg-black/40 hover:bg-black/60 text-slate-200 border border-white/15 hover:border-white/30 backdrop-blur-sm shadow-xs shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-all"
-                  >
-                    <span className={`w-2 h-2 rounded-full ${getColorById(f.color).dot}`} />
-                    {f.isHost && <Crown className="w-3 h-3 text-amber-400" />}
-                    <span>{f.name}</span>
-                    <span className="text-[10px] text-slate-400">({f.count})</span>
-                  </button>
-                ))}
+                {allFolders.map((f) => {
+                  const isMyFolder = (f.isHost && !isReceiver) || (currentMember?.id === f.id);
+                  const isUnlocked = unlockedFolderIds.has(f.id);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        if (f.isLocked && !isMyFolder && !isUnlocked) {
+                          setLockModalTarget({
+                            folderId: f.id,
+                            folderName: f.name,
+                            mode: 'unlock',
+                            isLocked: true,
+                          });
+                          return;
+                        }
+                        setViewAllFilesFlat(false);
+                        setSelectedMemberFilter(f.id);
+                      }}
+                      className="px-2.5 py-1 text-xs font-bold rounded-xl bg-black/40 hover:bg-black/60 text-slate-200 border border-white/15 hover:border-white/30 backdrop-blur-sm shadow-xs shrink-0 cursor-pointer inline-flex items-center gap-1.5 transition-all"
+                    >
+                      <span className={`w-2 h-2 rounded-full ${getColorById(f.color).dot}`} />
+                      {f.isHost && <Crown className="w-3 h-3 text-amber-400" />}
+                      <span>{f.name}</span>
+                      {f.isLocked && <Lock className="w-3 h-3 text-amber-400" />}
+                      <span className="text-[10px] text-slate-400">({f.count})</span>
+                    </button>
+                  );
+                })}
               </div>
               {isReceiver && onOpenFolderSetup && (
                 <button
@@ -980,6 +1098,24 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                       title="Change folder name & color"
                     >
                       Customize
+                    </button>
+                  )}
+                  {((currentFolder.isHost && !isReceiver) || (currentMember?.id === currentFolder.id)) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLockModalTarget({
+                          folderId: currentFolder.id,
+                          folderName: currentFolder.name,
+                          mode: 'manage',
+                          isLocked: Boolean(currentFolder.isLocked),
+                        })
+                      }
+                      className="ml-1 px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[10px] font-extrabold border border-amber-400/30 inline-flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+                      title="Set or change password lock for your folder"
+                    >
+                      <Lock className="w-3 h-3 text-amber-400" />
+                      <span>{currentFolder.isLocked ? 'Password Active' : 'Lock Folder'}</span>
                     </button>
                   )}
                 </div>
@@ -1053,8 +1189,41 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             </div>
           )}
 
-          {/* If Folder / Room is Empty */}
-          {filteredFiles.length === 0 ? (
+          {/* Check if current folder is locked and not unlocked by viewer */}
+          {Boolean(
+            currentFolder &&
+            currentFolder.isLocked &&
+            !((currentFolder.isHost && !isReceiver) || (currentMember?.id === currentFolder.id)) &&
+            !unlockedFolderIds.has(currentFolder.id)
+          ) ? (
+            <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-6 sm:p-8 text-center bg-black/40 border border-amber-500/20 rounded-3xl backdrop-blur-md my-2">
+              <div className="w-16 h-16 rounded-3xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-4 shadow-lg shadow-amber-500/10">
+                <Lock className="w-8 h-8 text-amber-400" />
+              </div>
+              <h3 className="text-lg font-bold text-white mb-1.5">
+                "{currentFolder?.name}" Folder is Locked
+              </h3>
+              <p className="text-xs text-slate-300 max-w-sm mb-6 leading-relaxed">
+                This personal folder is protected with a password by {currentFolder?.name}. Please enter password to view and download files inside.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  currentFolder &&
+                  setLockModalTarget({
+                    folderId: currentFolder.id,
+                    folderName: currentFolder.name,
+                    mode: 'unlock',
+                    isLocked: true,
+                  })
+                }
+                className="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition-all shadow-lg shadow-amber-500/20 cursor-pointer flex items-center gap-2 active:scale-95"
+              >
+                <Unlock className="w-4 h-4 text-slate-950" />
+                <span>Enter Password to Unlock</span>
+              </button>
+            </div>
+          ) : filteredFiles.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto">
               <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-3 text-slate-400">
                 <Folder className="w-6 h-6 text-slate-400" />
@@ -1601,6 +1770,17 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         icon="trash"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Folder Lock Modal */}
+      <FolderLockModal
+        isOpen={lockModalTarget !== null}
+        mode={lockModalTarget?.mode || 'manage'}
+        folderName={lockModalTarget?.folderName || ''}
+        isCurrentlyLocked={lockModalTarget?.isLocked}
+        onClose={() => setLockModalTarget(null)}
+        onSaveLock={handleSaveLock}
+        onVerifyPassword={handleVerifyPassword}
       />
 
 
