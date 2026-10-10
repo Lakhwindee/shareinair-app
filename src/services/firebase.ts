@@ -2024,14 +2024,20 @@ export async function joinMemberInFirestore(
       : (existingMember?.name || member.name || 'Guest');
     const finalColor = member.color || existingMember?.color || 'purple';
 
+    const isHostMember = Boolean(member.isHost || existingMember?.isHost || member.id === 'host' || member.id === snap.data()?.hostId);
+    const folderPassword = (member as any).folderPassword !== undefined
+      ? String((member as any).folderPassword || '')
+      : String(existingMember?.folderPassword || '');
+
     const updatedMembers = [
-      ...existingMembers.filter((m) => m.id !== member.id),
+      ...existingMembers.filter((m) => m.id !== member.id && !(isHostMember && (m.isHost || m.id === 'host'))),
       {
-        id: member.id,
+        id: isHostMember ? (snap.data()?.hostId || member.id || 'host') : member.id,
         name: finalName,
         color: finalColor,
-        isHost: Boolean(member.isHost),
+        isHost: isHostMember,
         isFolderLocked: (member as any).isFolderLocked !== undefined ? Boolean((member as any).isFolderLocked) : Boolean(existingMember?.isFolderLocked),
+        folderPassword,
         joinedAt: existingMember?.joinedAt || Date.now(),
       },
     ];

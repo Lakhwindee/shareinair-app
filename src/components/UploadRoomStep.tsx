@@ -115,6 +115,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     const folderId = lockModalTarget.folderId;
     const folderName = lockModalTarget.folderName;
     const cleanPassword = isLocked ? (password || '').trim() : '';
+    const isHostFolder = folderId === 'host' || (room.hostId && folderId === room.hostId);
 
     if (!isStaticDeployment()) {
       try {
@@ -134,12 +135,22 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
     // Sync to Firestore for shareinair.com static deployment
     await joinMemberInFirestore(room.code, {
-      id: folderId,
+      id: isHostFolder ? (room.hostId || 'host') : folderId,
       name: folderName,
-      color: 'purple',
+      color: isHostFolder ? 'cream' : 'purple',
+      isHost: isHostFolder,
       isFolderLocked: isLocked,
       folderPassword: cleanPassword,
     } as any).catch((e) => console.warn('Firestore folder lock sync notice:', e));
+
+    // Update local member in room object state immediately
+    if (room.members) {
+      const targetM = room.members.find((m) => m.id === folderId || (isHostFolder && (m.isHost || m.id === 'host')));
+      if (targetM) {
+        targetM.isFolderLocked = isLocked;
+        targetM.folderPassword = cleanPassword;
+      }
+    }
 
     if (isLocked) {
       setUnlockedFolderIds((prev) => new Set(prev).add(folderId));
