@@ -14,7 +14,6 @@ import {
   Clock,
   Search,
   Eye,
-  Lock,
   X,
   LayoutGrid,
   List,
@@ -26,18 +25,80 @@ import {
   ChevronRight,
   Crown,
   Files,
-  Unlock,
+  Zap,
+  Timer,
+  Gauge,
 } from 'lucide-react';
 import { FileItem, Room, RoomMember } from '../types';
 import { formatFileSize, formatRelativeTime, downloadFile, getAllFileEntries } from '../utils/fileUtils';
 import { getColorById } from '../utils/memberUtils';
 import { safeFetchJson, isStaticDeployment } from '../utils/apiUtils';
 import { joinMemberInFirestore } from '../services/firebase';
+
+export function getTransferStats(file: FileItem): {
+  speedStr?: string;
+  etaStr?: string;
+  isQueued: boolean;
+  isFinalizing: boolean;
+} {
+  const isQueued = file.uploadSpeed === 'Queued';
+  const isFinalizing = (file.uploadProgress ?? 0) >= 100 && !file.downloadUrl;
+
+  if (isQueued || isFinalizing || !file.uploadSpeed) {
+    return { isQueued, isFinalizing };
+  }
+
+  let raw = file.uploadSpeed.trim();
+  let speedStr: string | undefined = undefined;
+  let etaStr: string | undefined = undefined;
+
+  if (raw.includes('•')) {
+    const parts = raw.split('•').map((s) => s.trim());
+    speedStr = parts[0];
+    if (parts[1]) {
+      etaStr = parts[1].replace(/^~/, '').trim();
+    }
+  } else {
+    speedStr = raw;
+  }
+
+  if (!etaStr && file.size > 0 && (file.uploadProgress ?? 0) < 100) {
+    const uploaded = file.uploadedBytes !== undefined && file.uploadedBytes > 0
+      ? file.uploadedBytes
+      : Math.round((file.size * (file.uploadProgress ?? 0)) / 100);
+
+    const remainingBytes = Math.max(0, file.size - uploaded);
+    if (remainingBytes > 0 && speedStr) {
+      let bytesPerSec = 0;
+      const match = speedStr.match(/^([\d.]+)\s*(MB\/s|KB\/s|GB\/s|B\/s)/i);
+      if (match) {
+        const val = parseFloat(match[1]);
+        const unit = match[2].toUpperCase();
+        if (unit === 'GB/S') bytesPerSec = val * 1024 * 1024 * 1024;
+        else if (unit === 'MB/S') bytesPerSec = val * 1024 * 1024;
+        else if (unit === 'KB/S') bytesPerSec = val * 1024;
+        else if (unit === 'B/S') bytesPerSec = val;
+      }
+
+      if (bytesPerSec > 512) {
+        const secLeft = Math.ceil(remainingBytes / bytesPerSec);
+        if (secLeft > 3600) {
+          etaStr = `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`;
+        } else if (secLeft > 60) {
+          etaStr = `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`;
+        } else {
+          etaStr = `${secLeft}s left`;
+        }
+      }
+    }
+  }
+
+  return { speedStr, etaStr, isQueued, isFinalizing };
+}
 import { FilePreviewModal } from './FilePreviewModal';
 import { MacFolderWidget } from './MacFolderWidget';
 import { MemberManageModal } from './MemberManageModal';
 import { ConfirmModal } from './ConfirmModal';
-import { FolderLockModal } from './FolderLockModal';
 
 interface UploadRoomStepProps {
   room: Room;
@@ -100,121 +161,78 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   });
   const [activeSubFolder, setActiveSubFolder] = useState<string | null>(null);
   const [viewAllFilesFlat, setViewAllFilesFlat] = useState(false);
-  const [unlockedFolderIds, setUnlockedFolderIds] = useState<Set<string>>(new Set());
-  const [lockModalTarget, setLockModalTarget] = useState<{
-    folderId: string;
-    folderName: string;
-    mode: 'manage' | 'unlock';
-    isLocked: boolean;
-  } | null>(null);
 
-  // Folder Lock Handlers
-  const handleSaveLock = async (isLocked: boolean, password?: string) => {
-    if (!lockModalTarget) return;
+  // Filter actively uploading files
+  const uploadingFiles = useMemo(() => {
+    return room.files.filter(
+      (f) =>
+        (f.isUploading || (f.uploadProgress !== undefined && f.uploadProgress < 100) || (!f.downloadUrl && !f.dataUrl && !f.isChunkedInFirestore)) &&
+        !f.error
+    );
+  }, [room.files]);
 
-    const folderId = lockModalTarget.folderId;
-    const folderName = lockModalTarget.folderName;
-    const cleanPassword = isLocked ? (password || '').trim() : '';
-    const isHostFolder = folderId === 'host' || (room.hostId && folderId === room.hostId);
+  // Compute aggregate real-time transfer stats across all active uploads
+  const overallStats = useMemo(() => {
+    if (uploadingFiles.length === 0) return null;
 
-    if (!isStaticDeployment()) {
-      try {
-        await safeFetchJson(`/api/rooms/${room.code}/folder-lock`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            memberId: folderId,
-            isLocked,
-            password: cleanPassword,
-          }),
-        });
-      } catch (err) {
-        console.warn('Express folder-lock notice:', err);
+    let totalSize = 0;
+    let totalUploaded = 0;
+    let totalBytesPerSec = 0;
+
+    uploadingFiles.forEach((f) => {
+      const size = f.size || 0;
+      const uploaded = f.uploadedBytes !== undefined && f.uploadedBytes > 0
+        ? f.uploadedBytes
+        : Math.round((size * (f.uploadProgress ?? 0)) / 100);
+
+      totalSize += size;
+      totalUploaded += uploaded;
+
+      const stats = getTransferStats(f);
+      if (stats.speedStr) {
+        const match = stats.speedStr.match(/^([\d.]+)\s*(MB\/s|KB\/s|GB\/s|B\/s)/i);
+        if (match) {
+          const val = parseFloat(match[1]);
+          const unit = match[2].toUpperCase();
+          if (unit === 'GB/S') totalBytesPerSec += val * 1024 * 1024 * 1024;
+          else if (unit === 'MB/S') totalBytesPerSec += val * 1024 * 1024;
+          else if (unit === 'KB/S') totalBytesPerSec += val * 1024;
+          else if (unit === 'B/S') totalBytesPerSec += val;
+        }
+      }
+    });
+
+    const overallProgress = totalSize > 0 ? Math.min(100, Math.round((totalUploaded / totalSize) * 100)) : 0;
+    const remainingBytes = Math.max(0, totalSize - totalUploaded);
+
+    let speedFormatted = '';
+    if (totalBytesPerSec >= 1024 * 1024) {
+      speedFormatted = `${(totalBytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+    } else if (totalBytesPerSec > 0) {
+      speedFormatted = `${Math.round(totalBytesPerSec / 1024)} KB/s`;
+    }
+
+    let etaFormatted = '';
+    if (totalBytesPerSec > 512 && remainingBytes > 0) {
+      const secLeft = Math.ceil(remainingBytes / totalBytesPerSec);
+      if (secLeft > 3600) {
+        etaFormatted = `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`;
+      } else if (secLeft > 60) {
+        etaFormatted = `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`;
+      } else {
+        etaFormatted = `${secLeft}s left`;
       }
     }
 
-    // Sync to Firestore for shareinair.com static deployment
-    await joinMemberInFirestore(room.code, {
-      id: isHostFolder ? (room.hostId || 'host') : folderId,
-      name: folderName,
-      color: isHostFolder ? 'cream' : 'purple',
-      isHost: isHostFolder,
-      isFolderLocked: isLocked,
-      folderPassword: cleanPassword,
-    } as any).catch((e) => console.warn('Firestore folder lock sync notice:', e));
-
-    // Update local member in room object state immediately
-    if (room.members) {
-      const targetM = room.members.find((m) => m.id === folderId || (isHostFolder && (m.isHost || m.id === 'host')));
-      if (targetM) {
-        targetM.isFolderLocked = isLocked;
-        targetM.folderPassword = cleanPassword;
-      }
-    }
-
-    if (isLocked) {
-      setUnlockedFolderIds((prev) => new Set(prev).add(folderId));
-    } else {
-      setUnlockedFolderIds((prev) => {
-        const next = new Set(prev);
-        next.delete(folderId);
-        return next;
-      });
-    }
-
-    onShowToast?.(
-      isLocked ? 'Folder Locked' : 'Folder Lock Removed',
-      isLocked ? `Password protection active on "${folderName}".` : `Password protection removed from "${folderName}".`,
-      'success'
-    );
-  };
-
-  const handleVerifyPassword = async (password: string) => {
-    if (!lockModalTarget) return { success: false, error: 'Folder not found' };
-
-    const folderId = lockModalTarget.folderId;
-    const cleanPassword = password.trim();
-
-    if (!isStaticDeployment()) {
-      try {
-        const res = await safeFetchJson(`/api/rooms/${room.code}/folder-lock/verify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            memberId: folderId,
-            password: cleanPassword,
-          }),
-        });
-        if (res && res.success) {
-          setUnlockedFolderIds((prev) => new Set(prev).add(folderId));
-          setSelectedMemberFilter(folderId);
-          setViewAllFilesFlat(false);
-          onShowToast?.('Folder Unlocked', `Successfully unlocked folder "${lockModalTarget.folderName}".`, 'success');
-          return { success: true };
-        }
-        if (res && res.error) {
-          return { success: false, error: res.error };
-        }
-      } catch {}
-    }
-
-    // Firestore / Static deployment verification fallback
-    const targetMember = (room.members || []).find(
-      (m) => m.id === folderId || (folderId === 'host' && (m.isHost || m.id === 'host' || m.id === room.hostId))
-    );
-
-    const targetPassword = targetMember?.folderPassword || '';
-
-    if (!targetMember?.isFolderLocked || (targetPassword && targetPassword === cleanPassword)) {
-      setUnlockedFolderIds((prev) => new Set(prev).add(folderId));
-      setSelectedMemberFilter(folderId);
-      setViewAllFilesFlat(false);
-      onShowToast?.('Folder Unlocked', `Successfully unlocked folder "${lockModalTarget.folderName}".`, 'success');
-      return { success: true };
-    }
-
-    return { success: false, error: 'Incorrect folder password. Please try again.' };
-  };
+    return {
+      count: uploadingFiles.length,
+      totalSize,
+      totalUploaded,
+      overallProgress,
+      speedFormatted,
+      etaFormatted,
+    };
+  }, [uploadingFiles]);
 
   // Auto switch to flat view or user's folder view when uploading starts or files are added so user immediately sees their files
   useEffect(() => {
@@ -422,7 +440,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       size: 0,
       isHost: true,
       canUpload: true,
-      isLocked: Boolean(hostMember?.isFolderLocked),
     });
 
     // 2. Add all registered room members uniquely
@@ -458,7 +475,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         size: 0,
         isHost: false,
         canUpload: m.canUpload !== false,
-        isLocked: Boolean(m.isFolderLocked),
       });
     });
 
@@ -779,7 +795,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
           <div className="flex items-center gap-2 text-xs text-slate-300 flex-wrap">
             {room.isPaused && (
               <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-950/60 border border-amber-500/30 text-amber-300 font-semibold text-[11px]">
-                <Lock className="w-3 h-3" />
                 Paused
               </span>
             )}
@@ -946,20 +961,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 content-start auto-rows-max scrollbar-thin">
               {allFolders.map((f) => {
                 const isCurrentMe = !f.isHost && currentMember?.id === f.id;
-                const isHostMe = Boolean(f.isHost && !isReceiver);
-                const isMyFolder = isCurrentMe || isHostMe;
-                const isUnlocked = unlockedFolderIds.has(f.id);
 
                 const handleFolderOpen = () => {
-                  if (f.isLocked && !isMyFolder && !isUnlocked) {
-                    setLockModalTarget({
-                      folderId: f.id,
-                      folderName: f.name,
-                      mode: 'unlock',
-                      isLocked: true,
-                    });
-                    return;
-                  }
                   setSelectedMemberFilter(f.id);
                   setViewAllFilesFlat(false);
                 };
@@ -974,19 +977,9 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                       color={f.color}
                       isHost={f.isHost}
                       isCurrentMe={isCurrentMe}
-                      isLocked={f.isLocked}
                       canUpload={f.canUpload !== false}
                       onClick={handleFolderOpen}
                       onDoubleClick={() => {
-                        if (f.isLocked && !isMyFolder && !isUnlocked) {
-                          setLockModalTarget({
-                            folderId: f.id,
-                            folderName: f.name,
-                            mode: 'unlock',
-                            isLocked: true,
-                          });
-                          return;
-                        }
                         if (!f.isHost) {
                           if (!isReceiver) {
                             setManagingMember(f);
@@ -997,17 +990,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           setSelectedMemberFilter('host');
                         }
                       }}
-                      onLockFolder={
-                        isMyFolder
-                          ? () =>
-                              setLockModalTarget({
-                                folderId: f.id,
-                                folderName: f.name,
-                                mode: 'manage',
-                                isLocked: Boolean(f.isLocked),
-                              })
-                          : undefined
-                      }
                       onManageClick={() => {
                         if (!f.isHost) {
                           if (!isReceiver) {
@@ -1078,22 +1060,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                   All Folders
                 </button>
                 {allFolders.map((f) => {
-                  const isMyFolder = (f.isHost && !isReceiver) || (currentMember?.id === f.id);
-                  const isUnlocked = unlockedFolderIds.has(f.id);
                   return (
                     <button
                       key={f.id}
                       type="button"
                       onClick={() => {
-                        if (f.isLocked && !isMyFolder && !isUnlocked) {
-                          setLockModalTarget({
-                            folderId: f.id,
-                            folderName: f.name,
-                            mode: 'unlock',
-                            isLocked: true,
-                          });
-                          return;
-                        }
                         setViewAllFilesFlat(false);
                         setSelectedMemberFilter(f.id);
                       }}
@@ -1102,7 +1073,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                       <span className={`w-2 h-2 rounded-full ${getColorById(f.color).dot}`} />
                       {f.isHost && <Crown className="w-3 h-3 text-amber-400" />}
                       <span>{f.name}</span>
-                      {f.isLocked && <Lock className="w-3 h-3 text-amber-400" />}
                       <span className="text-[10px] text-slate-400">({f.count})</span>
                     </button>
                   );
@@ -1158,24 +1128,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                       Customize
                     </button>
                   )}
-                  {((currentFolder.isHost && !isReceiver) || (currentMember?.id === currentFolder.id)) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLockModalTarget({
-                          folderId: currentFolder.id,
-                          folderName: currentFolder.name,
-                          mode: 'manage',
-                          isLocked: Boolean(currentFolder.isLocked),
-                        })
-                      }
-                      className="ml-1 px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[10px] font-extrabold border border-amber-400/30 inline-flex items-center gap-1 transition-all cursor-pointer shadow-xs"
-                      title="Set or change password lock for your folder"
-                    >
-                      <Lock className="w-3 h-3 text-amber-400" />
-                      <span>{currentFolder.isLocked ? 'Password Active' : 'Lock Folder'}</span>
-                    </button>
-                  )}
+
                 </div>
               </div>
 
@@ -1247,41 +1200,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             </div>
           )}
 
-          {/* Check if current folder is locked and not unlocked by viewer */}
-          {Boolean(
-            currentFolder &&
-            currentFolder.isLocked &&
-            !((currentFolder.isHost && !isReceiver) || (currentMember?.id === currentFolder.id)) &&
-            !unlockedFolderIds.has(currentFolder.id)
-          ) ? (
-            <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-6 sm:p-8 text-center bg-black/40 border border-amber-500/20 rounded-3xl backdrop-blur-md my-2">
-              <div className="w-16 h-16 rounded-3xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-4 shadow-lg shadow-amber-500/10">
-                <Lock className="w-8 h-8 text-amber-400" />
-              </div>
-              <h3 className="text-lg font-bold text-white mb-1.5">
-                "{currentFolder?.name}" Folder is Locked
-              </h3>
-              <p className="text-xs text-slate-300 max-w-sm mb-6 leading-relaxed">
-                This personal folder is protected with a password by {currentFolder?.name}. Please enter password to view and download files inside.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  currentFolder &&
-                  setLockModalTarget({
-                    folderId: currentFolder.id,
-                    folderName: currentFolder.name,
-                    mode: 'unlock',
-                    isLocked: true,
-                  })
-                }
-                className="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition-all shadow-lg shadow-amber-500/20 cursor-pointer flex items-center gap-2 active:scale-95"
-              >
-                <Unlock className="w-4 h-4 text-slate-950" />
-                <span>Enter Password to Unlock</span>
-              </button>
-            </div>
-          ) : filteredFiles.length === 0 ? (
+          {filteredFiles.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto">
               <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-3 text-slate-400">
                 <Folder className="w-6 h-6 text-slate-400" />
@@ -1298,6 +1217,50 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             </div>
           ) : (
             <>
+              {/* Active Uploads Aggregate Summary Banner with Real-time Speed & ETA */}
+              {overallStats && (
+                <div className="mb-3.5 p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/70 via-indigo-950/70 to-purple-950/70 backdrop-blur-2xl border border-sky-400/35 text-white shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 relative overflow-hidden shrink-0">
+                  <div className="absolute top-0 right-0 w-48 h-full bg-gradient-to-l from-sky-500/15 via-indigo-500/10 to-transparent pointer-events-none" />
+                  <div className="flex items-center gap-3 relative z-10">
+                    <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0 shadow-inner">
+                      <Loader2 className="w-5 h-5 animate-spin text-sky-400" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-black text-white tracking-wide">
+                          Uploading {overallStats.count} {overallStats.count === 1 ? 'file' : 'files'} ({overallStats.overallProgress}%)
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-300">
+                          {formatFileSize(overallStats.totalUploaded)} of {formatFileSize(overallStats.totalSize)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1 flex-wrap">
+                        {overallStats.speedFormatted && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold font-mono shadow-xs">
+                            <Zap className="w-3 h-3 text-emerald-300 fill-emerald-300/30" />
+                            <span>{overallStats.speedFormatted}</span>
+                          </span>
+                        )}
+                        {overallStats.etaFormatted && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-extrabold font-mono shadow-xs animate-pulse">
+                            <Timer className="w-3 h-3 text-amber-300" />
+                            <span>~{overallStats.etaFormatted}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="w-full sm:w-44 relative z-10">
+                    <div className="w-full bg-slate-900/90 rounded-full h-2.5 overflow-hidden p-0.5 border border-white/20 shadow-inner">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-300 shadow-[0_0_12px_rgba(56,189,248,0.7)] transition-all duration-300 ease-out"
+                        style={{ width: `${Math.max(3, overallStats.overallProgress)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Category Filter Pills (if multiple categories) */}
               {categories.length > 2 && (
                 <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-none">
@@ -1413,39 +1376,54 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             </div>
 
                             {/* Upload Loading Progress Animation */}
-                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (
-                              <div className="mt-2 pt-1.5 border-t border-white/10">
-                                <div className="flex items-center justify-between text-[11px] text-sky-300 font-mono mb-1.5 font-medium">
-                                  <span className="flex items-center gap-1.5 truncate">
-                                    {file.uploadSpeed === 'Queued' && (
-                                      <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                    )}
+                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
+                              const stats = getTransferStats(file);
+                              return (
+                                <div className="mt-2 pt-1.5 border-t border-white/10 space-y-1.5">
+                                  <div className="flex items-center justify-between text-[11px] text-sky-300 font-mono font-medium">
                                     <span className="font-semibold text-white/90 truncate">
-                                      {file.uploadSpeed === 'Queued'
+                                      {stats.isQueued
                                         ? 'Waiting in queue...'
-                                        : (file.uploadProgress ?? 0) >= 100 && !file.downloadUrl
-                                        ? 'Finalizing upload on server...'
+                                        : stats.isFinalizing
+                                        ? 'Finalizing upload...'
                                         : `${file.uploadedBytes !== undefined && file.uploadedBytes > 0 ? formatFileSize(file.uploadedBytes) : formatFileSize(Math.round((file.size * (file.uploadProgress ?? 0)) / 100))} / ${formatFileSize(file.size)}`}
                                     </span>
-                                    {file.uploadSpeed && file.uploadSpeed !== 'Queued' && (file.uploadProgress ?? 0) < 100 && (
-                                      <span className="font-bold shrink-0 ml-1 text-[10px] text-emerald-400">
-                                        &bull; {file.uploadSpeed}
-                                      </span>
-                                    )}
-                                  </span>
+                                    <span className="text-[10px] font-black text-sky-400 shrink-0 ml-1">
+                                      {stats.isQueued ? 'Queued' : `${Math.round(file.uploadProgress ?? 0)}%`}
+                                    </span>
+                                  </div>
+
+                                  {/* Speed & Estimated Time Remaining Badges */}
+                                  {!stats.isQueued && !stats.isFinalizing && (stats.speedStr || stats.etaStr) && (
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      {stats.speedStr && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold font-mono shadow-xs">
+                                          <Zap className="w-2.5 h-2.5 text-emerald-400" />
+                                          <span>{stats.speedStr}</span>
+                                        </span>
+                                      )}
+                                      {stats.etaStr && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/30 text-amber-200 text-[10px] font-bold font-mono shadow-xs">
+                                          <Timer className="w-2.5 h-2.5 text-amber-300 animate-pulse" />
+                                          <span>~{stats.etaStr}</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="w-full bg-slate-900/90 rounded-full h-2 overflow-hidden p-0.5 border border-white/15 shadow-inner">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-300 ease-out relative overflow-hidden ${
+                                        stats.isQueued
+                                          ? 'bg-amber-500/40 w-full animate-pulse'
+                                          : 'bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 shadow-[0_0_10px_rgba(56,189,248,0.6)]'
+                                      }`}
+                                      style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, file.uploadProgress ?? 0))}%` }}
+                                    />
+                                  </div>
                                 </div>
-                                <div className="w-full bg-slate-900/90 rounded-full h-2 overflow-hidden p-0.5 border border-white/15 shadow-inner">
-                                  <div
-                                    className={`h-full rounded-full transition-all duration-300 ease-out relative overflow-hidden ${
-                                      file.uploadSpeed === 'Queued'
-                                        ? 'bg-amber-500/40 w-full animate-pulse'
-                                        : 'bg-gradient-to-r from-sky-400 via-cyan-400 to-indigo-500 shadow-[0_0_10px_rgba(56,189,248,0.6)]'
-                                    }`}
-                                    style={{ width: file.uploadSpeed === 'Queued' ? '100%' : `${Math.max(2, Math.min(100, file.uploadProgress ?? 0))}%` }}
-                                  />
-                                </div>
-                              </div>
-                            )}
+                              );
+                            })()}
 
                             {/* Upload Error & Resume */}
                             {file.error && !file.isUploading && (
@@ -1632,37 +1610,44 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             )}
 
                             {/* Upload Loading Progress Animation in List Mode */}
-                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (
-                              <div className="flex items-center gap-2 ml-2 sm:ml-3">
-                                <span className="text-[10px] font-mono text-sky-300 flex items-center gap-1 font-medium whitespace-nowrap">
-                                  {file.uploadSpeed === 'Queued' && (
-                                    <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                  )}
-                                  <span className="font-semibold text-white/90">
-                                    {file.uploadSpeed === 'Queued'
-                                      ? 'In Queue'
-                                      : (file.uploadProgress ?? 0) >= 100 && !file.downloadUrl
-                                      ? 'Finalizing...'
-                                      : `${file.uploadedBytes !== undefined && file.uploadedBytes > 0 ? formatFileSize(file.uploadedBytes) : formatFileSize(Math.round((file.size * (file.uploadProgress ?? 0)) / 100))} / ${formatFileSize(file.size)}`}
-                                  </span>
-                                  {file.uploadSpeed && file.uploadSpeed !== 'Queued' && (file.uploadProgress ?? 0) < 100 && (
-                                    <span className="font-bold text-[10px] text-emerald-400">
-                                      &bull; {file.uploadSpeed}
+                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
+                              const stats = getTransferStats(file);
+                              return (
+                                <div className="flex items-center gap-2 ml-2 sm:ml-3">
+                                  <div className="flex items-center gap-1.5 text-[10px] font-mono text-sky-300 font-medium whitespace-nowrap">
+                                    <span className="font-semibold text-white/90">
+                                      {stats.isQueued
+                                        ? 'In Queue'
+                                        : stats.isFinalizing
+                                        ? 'Finalizing...'
+                                        : `${file.uploadedBytes !== undefined && file.uploadedBytes > 0 ? formatFileSize(file.uploadedBytes) : formatFileSize(Math.round((file.size * (file.uploadProgress ?? 0)) / 100))} / ${formatFileSize(file.size)}`}
                                     </span>
-                                  )}
-                                </span>
-                                <div className="w-20 sm:w-32 bg-slate-900/90 rounded-full h-2 overflow-hidden p-0.5 border border-white/15 shadow-inner block">
-                                  <div
-                                    className={`h-full rounded-full transition-all duration-300 ease-out relative overflow-hidden ${
-                                      file.uploadSpeed === 'Queued'
-                                        ? 'bg-amber-500/40 w-full animate-pulse'
-                                        : 'bg-gradient-to-r from-sky-400 via-cyan-400 to-indigo-500 shadow-[0_0_8px_rgba(56,189,248,0.6)]'
-                                    }`}
-                                    style={{ width: file.uploadSpeed === 'Queued' ? '100%' : `${Math.max(2, Math.min(100, file.uploadProgress ?? 0))}%` }}
-                                  />
+                                    {!stats.isQueued && !stats.isFinalizing && stats.speedStr && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold">
+                                        <Zap className="w-2.5 h-2.5 text-emerald-400" />
+                                        <span>{stats.speedStr}</span>
+                                      </span>
+                                    )}
+                                    {!stats.isQueued && !stats.isFinalizing && stats.etaStr && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-400/30 text-amber-200 font-bold">
+                                        <Timer className="w-2.5 h-2.5 text-amber-300 animate-pulse" />
+                                        <span>~{stats.etaStr}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="w-20 sm:w-28 bg-slate-900/90 rounded-full h-2 overflow-hidden p-0.5 border border-white/15 shadow-inner block">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-300 ease-out relative overflow-hidden ${
+                                        stats.isQueued
+                                          ? 'bg-amber-500/40 w-full animate-pulse'
+                                          : 'bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 shadow-[0_0_8px_rgba(56,189,248,0.6)]'
+                                      }`}
+                                      style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, file.uploadProgress ?? 0))}%` }}
+                                    />
+                                  </div>
                                 </div>
-                              </div>
-                            )}
+                              );
+                            })()}
 
                             {/* Upload Error & Resume in List Mode */}
                             {file.error && !file.isUploading && (
@@ -1828,17 +1813,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         icon="trash"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
-      />
-
-      {/* Folder Lock Modal */}
-      <FolderLockModal
-        isOpen={lockModalTarget !== null}
-        mode={lockModalTarget?.mode || 'manage'}
-        folderName={lockModalTarget?.folderName || ''}
-        isCurrentlyLocked={lockModalTarget?.isLocked}
-        onClose={() => setLockModalTarget(null)}
-        onSaveLock={handleSaveLock}
-        onVerifyPassword={handleVerifyPassword}
       />
 
 

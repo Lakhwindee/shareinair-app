@@ -8,8 +8,6 @@ export interface RoomMember {
   isHost?: boolean;
   joinedAt: number;
   canUpload?: boolean; // Per-member upload permission (true by default)
-  isFolderLocked?: boolean;
-  folderPassword?: string;
 }
 
 export interface FileItem {

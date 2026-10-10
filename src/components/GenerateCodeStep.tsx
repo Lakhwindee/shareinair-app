@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle, Lock } from 'lucide-react';
+import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle } from 'lucide-react';
 import { getStoredMemberProfile, getRandomNickname } from '../utils/memberUtils';
 
 interface GenerateCodeStepProps {
@@ -315,9 +315,6 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
                     } ${opt.highlight ? 'col-span-3 sm:col-span-2' : ''}`}
                   >
                     <span>{opt.label}</span>
-                    {isPaid && (
-                      <Lock className="w-2 h-2 text-amber-300 shrink-0" />
-                    )}
                   </button>
                 );
               })}

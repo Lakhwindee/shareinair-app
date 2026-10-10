@@ -686,8 +686,6 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
               name: m?.name || 'Anonymous',
               color: m?.color || 'blue',
               isHost: Boolean(m?.isHost),
-              isFolderLocked: Boolean(m?.isFolderLocked),
-              folderPassword: m?.folderPassword || '',
               joinedAt: m?.joinedAt || Date.now(),
               canUpload: m?.canUpload !== false,
             })) : undefined,
@@ -784,7 +782,6 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
       name: m?.name || 'Host',
       color: m?.color || 'blue',
       isHost: Boolean(m?.isHost),
-      isFolderLocked: Boolean(m?.isFolderLocked),
       joinedAt: m?.joinedAt || Date.now(),
       canUpload: m?.canUpload !== false,
     }));
@@ -2036,8 +2033,6 @@ export async function joinMemberInFirestore(
         name: finalName,
         color: finalColor,
         isHost: isHostMember,
-        isFolderLocked: (member as any).isFolderLocked !== undefined ? Boolean((member as any).isFolderLocked) : Boolean(existingMember?.isFolderLocked),
-        folderPassword,
         joinedAt: existingMember?.joinedAt || Date.now(),
       },
     ];

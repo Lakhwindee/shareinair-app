@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { MoreHorizontal, Ban, Lock, Crown, Settings, Trash2, ShieldCheck, Download, FolderDown } from 'lucide-react';
+import { MoreHorizontal, Ban, Crown, Settings, Trash2, ShieldCheck, Download, FolderDown } from 'lucide-react';
 import { formatFileSize } from '../utils/fileUtils';
 
 interface MacFolderWidgetProps {
@@ -13,8 +13,6 @@ interface MacFolderWidgetProps {
   isCurrentMe?: boolean;
   canUpload?: boolean;
   totalLimitBytes?: number; // default 5 GB
-  isLocked?: boolean;
-  onLockFolder?: () => void;
   onClick?: () => void;
   onDoubleClick?: () => void;
   onManageClick?: () => void;
@@ -158,8 +156,6 @@ export const MacFolderWidget: React.FC<MacFolderWidgetProps> = ({
   isCurrentMe = false,
   canUpload = true,
   totalLimitBytes = 5 * 1024 * 1024 * 1024, // 5 GB
-  isLocked = false,
-  onLockFolder,
   onClick,
   onDoubleClick,
   onManageClick,
@@ -384,62 +380,17 @@ export const MacFolderWidget: React.FC<MacFolderWidgetProps> = ({
         {/* Layer 2: Front Folder Body (Color Styled) */}
         <div
           className={`-mt-2.5 sm:-mt-3.5 relative w-full h-20 sm:h-24 md:h-28 rounded-xl sm:rounded-2xl ${theme.bodyClasses} border-t ${theme.borderTop} overflow-hidden flex flex-col justify-between p-1.5 sm:p-2.5 transition-all duration-300 ${
-            isLocked
-              ? 'ring-2 ring-amber-400/90 shadow-[0_0_22px_rgba(245,158,11,0.55)] border-amber-400/80'
-              : isHost
+            isHost
               ? 'ring-1.5 ring-amber-400/50 shadow-[0_8px_20px_rgba(245,158,11,0.25)]'
               : isCurrentMe
               ? `ring-2 ${theme.ringColor}`
               : ''
           }`}
-          style={{ boxShadow: isLocked ? '0 0 25px rgba(245, 158, 11, 0.45)' : theme.shadowStyle }}
+          style={{ boxShadow: theme.shadowStyle }}
         >
-          {/* Glowing Lock Overlay Watermark for Locked Folders */}
-          {isLocked && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/45 backdrop-blur-[2px] rounded-xl sm:rounded-2xl p-2 pointer-events-none">
-              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-2xl bg-amber-500/35 border border-amber-400/90 flex items-center justify-center shadow-[0_0_18px_rgba(251,191,36,0.95)] animate-pulse">
-                <Lock className="w-5 h-5 sm:w-6 sm:h-6 text-amber-300 fill-amber-400/40 drop-shadow-[0_0_10px_rgba(251,191,36,1)]" />
-              </div>
-              <span className="text-[8px] sm:text-[9.5px] font-black text-amber-200 mt-1 uppercase tracking-wider drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-                Locked Folder
-              </span>
-            </div>
-          )}
-          {/* Top Row: Mini Badges & Quick Lock Action */}
-          <div className="w-full flex items-center justify-between gap-1 min-h-[12px] sm:min-h-[14px]">
-            <div>
-              {isLocked ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    if (onLockFolder) {
-                      e.stopPropagation();
-                      onLockFolder();
-                    }
-                  }}
-                  className={`inline-flex items-center gap-0.5 px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded-md bg-amber-950/90 border border-amber-400/80 text-amber-300 text-[7px] sm:text-[9px] font-black shadow-xs backdrop-blur-xs ${
-                    onLockFolder ? 'cursor-pointer hover:bg-amber-900/90' : ''
-                  }`}
-                  title={onLockFolder ? 'Manage folder lock settings' : 'Folder is password protected'}
-                >
-                  <Lock className="w-2 h-2 sm:w-2.5 sm:h-2.5 text-amber-400" />
-                  <span>Locked</span>
-                </button>
-              ) : onLockFolder ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onLockFolder();
-                  }}
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/50 hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border border-amber-400/40 text-[7.5px] sm:text-[8.5px] font-extrabold shadow-xs transition-all cursor-pointer"
-                  title="Lock your folder with a password"
-                >
-                  <Lock className="w-2 h-2 sm:w-2.5 sm:h-2.5 text-amber-400" />
-                  <span>Lock</span>
-                </button>
-              ) : null}
-            </div>
+          {/* Top Row: Mini Badges */}
+          <div className="w-full flex items-center justify-between gap-1 min-h-[10px] sm:min-h-[14px]">
+            <div />
             {!isHost && !canUpload && (
               <span className="inline-flex items-center gap-0.5 px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded-md bg-rose-950/80 border border-rose-500/50 text-rose-200 text-[7px] sm:text-[9px] font-extrabold shadow-xs backdrop-blur-xs">
                 <Ban className="w-2 h-2 sm:w-2.5 sm:h-2.5 text-rose-400" />
