@@ -1406,14 +1406,16 @@ export async function uploadLargeFileInHttpChunks(
   let lastProgressReportTime = Date.now();
   let lastReportedBytes = chunkBytesLoaded.reduce((a, b) => a + b, 0);
   let currentSpeedStr = '';
-  let highestPercentReported = Math.min(100, Math.max(0, Math.round((lastReportedBytes / (file.size || 1)) * 100)));
+  let highestPercentReported = 0;
 
   const reportProgress = () => {
     const now = Date.now();
     const totalLoaded = Math.min(file.size, chunkBytesLoaded.reduce((a, b) => a + b, 0));
-    const calculatedPercent = Math.min(100, Math.max(0, Math.round((totalLoaded / (file.size || 1)) * 100)));
+    const rawPct = file.size > 0 ? Math.floor((totalLoaded / file.size) * 100) : 0;
+    // Cap in-flight progress at 99% until server confirms completion
+    const calculatedPercent = Math.min(99, Math.max(0, rawPct));
     
-    // Never allow progress percentage to decrease, and accurately reflect actual calculated percentage
+    // Never allow progress percentage to decrease
     if (calculatedPercent > highestPercentReported) {
       highestPercentReported = calculatedPercent;
     }
@@ -1423,7 +1425,7 @@ export async function uploadLargeFileInHttpChunks(
     const timeDelta = (now - lastProgressReportTime) / 1000;
     const totalElapsed = (now - uploadStartTime) / 1000;
 
-    if (timeDelta >= 0.3 || percent === 100) {
+    if (timeDelta >= 0.2 || totalLoaded >= file.size) {
       const bytesDelta = totalLoaded - lastReportedBytes;
       if (bytesDelta >= 0 && timeDelta > 0) {
         const instantSpeed = bytesDelta / timeDelta;
@@ -1459,7 +1461,9 @@ export async function uploadLargeFileInHttpChunks(
       lastReportedBytes = totalLoaded;
     }
 
-    onProgress?.(percent, totalLoaded, currentSpeedStr);
+    const isFinishing = totalLoaded >= file.size;
+    const statusText = isFinishing ? 'Finalizing upload...' : currentSpeedStr;
+    onProgress?.(percent, totalLoaded, statusText);
   };
 
   // Upload single chunk via XMLHttpRequest with retry support
@@ -1723,15 +1727,19 @@ export async function uploadFileUniversally(
             reject(new Error('Upload cancelled'));
             return;
           }
-          if (e.lengthComputable) {
+          if (e.lengthComputable && file.size > 0) {
             const now = Date.now();
             const dt = (now - lastReport) / 1000;
             const totalElapsed = (now - directStartTime) / 1000;
-            if (dt >= 0.2 || e.loaded === e.total) {
-              const db = e.loaded - lastBytes;
+
+            // Genuine uploaded bytes bounded by actual file size
+            const actualLoaded = Math.min(file.size, e.loaded);
+
+            if (dt >= 0.15 || actualLoaded >= file.size) {
+              const db = actualLoaded - lastBytes;
               if (db >= 0 && dt > 0) {
                 const instantSpeed = db / dt;
-                const cumulativeSpeed = e.loaded / Math.max(0.3, totalElapsed);
+                const cumulativeSpeed = actualLoaded / Math.max(0.2, totalElapsed);
                 smoothedSpeed = smoothedSpeed === 0 ? instantSpeed : smoothedSpeed * 0.7 + instantSpeed * 0.3;
                 const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
 
@@ -1739,7 +1747,7 @@ export async function uploadFileUniversally(
                   effectiveSpeed >= 1024 * 1024
                     ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
                     : `${Math.round(effectiveSpeed / 1024)} KB/s`;
-                const remBytes = Math.max(0, file.size - e.loaded);
+                const remBytes = Math.max(0, file.size - actualLoaded);
                 if (effectiveSpeed > 1024 && remBytes > 0) {
                   const secLeft = Math.ceil(remBytes / effectiveSpeed);
                   const etaStr =
@@ -1754,10 +1762,17 @@ export async function uploadFileUniversally(
                 }
               }
               lastReport = now;
-              lastBytes = e.loaded;
+              lastBytes = actualLoaded;
             }
-            const pct = Math.min(100, Math.round((e.loaded / file.size) * 100));
-            onProgress?.(pct, e.loaded, speedStr);
+
+            // Real percentage: (uploaded bytes / total bytes) * 100
+            const rawPct = Math.round((actualLoaded / file.size) * 100);
+            // Cap in-flight progress strictly at 99% until server confirms 200 OK
+            const inFlightPct = Math.min(99, Math.max(0, rawPct));
+            const isFinishing = actualLoaded >= file.size;
+            const statusString = isFinishing ? 'Finalizing upload...' : speedStr;
+
+            onProgress?.(inFlightPct, actualLoaded, statusString);
           }
         };
 
@@ -1770,16 +1785,21 @@ export async function uploadFileUniversally(
           if (xhr.status >= 200 && xhr.status < 300) {
             const contentType = xhr.getResponseHeader('Content-Type') || '';
             if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
-              reject(new Error('Static deploy: backend upload endpoint not available'));
+              reject(new Error('Backend upload endpoint returned invalid response'));
               return;
             }
             try {
               resolve(JSON.parse(xhr.responseText));
             } catch {
-              reject(new Error('Invalid response from server'));
+              reject(new Error('Invalid JSON response from server'));
             }
           } else {
-            reject(new Error(`Upload failed with status ${xhr.status}`));
+            let errMsg = `Upload failed with status ${xhr.status}`;
+            try {
+              const parsed = JSON.parse(xhr.responseText);
+              if (parsed?.error) errMsg = parsed.error;
+            } catch {}
+            reject(new Error(errMsg));
           }
         };
 
@@ -1790,6 +1810,7 @@ export async function uploadFileUniversally(
         xhr.send(formData);
       });
 
+      // ONLY after server confirms successful receipt and response:
       onProgress?.(100, file.size, '');
 
       if (data.files && data.files.length > 0) {
@@ -1801,7 +1822,14 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String(err?.message).toLowerCase().includes('cancel') || String(err?.message).toLowerCase().includes('abort')) {
         throw new Error('Upload cancelled');
       }
-      console.warn('Fast multipart upload notice (fallback to HTTP chunks or direct Firebase):', err);
+      
+      const errMsg = String(err?.message || '');
+      // If server explicitly rejected with status error (quota, blocked file, ended room), do not mask it with chunked retry
+      if (errMsg.includes('quota') || errMsg.includes('security') || errMsg.includes('hazardous') || errMsg.includes('ended')) {
+        throw err;
+      }
+
+      console.warn('Direct upload notice (falling back to chunked upload):', err);
       try {
         const httpFile = await uploadLargeFileInHttpChunks(
           cleanCode,
@@ -1814,12 +1842,12 @@ export async function uploadFileUniversally(
         );
         finalDownloadUrl = httpFile.downloadUrl || '';
         finalStoragePath = httpFile.storagePath || '';
-      } catch (httpErr) {
-        if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
+      } catch (httpErr: any) {
+        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
           throw new Error('Upload cancelled');
         }
-        console.warn('Backend HTTP upload unavailable, falling back to local completion & dataUrl:', httpErr);
-        onProgress?.(100, file.size, 'Done');
+        console.error('All backend upload methods failed for file:', file.name, httpErr);
+        throw httpErr;
       }
     }
   } else if (!isStatic) {
@@ -1836,12 +1864,12 @@ export async function uploadFileUniversally(
       );
       finalDownloadUrl = httpFile.downloadUrl || '';
       finalStoragePath = httpFile.storagePath || '';
-    } catch (httpErr) {
-      if (cancelledUploads.has(fileId) || String((httpErr as any)?.message).toLowerCase().includes('cancel')) {
+    } catch (httpErr: any) {
+      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.warn('Backend HTTP chunk upload unavailable, falling back to local completion:', httpErr);
-      onProgress?.(100, file.size, 'Done');
+      console.error('Backend HTTP chunk upload failed for file:', file.name, httpErr);
+      throw httpErr;
     }
   } else {
     // Static Deployment: Direct client upload

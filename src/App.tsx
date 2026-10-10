@@ -2841,7 +2841,9 @@ export default function App() {
 
             const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
-            const computedProgress = isActivelyUploading
+            const computedProgress = isLocalUploading && activeUpload
+              ? activeUpload.progress
+              : isActivelyUploading
               ? Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, fsFile?.uploadProgress ?? 0))
               : 100;
 
@@ -2862,6 +2864,12 @@ export default function App() {
               if (fsFile.storagePath) processedIds.add(fsFile.storagePath);
               processedIds.add(fsFile.id);
 
+              const liveBytes = isLocalUploading && activeUpload
+                ? activeUpload.bytes
+                : isActivelyUploading
+                ? Math.max(activeUpload?.bytes ?? 0, prevLocalFile?.uploadedBytes ?? 0)
+                : (fsFile.size || prevLocalFile.size);
+
               mergedFiles.push({
                 ...prevLocalFile,
                 ...fsFile,
@@ -2878,9 +2886,7 @@ export default function App() {
                   (fsFile.category === 'image' && fsFile.dataUrl ? fsFile.dataUrl : prevLocalFile?.thumbnailUrl || ''),
                 isUploading: isActivelyUploading,
                 uploadProgress: isActivelyUploading ? computedProgress : 100,
-                uploadedBytes: isActivelyUploading
-                  ? Math.max(activeUpload?.bytes ?? 0, prevLocalFile?.uploadedBytes ?? 0)
-                  : (fsFile.size || prevLocalFile.size),
+                uploadedBytes: liveBytes,
                 uploadSpeed: isActivelyUploading
                   ? (activeUpload?.speed || prevLocalFile?.uploadSpeed)
                   : undefined,
@@ -2894,10 +2900,15 @@ export default function App() {
               activeUploadingFilesRef.current.has(prevLocalFile.id) ||
               (prevLocalFile.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
             ) {
+              const liveProg = activeUpload ? activeUpload.progress : (prevLocalFile.uploadProgress ?? 0);
+              const liveBytes = activeUpload ? activeUpload.bytes : (prevLocalFile.uploadedBytes ?? 0);
+              const liveSpeed = activeUpload ? activeUpload.speed : prevLocalFile.uploadSpeed;
               mergedFiles.push({
                 ...prevLocalFile,
                 isUploading: true,
-                uploadProgress: Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0),
+                uploadProgress: liveProg,
+                uploadedBytes: liveBytes,
+                uploadSpeed: liveSpeed,
                 blobUrl: validBlob,
               });
             }
@@ -3192,7 +3203,9 @@ export default function App() {
 
           const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
-          const computedProgress = isActivelyUploading
+          const computedProgress = isLocalUploading && activeUpload
+            ? activeUpload.progress
+            : isActivelyUploading
             ? Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, sFile?.uploadProgress ?? 0))
             : 100;
           const computedIsUploading = isActivelyUploading;
@@ -3212,6 +3225,12 @@ export default function App() {
             processedIds.add(prevLocalFile.id);
             if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
 
+            const liveBytes = isLocalUploading && activeUpload
+              ? activeUpload.bytes
+              : isActivelyUploading
+              ? Math.max(activeUpload?.bytes ?? 0, prevLocalFile?.uploadedBytes ?? 0, Math.round((sFile.size * computedProgress) / 100))
+              : sFile.size;
+
             mergedFiles.push({
               ...prevLocalFile,
               ...sFile,
@@ -3228,9 +3247,7 @@ export default function App() {
               blobUrl: validBlob,
               isUploading: computedIsUploading,
               uploadProgress: computedIsUploading ? computedProgress : 100,
-              uploadedBytes: computedIsUploading
-                ? (activeUpload?.bytes ?? prevLocalFile?.uploadedBytes ?? Math.round((sFile.size * computedProgress) / 100))
-                : sFile.size,
+              uploadedBytes: computedIsUploading ? liveBytes : sFile.size,
               uploadSpeed: computedIsUploading
                 ? (activeUpload?.speed || prevLocalFile?.uploadSpeed || sFile?.uploadSpeed)
                 : undefined,
@@ -3248,15 +3265,16 @@ export default function App() {
             if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
             if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
             const activeUp = activeUploadingFilesRef.current.get(prevLocalFile.id);
-            const updatedLocalFile: FileItem = activeUp
-              ? {
-                  ...prevLocalFile,
-                  isUploading: true,
-                  uploadProgress: Math.min(99, Math.max(prevLocalFile.uploadProgress ?? 0, activeUp.progress)),
-                  uploadedBytes: Math.max(prevLocalFile.uploadedBytes ?? 0, activeUp.bytes),
-                  uploadSpeed: activeUp.progress === 100 ? 'Finalizing...' : (activeUp.speed || prevLocalFile.uploadSpeed),
-                }
-              : prevLocalFile;
+            const liveProg = activeUp ? activeUp.progress : (prevLocalFile.uploadProgress ?? 0);
+            const liveBytes = activeUp ? Math.max(prevLocalFile.uploadedBytes ?? 0, activeUp.bytes) : (prevLocalFile.uploadedBytes ?? 0);
+            const liveSpeed = activeUp ? activeUp.speed : prevLocalFile.uploadSpeed;
+            const updatedLocalFile: FileItem = {
+              ...prevLocalFile,
+              isUploading: true,
+              uploadProgress: liveProg,
+              uploadedBytes: liveBytes,
+              uploadSpeed: liveSpeed,
+            };
             mergedFiles.push(updatedLocalFile);
           }
         }
@@ -3852,23 +3870,36 @@ export default function App() {
                   window._uploadProgressMeta = new Map();
                 }
                 // @ts-ignore
-                const meta = window._uploadProgressMeta.get(tempId) || { lastProg: 0, lastTime: 0 };
-                const rawProgress = Math.max(
-                  0,
-                  Math.min(100, isNaN(progress) || !isFinite(progress) ? 0 : Math.round(progress))
-                );
-                const safeProgress = Math.max(meta.lastProg, rawProgress);
-                const computedBytes = bytesTransferred > 0 ? bytesTransferred : Math.round((file.size * safeProgress) / 100);
+                const meta = window._uploadProgressMeta.get(tempId) || { lastProg: 0, lastBytes: 0, lastTime: 0 };
                 
+                // Track genuine bytes transferred bounded by total file size
+                const computedBytes = bytesTransferred > 0 
+                  ? Math.min(file.size, Math.max(meta.lastBytes, bytesTransferred))
+                  : meta.lastBytes;
+
+                const isComplete = progress === 100;
+                // Calculate genuine percentage: (uploaded bytes / total bytes) * 100
+                const calculatedPct = file.size > 0 
+                  ? Math.round((computedBytes / file.size) * 100) 
+                  : (progress || 0);
+
+                // Cap in-flight progress strictly at 99% until server confirms
+                const inFlightPct = Math.min(99, Math.max(0, calculatedPct));
+                const safeProgress = isComplete ? 100 : Math.min(99, Math.max(meta.lastProg, inFlightPct));
+
+                const isFinalizing = !isComplete && (computedBytes >= file.size || speed === 'Finalizing upload...' || speed === 'Finalizing...');
+                const effectiveSpeed = isFinalizing ? 'Finalizing upload...' : speed;
+
                 activeUploadingFilesRef.current.set(tempId, {
                   progress: safeProgress,
                   bytes: computedBytes,
-                  speed: speed || undefined,
+                  speed: effectiveSpeed || undefined,
                 });
 
                 const now = Date.now();
-                if (safeProgress === 100 || Math.abs(safeProgress - meta.lastProg) >= 1 || now - meta.lastTime > 200) {
+                if (safeProgress === 100 || safeProgress !== meta.lastProg || now - meta.lastTime > 150) {
                   meta.lastProg = safeProgress;
+                  meta.lastBytes = computedBytes;
                   meta.lastTime = now;
                   // @ts-ignore
                   window._uploadProgressMeta.set(tempId, meta);
@@ -3881,9 +3912,9 @@ export default function App() {
                         if (f.id === tempId) {
                           return {
                             ...f,
-                            uploadProgress: Math.max(f.uploadProgress ?? 0, safeProgress),
-                            uploadedBytes: Math.max(f.uploadedBytes ?? 0, computedBytes),
-                            uploadSpeed: safeProgress === 100 ? 'Finalizing...' : (speed || f.uploadSpeed),
+                            uploadProgress: safeProgress,
+                            uploadedBytes: computedBytes,
+                            uploadSpeed: effectiveSpeed || f.uploadSpeed,
                             isUploading: true,
                           };
                         }
@@ -3972,6 +4003,7 @@ export default function App() {
           } catch (uploadErr: any) {
             console.error('Upload failed:', uploadErr);
             activeUploadingFilesRef.current.delete(tempId);
+            clientUploadingIdsRef.current.delete(tempId);
 
             const isCancelled =
               deletedFileIdsRef.current.has(tempId) ||
@@ -4302,39 +4334,56 @@ export default function App() {
             window._uploadProgressMeta = new Map();
           }
           // @ts-ignore
-          const meta = window._uploadProgressMeta.get(fileId) || { lastProg: 0, lastTime: 0 };
-          const rawProgress = Math.max(0, Math.min(100, isNaN(progress) || !isFinite(progress) ? 0 : progress));
-          const safeProgress = Math.max(meta.lastProg, rawProgress);
-          const computedBytes = bytesTransferred > 0 ? bytesTransferred : Math.round(((file as File).size * safeProgress) / 100);
+          const meta = window._uploadProgressMeta.get(fileId) || { lastProg: 0, lastBytes: 0, lastTime: 0 };
+          
+          const computedBytes = bytesTransferred > 0 
+            ? Math.min((file as File).size, Math.max(meta.lastBytes, bytesTransferred))
+            : meta.lastBytes;
+
+          const isComplete = progress === 100;
+          const calculatedPct = (file as File).size > 0 
+            ? Math.round((computedBytes / (file as File).size) * 100) 
+            : (progress || 0);
+
+          const inFlightPct = Math.min(99, Math.max(0, calculatedPct));
+          const safeProgress = isComplete ? 100 : Math.min(99, Math.max(meta.lastProg, inFlightPct));
+
+          const isFinalizing = !isComplete && (computedBytes >= (file as File).size || speed === 'Finalizing upload...' || speed === 'Finalizing...');
+          const effectiveSpeed = isFinalizing ? 'Finalizing upload...' : speed;
 
           activeUploadingFilesRef.current.set(fileId, {
             progress: safeProgress,
             bytes: computedBytes,
-            speed: speed || undefined,
+            speed: effectiveSpeed || undefined,
           });
 
-          meta.lastProg = safeProgress;
-          // @ts-ignore
-          window._uploadProgressMeta.set(fileId, meta);
+          const now = Date.now();
+          if (safeProgress === 100 || safeProgress !== meta.lastProg || now - meta.lastTime > 150) {
+            meta.lastProg = safeProgress;
+            meta.lastBytes = computedBytes;
+            meta.lastTime = now;
+            // @ts-ignore
+            window._uploadProgressMeta.set(fileId, meta);
 
-          setActiveRoom((prev) => {
-            if (!prev) return null;
-            return {
-              ...prev,
-              files: prev.files.map((f) => {
-                if (f.id === fileId) {
-                  return {
-                    ...f,
-                    uploadProgress: Math.max(f.uploadProgress ?? 0, safeProgress),
-                    uploadedBytes: Math.max(f.uploadedBytes ?? 0, computedBytes),
-                    uploadSpeed: safeProgress === 100 ? undefined : (speed || f.uploadSpeed),
-                    isUploading: true,
-                  };
-                }
-                return f;
-              }),
-            };
-          });
+            setActiveRoom((prev) => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                files: prev.files.map((f) => {
+                  if (f.id === fileId) {
+                    return {
+                      ...f,
+                      uploadProgress: safeProgress,
+                      uploadedBytes: computedBytes,
+                      uploadSpeed: effectiveSpeed || f.uploadSpeed,
+                      isUploading: true,
+                    };
+                  }
+                  return f;
+                }),
+              };
+            });
+          }
         },
         { id: uploaderId, name: uploaderName, color: uploaderColor }
       );
@@ -4385,6 +4434,7 @@ export default function App() {
 
     } catch (err) {
       activeUploadingFilesRef.current.delete(fileId);
+      clientUploadingIdsRef.current.delete(fileId);
       setActiveRoom((prev) => {
         if (!prev) return null;
         return {

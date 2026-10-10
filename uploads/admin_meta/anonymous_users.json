@@ -1,0 +1,36 @@
+[
+  {
+    "anonymousUserId": "anon_c290d825a5a3486f",
+    "createdAt": 1791629628137,
+    "lastActiveAt": 1791629628138,
+    "storageUsedBytes": 5242880,
+    "storageQuotaBytes": 10737418240,
+    "fileCount": 1,
+    "folderCount": 0,
+    "uploadCount": 1,
+    "downloadCount": 0,
+    "shareCount": 0,
+    "status": "active",
+    "riskScore": 0,
+    "abuseFlags": [],
+    "ipAddress": "127.0.0.1",
+    "userAgent": "curl/7.88.1"
+  },
+  {
+    "anonymousUserId": "anon_45e5044f66f84d79",
+    "createdAt": 1791630189642,
+    "lastActiveAt": 1791630189642,
+    "storageUsedBytes": 2097152,
+    "storageQuotaBytes": 10737418240,
+    "fileCount": 1,
+    "folderCount": 0,
+    "uploadCount": 1,
+    "downloadCount": 0,
+    "shareCount": 0,
+    "status": "active",
+    "riskScore": 0,
+    "abuseFlags": [],
+    "ipAddress": "127.0.0.1",
+    "userAgent": "node"
+  }
+]

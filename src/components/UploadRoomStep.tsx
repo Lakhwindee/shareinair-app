@@ -42,7 +42,10 @@ export function getTransferStats(file: FileItem): {
   isFinalizing: boolean;
 } {
   const isQueued = file.uploadSpeed === 'Queued';
-  const isFinalizing = file.uploadSpeed === 'Finalizing...' || ((file.uploadProgress ?? 0) >= 100 && !file.downloadUrl);
+  const isFinalizing =
+    file.uploadSpeed === 'Finalizing upload...' ||
+    file.uploadSpeed === 'Finalizing...' ||
+    Boolean(file.isUploading && (file.uploadedBytes !== undefined && file.size > 0 && file.uploadedBytes >= file.size) && !file.downloadUrl);
 
   if (isQueued || isFinalizing) {
     return { isQueued, isFinalizing };
@@ -179,6 +182,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     let totalUploaded = 0;
     let totalBytesPerSec = 0;
 
+    let hasFinalizing = false;
+
     uploadingFiles.forEach((f) => {
       const size = f.size || 0;
       const uploaded = f.uploadedBytes !== undefined && f.uploadedBytes > 0
@@ -189,6 +194,9 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       totalUploaded += uploaded;
 
       const stats = getTransferStats(f);
+      if (stats.isFinalizing) {
+        hasFinalizing = true;
+      }
       if (stats.speedStr) {
         const match = stats.speedStr.match(/^([\d.]+)\s*(MB\/s|KB\/s|GB\/s|B\/s)/i);
         if (match) {
@@ -202,7 +210,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       }
     });
 
-    const overallProgress = totalSize > 0 ? Math.min(100, Math.round((totalUploaded / totalSize) * 100)) : 0;
+    const calculatedProgress = totalSize > 0 ? Math.round((totalUploaded / totalSize) * 100) : 0;
+    const overallProgress = hasFinalizing ? Math.min(99, calculatedProgress) : Math.min(100, calculatedProgress);
     const remainingBytes = Math.max(0, totalSize - totalUploaded);
 
     let speedFormatted = '';
@@ -229,6 +238,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       totalSize,
       totalUploaded,
       overallProgress,
+      hasFinalizing,
       speedFormatted,
       etaFormatted,
     };
@@ -1228,7 +1238,9 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-black text-white tracking-wide">
-                          Uploading {overallStats.count} {overallStats.count === 1 ? 'file' : 'files'} ({overallStats.overallProgress}%)
+                          {overallStats.hasFinalizing
+                            ? `Finalizing ${overallStats.count} ${overallStats.count === 1 ? 'file' : 'files'}...`
+                            : `Uploading ${overallStats.count} ${overallStats.count === 1 ? 'file' : 'files'} (${overallStats.overallProgress}%)`}
                         </span>
                         <span className="text-[10px] font-mono text-slate-300">
                           {formatFileSize(overallStats.totalUploaded)} of {formatFileSize(overallStats.totalSize)}
@@ -1378,6 +1390,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             {/* Upload Loading Progress Animation */}
                             {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
                               const stats = getTransferStats(file);
+                              const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
+                              const displayPercent = stats.isFinalizing ? 99 : percentNumber;
+                              const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
+                                ? file.uploadedBytes
+                                : Math.round((file.size * displayPercent) / 100);
                               return (
                                 <div className="mt-2 pt-1.5 border-t border-white/10 space-y-1.5">
                                   <div className="flex items-center justify-between text-[11px] text-sky-300 font-mono font-medium">
@@ -1386,10 +1403,10 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                         ? 'Waiting in queue...'
                                         : stats.isFinalizing
                                         ? 'Finalizing upload...'
-                                        : `${file.uploadedBytes !== undefined && file.uploadedBytes > 0 ? formatFileSize(file.uploadedBytes) : formatFileSize(Math.round((file.size * (file.uploadProgress ?? 0)) / 100))} / ${formatFileSize(file.size)}`}
+                                        : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
                                     </span>
                                     <span className="text-[10px] font-black text-sky-400 shrink-0 ml-1">
-                                      {stats.isQueued ? 'Queued' : `${Math.round(file.uploadProgress ?? 0)}%`}
+                                      {stats.isQueued ? 'Queued' : stats.isFinalizing ? 'Finalizing...' : `${displayPercent}%`}
                                     </span>
                                   </div>
 
@@ -1416,9 +1433,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                       className={`h-full rounded-full transition-all duration-300 ease-out relative overflow-hidden ${
                                         stats.isQueued
                                           ? 'bg-amber-500/40 w-full animate-pulse'
+                                          : stats.isFinalizing
+                                          ? 'bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 w-full animate-pulse shadow-[0_0_10px_rgba(56,189,248,0.6)]'
                                           : 'bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 shadow-[0_0_10px_rgba(56,189,248,0.6)]'
                                       }`}
-                                      style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, file.uploadProgress ?? 0))}%` }}
+                                      style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, displayPercent))}%` }}
                                     />
                                   </div>
                                 </div>
@@ -1454,7 +1473,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                   ) : (
                                     <>
                                       <Loader2 className="w-3 h-3 animate-spin text-sky-400 shrink-0" />
-                                      <span>{(file.uploadProgress ?? 0) >= 100 && !file.downloadUrl ? 'Finalizing...' : `Uploading ${Math.round(file.uploadProgress ?? 0)}%`}</span>
+                                      <span>{stats.isFinalizing || ((file.uploadProgress ?? 0) >= 100 && !file.downloadUrl) ? 'Finalizing upload...' : `Uploading ${Math.round(file.uploadProgress ?? 0)}%`}</span>
                                     </>
                                   )}
                                 </div>
@@ -1612,6 +1631,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             {/* Upload Loading Progress Animation in List Mode */}
                             {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
                               const stats = getTransferStats(file);
+                              const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
+                              const displayPercent = stats.isFinalizing ? 99 : percentNumber;
+                              const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
+                                ? file.uploadedBytes
+                                : Math.round((file.size * displayPercent) / 100);
                               return (
                                 <div className="flex items-center gap-2 ml-2 sm:ml-3">
                                   <div className="flex items-center gap-1.5 text-[10px] font-mono text-sky-300 font-medium whitespace-nowrap">
@@ -1619,8 +1643,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                       {stats.isQueued
                                         ? 'In Queue'
                                         : stats.isFinalizing
-                                        ? 'Finalizing...'
-                                        : `${file.uploadedBytes !== undefined && file.uploadedBytes > 0 ? formatFileSize(file.uploadedBytes) : formatFileSize(Math.round((file.size * (file.uploadProgress ?? 0)) / 100))} / ${formatFileSize(file.size)}`}
+                                        ? 'Finalizing upload...'
+                                        : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
+                                    </span>
+                                    <span className="text-[10px] font-black text-sky-400 shrink-0 ml-0.5">
+                                      {stats.isQueued ? 'Queued' : stats.isFinalizing ? 'Finalizing...' : `${displayPercent}%`}
                                     </span>
                                     {!stats.isQueued && !stats.isFinalizing && stats.speedStr && (
                                       <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold">
@@ -1640,9 +1667,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                       className={`h-full rounded-full transition-all duration-300 ease-out relative overflow-hidden ${
                                         stats.isQueued
                                           ? 'bg-amber-500/40 w-full animate-pulse'
+                                          : stats.isFinalizing
+                                          ? 'bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 w-full animate-pulse shadow-[0_0_8px_rgba(56,189,248,0.6)]'
                                           : 'bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 shadow-[0_0_8px_rgba(56,189,248,0.6)]'
                                       }`}
-                                      style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, file.uploadProgress ?? 0))}%` }}
+                                      style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, displayPercent))}%` }}
                                     />
                                   </div>
                                 </div>
@@ -1687,7 +1716,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                     ) : (
                                       <>
                                         <Loader2 className="w-3 h-3 animate-spin text-sky-400 shrink-0" />
-                                        <span>{(file.uploadProgress ?? 0) >= 100 && !file.downloadUrl ? 'Finalizing...' : `${Math.round(file.uploadProgress ?? 0)}%`}</span>
+                                        <span>{stats.isFinalizing || ((file.uploadProgress ?? 0) >= 100 && !file.downloadUrl) ? 'Finalizing upload...' : `Uploading ${Math.round(file.uploadProgress ?? 0)}%`}</span>
                                       </>
                                     )}
                                   </div>
