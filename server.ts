@@ -122,6 +122,10 @@ interface ServerRoom {
   isPaused: boolean;
   isEnded: boolean;
   allowMemberUploads?: boolean;
+  isPasswordProtected?: boolean;
+  roomPassword?: string;
+  customBranding?: any;
+  planTier?: string;
   hostId?: string;
   hostName?: string;
   hostUserId?: string;
@@ -1708,6 +1712,8 @@ async function startServer() {
       isEnded: false,
       allowMemberUploads: room.allowMemberUploads === true,
       isPasswordProtected: Boolean((room as any).isPasswordProtected),
+      roomPassword: (room as any).roomPassword || '',
+      customBranding: (room as any).customBranding,
       hostId: room.hostId,
       hostName: room.hostName,
       hostUserId: room.hostUserId,
@@ -1817,6 +1823,15 @@ async function startServer() {
       room.lastHostActivityTimestamp = Date.now();
       room.hostDisconnectedAt = undefined; // Reset 5-minute timer since host is actively in/resumed room
       expiredEmptyRooms.delete(code);
+      if (req.body.isPasswordProtected !== undefined) {
+        (room as any).isPasswordProtected = Boolean(req.body.isPasswordProtected);
+      }
+      if (req.body.roomPassword !== undefined) {
+        (room as any).roomPassword = String(req.body.roomPassword || '').trim();
+      }
+      if (req.body.customBranding !== undefined) {
+        (room as any).customBranding = req.body.customBranding;
+      }
       if (req.body.roomName && req.body.roomName.trim()) {
         room.roomName = customRoomName;
       }
@@ -1864,6 +1879,9 @@ async function startServer() {
           isPaused: room.isPaused,
           isEnded: room.isEnded,
           allowMemberUploads: room.allowMemberUploads === true,
+          isPasswordProtected: Boolean((room as any).isPasswordProtected),
+          roomPassword: (room as any).roomPassword || '',
+          customBranding: (room as any).customBranding,
           sessionDurationDays: room.sessionDurationDays || 1,
           hostId: room.hostId,
           hostName: room.hostName,
@@ -1885,6 +1903,9 @@ async function startServer() {
       isEnded: false,
       allowMemberUploads,
       sessionDurationDays,
+      isPasswordProtected: Boolean(req.body.isPasswordProtected),
+      roomPassword: String(req.body.roomPassword || '').trim(),
+      customBranding: req.body.customBranding,
       hostUserId,
       hostEmail,
       createdAt: Date.now(),
@@ -1907,6 +1928,9 @@ async function startServer() {
         isPaused: room.isPaused,
         isEnded: room.isEnded,
         allowMemberUploads: room.allowMemberUploads === true,
+        isPasswordProtected: Boolean((room as any).isPasswordProtected),
+        roomPassword: (room as any).roomPassword || '',
+        customBranding: (room as any).customBranding,
         sessionDurationDays: room.sessionDurationDays || 1,
         hostId: room.hostId,
         hostName: room.hostName,

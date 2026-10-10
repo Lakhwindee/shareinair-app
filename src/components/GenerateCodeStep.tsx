@@ -82,7 +82,7 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
       onClearError();
     }
     setUserTyped(true);
-    setExistingCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
+    setExistingCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6));
   };
 
   const handleTriggerGenerate = () => {
@@ -201,8 +201,10 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               <input
                 id="input-existing-room-code"
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 maxLength={6}
-                placeholder="CODE: E.G. FAST42"
+                placeholder="CODE: E.G. 981935"
                 value={existingCode}
                 onChange={handleInputChange}
                 onFocus={() => setIsCodeFocused(true)}

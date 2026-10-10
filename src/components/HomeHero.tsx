@@ -63,8 +63,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const sanitized = e.target.value
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
+      .replace(/[^0-9]/g, '')
       .slice(0, 6);
     onRoomCodeChange(sanitized);
   };
@@ -261,7 +260,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                     onClick={generateRandomCode}
                     disabled={isLoading}
                     className="flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/40 px-2 py-0.5 rounded-lg transition-colors cursor-pointer backdrop-blur-sm"
-                    title="Generate random 6-character code"
+                    title="Generate random 6-digit code"
                   >
                     <RefreshCw className={`w-3 h-3 ${isGenerating ? 'animate-spin' : ''}`} />
                     <span>Generate</span>
@@ -272,8 +271,10 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
               <input
                 id="input-room-code"
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 maxLength={6}
-                placeholder="e.g. K9X2P1"
+                placeholder="e.g. 981935"
                 value={roomCodeInput}
                 onChange={handleInputChange}
                 onKeyDown={handleKeyDown}

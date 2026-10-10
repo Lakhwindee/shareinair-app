@@ -496,6 +496,14 @@ export default function App() {
       setActiveRoom(updatedRoom);
       activeRoomRef.current = updatedRoom;
 
+      if (isPassword) {
+        try {
+          localStorage.setItem('airshare_auth_' + activeRoom.code, 'true');
+          sessionStorage.setItem('airshare_auth_' + activeRoom.code, 'true');
+          localStorage.setItem('airshare_is_host_' + activeRoom.code, 'true');
+        } catch {}
+      }
+
       try {
         localStorage.setItem('airshare_cached_room_' + activeRoom.code, JSON.stringify(updatedRoom));
       } catch {}
@@ -2986,6 +2994,14 @@ export default function App() {
             (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
           );
 
+          const finalIsPasswordProtected = firestoreRoom.isPasswordProtected !== undefined
+            ? Boolean(firestoreRoom.isPasswordProtected)
+            : Boolean(prev.isPasswordProtected);
+
+          const finalRoomPassword = firestoreRoom.roomPassword !== undefined && firestoreRoom.roomPassword !== ''
+            ? firestoreRoom.roomPassword
+            : (prev.roomPassword || '');
+
           if (
             prev.files.length === resultFiles.length &&
             prev.files.every((f, idx) => {
@@ -3000,7 +3016,9 @@ export default function App() {
               );
             }) &&
             JSON.stringify(prev.members) === JSON.stringify(mergedMembers) &&
-            prev.allowMemberUploads === finalAllowUploads
+            prev.allowMemberUploads === finalAllowUploads &&
+            prev.isPasswordProtected === finalIsPasswordProtected &&
+            prev.roomPassword === finalRoomPassword
           ) {
             return prev;
           }
@@ -3009,6 +3027,9 @@ export default function App() {
             ...firestoreRoom,
             isPaused: firestoreRoom.isPaused,
             allowMemberUploads: finalAllowUploads,
+            isPasswordProtected: finalIsPasswordProtected,
+            roomPassword: finalRoomPassword,
+            customBranding: firestoreRoom.customBranding || prev.customBranding,
             members: mergedMembers,
             files: resultFiles,
           };
@@ -3314,6 +3335,14 @@ export default function App() {
           (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
         );
 
+        const newIsPasswordProtected = serverRoom.isPasswordProtected !== undefined
+          ? Boolean(serverRoom.isPasswordProtected)
+          : Boolean(prev.isPasswordProtected);
+
+        const newRoomPassword = serverRoom.roomPassword !== undefined && serverRoom.roomPassword !== ''
+          ? serverRoom.roomPassword
+          : (prev.roomPassword || '');
+
         if (
           prev.files.length === resultFiles.length &&
           prev.files.every((f, idx) => {
@@ -3329,7 +3358,9 @@ export default function App() {
           }) &&
           JSON.stringify(prev.members) === JSON.stringify(finalMembers) &&
           prev.allowMemberUploads === newAllowUploads &&
-          prev.isPaused === (serverRoom.isPaused !== undefined ? serverRoom.isPaused : prev.isPaused)
+          prev.isPaused === (serverRoom.isPaused !== undefined ? serverRoom.isPaused : prev.isPaused) &&
+          prev.isPasswordProtected === newIsPasswordProtected &&
+          prev.roomPassword === newRoomPassword
         ) {
           return prev;
         }
@@ -3338,6 +3369,9 @@ export default function App() {
           ...prev,
           isPaused: serverRoom.isPaused !== undefined ? serverRoom.isPaused : prev.isPaused,
           allowMemberUploads: newAllowUploads,
+          isPasswordProtected: newIsPasswordProtected,
+          roomPassword: newRoomPassword,
+          customBranding: serverRoom.customBranding !== undefined ? serverRoom.customBranding : prev.customBranding,
           hostId: serverRoom.hostId || prev.hostId,
           hostName: serverRoom.hostName || prev.hostName,
           members: finalMembers,
