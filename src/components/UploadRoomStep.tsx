@@ -1340,6 +1340,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                     {displayedFiles.map((file) => {
                       const uploaderColorMeta = getColorById(file.uploaderColor);
                       const isMyFile = currentMember && file.uploaderId === currentMember.id;
+                      const stats = getTransferStats(file);
 
                       return (
                         <div
@@ -1591,6 +1592,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                       const ext = file.name.split('.').pop()?.toUpperCase() || file.category;
                       const uploaderColorMeta = getColorById(file.uploaderColor);
                       const isMyFile = currentMember && file.uploaderId === currentMember.id;
+                      const stats = getTransferStats(file);
 
                       return (
                         <div
