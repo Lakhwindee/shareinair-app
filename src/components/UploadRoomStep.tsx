@@ -42,13 +42,13 @@ export function getTransferStats(file: FileItem): {
   isFinalizing: boolean;
 } {
   const isQueued = file.uploadSpeed === 'Queued';
-  const isFinalizing = (file.uploadProgress ?? 0) >= 100 && !file.downloadUrl;
+  const isFinalizing = file.uploadSpeed === 'Finalizing...' || ((file.uploadProgress ?? 0) >= 100 && !file.downloadUrl);
 
-  if (isQueued || isFinalizing || !file.uploadSpeed) {
+  if (isQueued || isFinalizing) {
     return { isQueued, isFinalizing };
   }
 
-  let raw = file.uploadSpeed.trim();
+  let raw = (file.uploadSpeed || '').trim();
   let speedStr: string | undefined = undefined;
   let etaStr: string | undefined = undefined;
 
@@ -58,7 +58,7 @@ export function getTransferStats(file: FileItem): {
     if (parts[1]) {
       etaStr = parts[1].replace(/^~/, '').trim();
     }
-  } else {
+  } else if (raw) {
     speedStr = raw;
   }
 

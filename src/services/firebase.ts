@@ -521,6 +521,11 @@ export function subscribeToRoom(
           isPaused: Boolean(data.isPaused),
           isEnded: Boolean(data.isEnded),
           allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
+          isPasswordProtected: data.isPasswordProtected !== undefined ? Boolean(data.isPasswordProtected) : undefined,
+          roomPassword: data.roomPassword || '',
+          customBranding: data.customBranding || undefined,
+          sessionDurationDays: data.sessionDurationDays || undefined,
+          storageLimitGb: data.storageLimitGb || undefined,
           hostId: data.hostId || '',
           hostName: data.hostName || '',
           members: Array.isArray(data.members) ? data.members.map((m: any) => ({

@@ -3243,11 +3243,21 @@ export default function App() {
             activeUploadingFilesRef.current.has(prevLocalFile.id) ||
             (prevLocalFile.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
           ) {
-            // Maintain local file ONLY while actively uploading
+            // Maintain local file ONLY while actively uploading with fresh live progress
             processedIds.add(prevLocalFile.id);
             if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
             if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
-            mergedFiles.push(prevLocalFile);
+            const activeUp = activeUploadingFilesRef.current.get(prevLocalFile.id);
+            const updatedLocalFile: FileItem = activeUp
+              ? {
+                  ...prevLocalFile,
+                  isUploading: true,
+                  uploadProgress: Math.min(99, Math.max(prevLocalFile.uploadProgress ?? 0, activeUp.progress)),
+                  uploadedBytes: Math.max(prevLocalFile.uploadedBytes ?? 0, activeUp.bytes),
+                  uploadSpeed: activeUp.progress === 100 ? 'Finalizing...' : (activeUp.speed || prevLocalFile.uploadSpeed),
+                }
+              : prevLocalFile;
+            mergedFiles.push(updatedLocalFile);
           }
         }
 
