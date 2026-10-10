@@ -1390,7 +1390,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
                             {/* Upload Loading Progress Animation */}
                             {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
-                              const stats = getTransferStats(file);
                               const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
                               const displayPercent = stats.isFinalizing ? 99 : percentNumber;
                               const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
@@ -1632,7 +1631,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
                             {/* Upload Loading Progress Animation in List Mode */}
                             {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
-                              const stats = getTransferStats(file);
                               const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
                               const displayPercent = stats.isFinalizing ? 99 : percentNumber;
                               const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
