@@ -522,7 +522,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -6, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute top-full left-0 sm:left-1/2 sm:-translate-x-1/2 mt-2 w-44 sm:w-48 p-1 rounded-xl bg-slate-950/10 border border-white/15 shadow-[0_15px_30px_rgba(0,0,0,0.5)] backdrop-blur-md z-50 flex flex-col gap-0.5 text-left"
+                    className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-56 sm:w-60 p-1.5 rounded-2xl bg-slate-950/70 border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.6),0_0_20px_rgba(255,255,255,0.08)] backdrop-blur-3xl z-[100] flex flex-col gap-1 text-left"
                   >
                     <button
                       id="btn-upload-choice-files"
@@ -532,18 +532,18 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         if (onUploadFilesClick) onUploadFilesClick();
                         else if (onUploadClick) onUploadClick();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer group"
+                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-all cursor-pointer group"
                     >
-                      <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0">
+                      <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0 shadow-xs">
                         <FileText className="w-4 h-4" />
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-bold text-white group-hover:text-sky-200">Upload Files</span>
-                        <span className="text-[10px] text-slate-400 truncate">Select single or multiple files</span>
+                        <span className="text-[10px] text-slate-300">Select single or multiple files</span>
                       </div>
                     </button>
 
-                    <div className="h-px bg-white/15 my-1 mx-2" />
+                    <div className="h-px bg-white/10 my-0.5 mx-2" />
 
                     <button
                       id="btn-upload-choice-folder"
@@ -552,14 +552,14 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         setShowUploadMenu(false);
                         if (onUploadFolderClick) onUploadFolderClick();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer group"
+                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-all cursor-pointer group"
                     >
-                      <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 shadow-xs">
                         <Folder className="w-4 h-4" />
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-bold text-white group-hover:text-amber-200">Upload Folder</span>
-                        <span className="text-[10px] text-slate-400 truncate">Select an entire folder</span>
+                        <span className="text-[10px] text-slate-300">Select an entire folder</span>
                       </div>
                     </button>
                   </motion.div>
@@ -1008,7 +1008,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -6, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="fixed top-28 left-1/2 -translate-x-1/2 w-48 p-1 rounded-xl bg-slate-950/20 border border-white/20 shadow-[0_20px_40px_rgba(0,0,0,0.6)] backdrop-blur-md z-50 flex flex-col gap-0.5 text-left"
+                    className="absolute top-full right-0 mt-2 w-52 p-1.5 rounded-2xl bg-slate-950/80 border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.6),0_0_20px_rgba(255,255,255,0.08)] backdrop-blur-3xl z-[100] flex flex-col gap-1 text-left"
                   >
                     <button
                       id="btn-upload-choice-files-mobile"
@@ -1018,18 +1018,18 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         if (onUploadFilesClick) onUploadFilesClick();
                         else if (onUploadClick) onUploadClick();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer group"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-all cursor-pointer group"
                     >
-                      <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0 shadow-xs">
                         <FileText className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-bold text-white">Upload Files</span>
-                        <span className="text-[10px] text-slate-400 truncate">Select files</span>
+                        <span className="text-[10px] text-slate-300">Select files</span>
                       </div>
                     </button>
 
-                    <div className="h-px bg-white/15 my-1 mx-2" />
+                    <div className="h-px bg-white/10 my-0.5 mx-2" />
 
                     <button
                       id="btn-upload-choice-folder-mobile"
@@ -1038,14 +1038,14 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         setShowUploadMenu(false);
                         if (onUploadFolderClick) onUploadFolderClick();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer group"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-all cursor-pointer group"
                     >
-                      <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 shadow-xs">
                         <Folder className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-bold text-white">Upload Folder</span>
-                        <span className="text-[10px] text-slate-400 truncate">Select folder</span>
+                        <span className="text-[10px] text-slate-300">Select folder</span>
                       </div>
                     </button>
                   </motion.div>

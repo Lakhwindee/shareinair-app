@@ -1408,14 +1408,9 @@ export async function uploadLargeFileInHttpChunks(
     const totalLoaded = Math.min(file.size, chunkBytesLoaded.reduce((a, b) => a + b, 0));
     const calculatedPercent = Math.min(100, Math.max(0, Math.round((totalLoaded / (file.size || 1)) * 100)));
     
-    // Never allow progress percentage to decrease, and smooth out jumps
+    // Never allow progress percentage to decrease, and accurately reflect actual calculated percentage
     if (calculatedPercent > highestPercentReported) {
-      const maxJump = 3;
-      if (calculatedPercent - highestPercentReported > maxJump && calculatedPercent < 100) {
-        highestPercentReported = highestPercentReported + maxJump;
-      } else {
-        highestPercentReported = calculatedPercent;
-      }
+      highestPercentReported = calculatedPercent;
     }
     const percent = highestPercentReported;
 
@@ -1865,8 +1860,8 @@ export async function uploadFileUniversally(
     } catch {}
   }
 
-  // For files over 600KB on any environment, ensure Firestore chunks exist as zero-failure cloud persistence
-  if (!isChunkedInFirestore && file.size > 600 * 1024) {
+  // If backend upload was unavailable, ensure Firestore chunks exist as zero-failure cloud persistence for files over 600KB
+  if (!finalDownloadUrl && !isChunkedInFirestore && file.size > 600 * 1024) {
     try {
       chunkCount = await uploadChunksToFirestore(
         cleanCode,

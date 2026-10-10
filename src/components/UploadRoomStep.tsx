@@ -1219,8 +1219,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             <>
               {/* Active Uploads Aggregate Summary Banner with Real-time Speed & ETA */}
               {overallStats && (
-                <div className="mb-3.5 p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/70 via-indigo-950/70 to-purple-950/70 backdrop-blur-2xl border border-sky-400/35 text-white shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 relative overflow-hidden shrink-0">
-                  <div className="absolute top-0 right-0 w-48 h-full bg-gradient-to-l from-sky-500/15 via-indigo-500/10 to-transparent pointer-events-none" />
+                <div className="mb-3.5 p-3.5 sm:p-4 rounded-2xl bg-white/10 backdrop-blur-3xl border border-white/20 text-white shadow-[0_20px_50px_rgba(0,0,0,0.5),0_0_20px_rgba(255,255,255,0.08)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 relative overflow-hidden shrink-0">
+                  <div className="absolute top-0 right-0 w-48 h-full bg-gradient-to-l from-sky-500/20 via-indigo-500/10 to-transparent pointer-events-none" />
                   <div className="flex items-center gap-3 relative z-10">
                     <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0 shadow-inner">
                       <Loader2 className="w-5 h-5 animate-spin text-sky-400" />
@@ -1333,10 +1333,10 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                         <div
                           key={file.id || `${file.name}_${file.size}`}
                           id={`file-card-grid-${file.id}`}
-                          className={`group relative flex flex-col justify-between bg-slate-950/45 hover:bg-slate-900/65 backdrop-blur-2xl border rounded-xl p-2 text-white transition-all duration-150 shadow-md ${
+                          className={`group relative flex flex-col justify-between bg-white/10 hover:bg-white/15 backdrop-blur-2xl border rounded-2xl p-2.5 text-white transition-all duration-150 shadow-lg ${
                             file.uploaderColor
                               ? `${uploaderColorMeta.border} hover:shadow-${uploaderColorMeta.id}-500/15`
-                              : 'border-white/15 hover:border-sky-400/80'
+                              : 'border-white/20 hover:border-white/40'
                           }`}
                         >
                           {/* Visual / Thumbnail */}
@@ -1577,7 +1577,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                         <div
                           key={file.id || `${file.name}_${file.size}`}
                           id={`file-row-${file.id}`}
-                          className="group flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl bg-slate-950/45 hover:bg-slate-900/65 backdrop-blur-2xl border border-white/15 hover:border-sky-400/60 text-white transition-all shadow-sm"
+                          className="group flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-white/10 hover:bg-white/15 backdrop-blur-2xl border border-white/20 hover:border-white/40 text-white transition-all shadow-md"
                         >
                           {/* Left: Mini icon + File name + Uploader tag */}
                           <div
