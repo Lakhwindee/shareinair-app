@@ -2823,7 +2823,9 @@ export default function App() {
               fsFilesMap.get(prevLocalFile.id) ||
               (prevLocalFile.downloadUrl ? fsFilesMap.get(prevLocalFile.downloadUrl) : undefined) ||
               (prevLocalFile.storagePath ? fsFilesMap.get(prevLocalFile.storagePath) : undefined) ||
-              fsFilesMap.get(`${prevLocalFile.name}_${prevLocalFile.size}`);
+              (!prevLocalFile.isUploading && !activeUploadingFilesRef.current.has(prevLocalFile.id) && !clientUploadingIdsRef.current.has(prevLocalFile.id)
+                ? fsFilesMap.get(`${prevLocalFile.name}_${prevLocalFile.size}`)
+                : undefined);
 
             const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (fsFile ? activeUploadingFilesRef.current.get(fsFile.id) : undefined);
             const isLocalUploading =
@@ -3172,7 +3174,9 @@ export default function App() {
             serverFilesMap.get(prevLocalFile.id) ||
             (prevLocalFile.downloadUrl ? serverFilesMap.get(prevLocalFile.downloadUrl) : undefined) ||
             (prevLocalFile.storagePath ? serverFilesMap.get(prevLocalFile.storagePath) : undefined) ||
-            serverFilesMap.get(`${prevLocalFile.name}_${prevLocalFile.size}`);
+            (!prevLocalFile.isUploading && !activeUploadingFilesRef.current.has(prevLocalFile.id) && !clientUploadingIdsRef.current.has(prevLocalFile.id)
+              ? serverFilesMap.get(`${prevLocalFile.name}_${prevLocalFile.size}`)
+              : undefined);
 
           const activeUpload = activeUploadingFilesRef.current.get(prevLocalFile.id) || (sFile ? activeUploadingFilesRef.current.get(sFile.id) : undefined);
           const isLocalUploading =
@@ -3869,8 +3873,8 @@ export default function App() {
                             ...f,
                             uploadProgress: Math.max(f.uploadProgress ?? 0, safeProgress),
                             uploadedBytes: Math.max(f.uploadedBytes ?? 0, computedBytes),
-                            uploadSpeed: safeProgress === 100 ? undefined : (speed || f.uploadSpeed),
-                            isUploading: safeProgress < 100,
+                            uploadSpeed: safeProgress === 100 ? 'Finalizing...' : (speed || f.uploadSpeed),
+                            isUploading: true,
                           };
                         }
                         return f;

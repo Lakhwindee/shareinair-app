@@ -1099,9 +1099,6 @@ async function startServer() {
 
       let session = activeChunkSessions.get(sessionKey);
       if (!session) {
-        if (!fs.existsSync(inProgressFilePath)) {
-          await fs.promises.writeFile(inProgressFilePath, Buffer.alloc(0));
-        }
         session = {
           receivedChunks: new Set<number>(),
           totalChunks,
@@ -1116,6 +1113,11 @@ async function startServer() {
           uploaderColor,
         };
         activeChunkSessions.set(sessionKey, session);
+        if (!fs.existsSync(inProgressFilePath)) {
+          try {
+            fs.writeFileSync(inProgressFilePath, Buffer.alloc(0));
+          } catch {}
+        }
       } else {
         if (!session.folderName && folderName) session.folderName = folderName;
         if (!session.uploaderId && uploaderId) session.uploaderId = uploaderId;

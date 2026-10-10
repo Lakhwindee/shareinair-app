@@ -3,8 +3,8 @@
     "code": "AIR888",
     "isPaused": false,
     "isEnded": false,
-    "createdAt": 1791587919324,
-    "updatedAt": 1791587919324,
+    "createdAt": 1791626572705,
+    "updatedAt": 1791626572705,
     "files": [
       {
         "id": "demo-doc-1",
@@ -31,9 +31,9 @@
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1791587919324,
+        "joinedAt": 1791625448794,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572704
       }
     ],
     "hostId": "host",
@@ -58,7 +58,7 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572704
       }
     ],
     "hostId": "host",
@@ -83,7 +83,7 @@
         "isHost": true,
         "joinedAt": 1790854670452,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572704
       }
     ],
     "hostId": "host",
@@ -109,7 +109,7 @@
         "isHost": true,
         "joinedAt": 1790855278829,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572704
       }
     ],
     "hostId": "host",
@@ -135,7 +135,7 @@
         "isHost": true,
         "joinedAt": 1791444768141,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572704
       }
     ],
     "hostId": "host",
@@ -179,7 +179,7 @@
         "isHost": true,
         "joinedAt": 1791445216407,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572704
       }
     ],
     "hostId": "m_muz8ct64_uevqsbr",
@@ -212,7 +212,7 @@
         "isHost": true,
         "joinedAt": 1791585054869,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572705
       }
     ],
     "hostId": "host",
@@ -241,7 +241,7 @@
         "isHost": true,
         "joinedAt": 1791586014287,
         "canUpload": true,
-        "lastSeen": 1791588260091
+        "lastSeen": 1791626572705
       }
     ],
     "hostId": "host",
@@ -252,15 +252,41 @@
     "customBranding": {}
   },
   {
-    "code": "588960",
-    "roomName": "Room #588960",
+    "code": "981935",
+    "roomName": "Room #981935",
     "isPaused": false,
-    "isEnded": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "createdAt": 1791624086591,
+    "updatedAt": 1791625178907,
+    "lastHostActivityTimestamp": 1791625175174,
+    "files": [],
+    "members": [
+      {
+        "id": "m_mv26w61j_hu7it1h",
+        "name": "Aero42",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791624086591,
+        "canUpload": true,
+        "lastSeen": 1791626572705
+      }
+    ],
+    "hostId": "m_mv26w61j_hu7it1h",
+    "hostName": "Aero42",
+    "deletedFileIds": []
+  },
+  {
+    "code": "484765",
+    "roomName": "Room #484765",
+    "isPaused": false,
+    "isEnded": true,
     "allowMemberUploads": true,
     "sessionDurationDays": 1,
-    "createdAt": 1791588260091,
-    "updatedAt": 1791588281311,
-    "lastHostActivityTimestamp": 1791588433913,
+    "createdAt": 1791625334294,
+    "updatedAt": 1791625466455,
+    "lastHostActivityTimestamp": 1791625462293,
     "files": [],
     "members": [
       {
@@ -268,16 +294,45 @@
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1791588260091,
+        "joinedAt": 1791625334294,
         "canUpload": true,
-        "lastSeen": 1791588433911
+        "lastSeen": 1791626572705
       }
     ],
     "hostId": "host",
     "hostName": "Host",
     "deletedFileIds": [],
-    "isPasswordProtected": true,
-    "roomPassword": "gfds",
-    "customBranding": {}
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "customBranding": {},
+    "hostDisconnectedAt": 1791625462293
+  },
+  {
+    "code": "544824",
+    "roomName": "Room #544824",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "createdAt": 1791626328060,
+    "updatedAt": 1791626605815,
+    "lastHostActivityTimestamp": 1791627229863,
+    "files": [],
+    "members": [
+      {
+        "id": "m_mv282aqw_d835etf",
+        "name": "Apex16",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791626328060,
+        "canUpload": true,
+        "lastSeen": 1791627229857
+      }
+    ],
+    "hostId": "m_mv282aqw_d835etf",
+    "hostName": "Apex16",
+    "deletedFileIds": []
   }
 ]
