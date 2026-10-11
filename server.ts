@@ -1010,7 +1010,6 @@ async function startServer() {
     uploaderId?: string;
     uploaderName?: string;
     uploaderColor?: string;
-    fileHandle?: fs.promises.FileHandle | null;
   }
   const activeChunkSessions = new Map<string, ChunkSession>();
 
@@ -1019,10 +1018,6 @@ async function startServer() {
     const now = Date.now();
     for (const [key, session] of activeChunkSessions.entries()) {
       if (now - session.lastActive > 2 * 60 * 60 * 1000) {
-        if (session.fileHandle) {
-          session.fileHandle.close().catch(() => {});
-          session.fileHandle = null;
-        }
         activeChunkSessions.delete(key);
         try {
           if (fs.existsSync(session.inProgressFilePath)) {
@@ -1140,25 +1135,19 @@ async function startServer() {
       }
       session.lastActive = Date.now();
 
-      // Async Direct-offset write: uses persistent open fileHandle for ultra-fast zero-lock disk writes
+      // Zero-lock, race-free kernel write directly to non-overlapping file offset
       const targetOffset = !isNaN(headerOffset) ? headerOffset : (chunkIndex * chunkBuffer.length);
-      if (!session.fileHandle) {
-        try {
-          session.fileHandle = await fs.promises.open(inProgressFilePath, "r+");
-        } catch {
-          session.fileHandle = await fs.promises.open(inProgressFilePath, "w+");
-        }
+      const writeFd = fs.openSync(inProgressFilePath, "r+");
+      try {
+        fs.writeSync(writeFd, chunkBuffer, 0, chunkBuffer.length, targetOffset);
+      } finally {
+        try { fs.closeSync(writeFd); } catch {}
       }
-      await session.fileHandle.write(chunkBuffer, 0, chunkBuffer.length, targetOffset);
 
       session.receivedChunks.add(chunkIndex);
 
-      // When all chunks have safely arrived, close file handle, instantaneously rename and register
+      // When all chunks have safely arrived, instantaneously rename and register
       if (session.receivedChunks.size === totalChunks) {
-        if (session.fileHandle) {
-          try { await session.fileHandle.close(); } catch {}
-          session.fileHandle = null;
-        }
         activeChunkSessions.delete(sessionKey);
 
         const sanitizedName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");

@@ -1285,11 +1285,11 @@ export async function uploadToFirebaseStorageDirect(
 
     const resetInactivityTimer = () => {
       if (inactivityTimer) clearTimeout(inactivityTimer);
-      // Allow 15 seconds for initial preflight CORS handshake and token negotiation on live domains
+      // Allow 2.5 seconds max for direct Firebase Storage handshake; failover quickly to ultra-fast server chunks if inactive
       inactivityTimer = setTimeout(() => {
         try { uploadTask.cancel(); } catch {}
         reject(new Error('Firebase Storage upload connection stalled'));
-      }, 15000);
+      }, 2500);
     };
 
     resetInactivityTimer();
@@ -1391,18 +1391,12 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // Multi-stream parallel chunking (4MB chunks with 10 parallel TCP streams) to bypass Cloud Run single-stream proxy ingress limits
-  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB chunks
-  let CONCURRENCY = 10; // 10 parallel worker connections to aggregate 10x bandwidth (15-25 MB/s)
-  if (file.size <= 50 * 1024 * 1024) {
+  // High-performance streaming chunking (4MB chunks with 6 parallel worker streams maxes out bandwidth & TCP scaling)
+  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB optimal chunk size
+  let CONCURRENCY = 6; // 6 parallel worker streams for maximum socket throughput without memory or thread locks
+  if (file.size <= 20 * 1024 * 1024) {
     HTTP_CHUNK_SIZE = 2 * 1024 * 1024;
-    CONCURRENCY = 6;
-  } else if (file.size <= 200 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
-    CONCURRENCY = 8;
-  } else {
-    HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB chunks with 10 parallel connections maxes out WiFi
-    CONCURRENCY = 10;
+    CONCURRENCY = 4;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
@@ -1708,26 +1702,24 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // On static/live SPA deployments (e.g. shareinair, Cloudflare, Vercel, Netlify), attempt direct Cloud Storage first for 50-200 MB/s speeds
+  // Attempt direct Google Cloud Storage Edge CDN upload first for 50-200 MB/s WeTransfer-grade direct speeds
   let directCloudStorageSuccess = false;
-  if (isStaticDeployment()) {
-    try {
-      const directUrl = await uploadToFirebaseStorageDirect(
-        cleanCode,
-        file,
-        fileId,
-        (pct, loaded, speed) => {
-          onProgress?.(pct, loaded, speed);
-        }
-      );
-      if (directUrl) {
-        finalDownloadUrl = directUrl;
-        finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
-        directCloudStorageSuccess = true;
+  try {
+    const directUrl = await uploadToFirebaseStorageDirect(
+      cleanCode,
+      file,
+      fileId,
+      (pct, loaded, speed) => {
+        onProgress?.(pct, loaded, speed);
       }
-    } catch (directErr) {
-      console.debug('Direct Cloud Storage notice, using multi-stream HTTP chunks fallback:', directErr);
+    );
+    if (directUrl) {
+      finalDownloadUrl = directUrl;
+      finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
+      directCloudStorageSuccess = true;
     }
+  } catch (directErr) {
+    console.debug('Direct Cloud Storage notice, using multi-stream HTTP chunks fallback:', directErr);
   }
 
   if (!directCloudStorageSuccess) {
