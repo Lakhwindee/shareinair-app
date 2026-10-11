@@ -229,7 +229,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   return (
     <header
       id="active-room-header"
-      className="shrink-0 sticky top-0 z-40 backdrop-blur-xl pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative transition-colors duration-700"
+      className="shrink-0 sticky top-0 z-50 backdrop-blur-xl pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative transition-colors duration-700 overflow-visible"
       style={{
         backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.25)',
         borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.12)'}`,
@@ -237,9 +237,9 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
       }}
     >
       {/* DESKTOP HEADER (md & up) - Clean flex layout preventing overlap */}
-      <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full pb-2">
-        {/* LEFT / CENTER: All controls in a responsive flex container with no-wrap overflow protection */}
-        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar py-1 pr-1">
+      <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full pb-2 overflow-visible">
+        {/* LEFT / CENTER: All controls in a responsive flex container with overflow-visible to prevent popover clipping */}
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-visible py-1 pr-1">
           {/* Back button */}
           <button
             id="btn-back-home"
@@ -496,44 +496,34 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
 
           {/* Upload Button */}
           {canUpload && (onUploadFilesClick || onUploadClick) && (
-            <div ref={uploadMenuRef} className="relative shrink-0 inline-flex items-center rounded-xl bg-sky-500 hover:bg-sky-400 text-white shadow-md transition-all">
+            <div ref={uploadMenuRef} className="relative shrink-0">
               <button
-                id="btn-header-upload-direct"
-                type="button"
-                onClick={() => {
-                  setShowUploadMenu(false);
-                  if (onUploadFilesClick) onUploadFilesClick();
-                  else if (onUploadClick) onUploadClick();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold transition-all cursor-pointer hover:bg-white/10 rounded-l-xl"
-                title="Click to select & upload files"
-              >
-                <UploadCloud className="w-3.5 h-3.5" />
-                <span>Upload</span>
-              </button>
-              <button
-                id="btn-header-upload-dropdown-toggle"
+                id="btn-header-upload-menu"
                 type="button"
                 onClick={() => {
                   setShowRoomsDropdown(false);
                   setShowMembersPopover(false);
                   setShowUploadMenu((prev) => !prev);
                 }}
-                className="p-1.5 border-l border-white/20 hover:bg-white/10 rounded-r-xl cursor-pointer"
-                title="Upload Folder or More Options"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs shadow-md transition-all cursor-pointer active:scale-95"
+                title="Upload Files or Folder"
               >
+                <UploadCloud className="w-3.5 h-3.5" />
+                <span>Upload</span>
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showUploadMenu ? 'rotate-180' : ''}`} />
               </button>
 
               <AnimatePresence>
                 {showUploadMenu && (
                   <motion.div
-                    initial={{ opacity: 0, y: -6, scale: 0.95 }}
+                    id="desktop-upload-menu-dropdown"
+                    initial={{ opacity: 0, y: -6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-56 sm:w-60 p-1.5 rounded-2xl bg-slate-950/70 border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.6),0_0_20px_rgba(255,255,255,0.08)] backdrop-blur-3xl z-[100] flex flex-col gap-1 text-left"
+                    exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                    transition={{ duration: 0.12 }}
+                    className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-56 sm:w-60 p-1.5 rounded-2xl bg-slate-900/95 border border-white/20 shadow-2xl backdrop-blur-2xl z-[999] flex flex-col gap-1 text-left"
                   >
+                    {/* Choice 1: Upload Files */}
                     <button
                       id="btn-upload-choice-files"
                       type="button"
@@ -544,17 +534,18 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                       }}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-all cursor-pointer group"
                     >
-                      <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0 shadow-xs">
+                      <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
                         <FileText className="w-4 h-4" />
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-bold text-white group-hover:text-sky-200">Upload Files</span>
-                        <span className="text-[10px] text-slate-300">Select single or multiple files</span>
+                        <span className="text-[10px] text-slate-300">Select files to share</span>
                       </div>
                     </button>
 
                     <div className="h-px bg-white/10 my-0.5 mx-2" />
 
+                    {/* Choice 2: Upload Folder */}
                     <button
                       id="btn-upload-choice-folder"
                       type="button"
@@ -564,12 +555,12 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                       }}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-white/10 active:bg-white/15 transition-all cursor-pointer group"
                     >
-                      <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 shadow-xs">
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 shadow-xs group-hover:scale-105 transition-transform">
                         <Folder className="w-4 h-4" />
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-bold text-white group-hover:text-amber-200">Upload Folder</span>
-                        <span className="text-[10px] text-slate-300">Select an entire folder</span>
+                        <span className="text-[10px] text-slate-300">Select a folder directory</span>
                       </div>
                     </button>
                   </motion.div>
@@ -955,8 +946,8 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
           </div>
         </div>
 
-        {/* ROW 2: Refresh | Live Sync | Upload | Group | Clear (Single Line, No Wrap, Zero Overlap) */}
-        <div className="w-full flex items-center justify-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar py-0.5 px-0.5">
+        {/* ROW 2: Refresh | Live Sync | Upload | Group | Clear (Single Line, Overflow Visible for Popovers) */}
+        <div className="w-full flex items-center justify-center gap-1.5 flex-nowrap overflow-visible py-0.5 px-0.5">
           {/* Refresh button */}
           <button
             id="btn-header-refresh-page-mobile"
@@ -991,32 +982,20 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
 
           {/* Upload Button */}
           {canUpload && (onUploadFilesClick || onUploadClick) && (
-            <div ref={mobileUploadMenuRef} className="relative shrink-0 inline-flex items-center rounded-xl bg-sky-500 hover:bg-sky-400 text-white shadow-md transition-all">
+            <div ref={mobileUploadMenuRef} className="relative shrink-0">
               <button
-                id="btn-header-upload-direct-mobile"
-                type="button"
-                onClick={() => {
-                  setShowUploadMenu(false);
-                  if (onUploadFilesClick) onUploadFilesClick();
-                  else if (onUploadClick) onUploadClick();
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold transition-all cursor-pointer hover:bg-white/10 rounded-l-xl"
-                title="Click to select & upload files"
-              >
-                <UploadCloud className="w-3.5 h-3.5" />
-                <span>Upload</span>
-              </button>
-              <button
-                id="btn-header-upload-dropdown-toggle-mobile"
+                id="btn-header-upload-menu-mobile"
                 type="button"
                 onClick={() => {
                   setShowRoomsDropdown(false);
                   setShowMembersPopover(false);
                   setShowUploadMenu((prev) => !prev);
                 }}
-                className="p-1 border-l border-white/20 hover:bg-white/10 rounded-r-xl cursor-pointer"
-                title="Upload Folder or More Options"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs shadow-md transition-all cursor-pointer active:scale-95"
+                title="Upload Files or Folder"
               >
+                <UploadCloud className="w-3.5 h-3.5" />
+                <span>Upload</span>
                 <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${showUploadMenu ? 'rotate-180' : ''}`} />
               </button>
 
@@ -1024,11 +1003,11 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                 {showUploadMenu && (
                   <motion.div
                     id="mobile-upload-menu-dropdown"
-                    initial={{ opacity: 0, y: -6, scale: 0.95 }}
+                    initial={{ opacity: 0, y: -6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute top-full right-0 mt-2 w-52 p-1.5 rounded-2xl bg-slate-950/80 border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.6),0_0_20px_rgba(255,255,255,0.08)] backdrop-blur-3xl z-[100] flex flex-col gap-1 text-left"
+                    exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                    transition={{ duration: 0.12 }}
+                    className="absolute top-full right-0 mt-2 w-52 p-1.5 rounded-2xl bg-slate-900/95 border border-white/20 shadow-2xl backdrop-blur-2xl z-[999] flex flex-col gap-1 text-left"
                   >
                     <button
                       id="btn-upload-choice-files-mobile"
@@ -1044,7 +1023,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         <FileText className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs font-bold text-white">Upload Files</span>
+                        <span className="text-xs font-bold text-white group-hover:text-sky-200">Upload Files</span>
                         <span className="text-[10px] text-slate-300">Select files</span>
                       </div>
                     </button>
@@ -1064,7 +1043,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                         <Folder className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs font-bold text-white">Upload Folder</span>
+                        <span className="text-xs font-bold text-white group-hover:text-amber-200">Upload Folder</span>
                         <span className="text-[10px] text-slate-300">Select folder</span>
                       </div>
                     </button>

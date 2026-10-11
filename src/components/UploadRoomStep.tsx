@@ -1229,45 +1229,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             </div>
           )}
 
-          {filteredFiles.length === 0 ? (
-            <div
-              onClick={() => canUpload && fileInputRef.current?.click()}
-              className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto rounded-3xl border-2 border-dashed border-white/20 hover:border-sky-400/60 bg-black/20 hover:bg-black/30 transition-all cursor-pointer group max-w-md mx-auto w-full my-4 shadow-lg backdrop-blur-sm"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-sky-500/10 border border-sky-400/30 flex items-center justify-center mb-3 text-sky-400 group-hover:scale-110 transition-transform">
-                <UploadCloud className="w-7 h-7 text-sky-400" />
-              </div>
-              <h4 className="text-base font-bold text-white mb-1">
-                {currentFolder ? `${currentFolder.name}'s folder is empty` : 'No files in this room yet'}
-              </h4>
-              <p className="text-xs text-slate-300 max-w-xs mb-4">
-                {currentFolder
-                  ? (canUpload ? 'Click anywhere or drop files here to upload into this folder.' : 'No files have been added to this folder yet.')
-                  : (isReceiver ? 'No files shared in this room yet.' : 'Click to select files or drag and drop files here.')
-                }
-              </p>
-              {canUpload && (
-                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer active:scale-95"
-                  >
-                    <UploadCloud className="w-4 h-4" />
-                    <span>Upload Files</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => folderInputRef.current?.click()}
-                    className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-xs flex items-center gap-2 shadow-md transition-all cursor-pointer active:scale-95"
-                  >
-                    <Folder className="w-4 h-4 text-amber-300" />
-                    <span>Upload Folder</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
+          {filteredFiles.length === 0 ? null : (
             <>
               {/* Category Filter Pills (if multiple categories) */}
               {categories.length > 2 && (
@@ -1511,42 +1473,31 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             )}
                           </div>
 
-                          {/* Card Action Buttons */}
-                          <div className="mt-1.5 pt-1 border-t border-white/10 flex items-center justify-between gap-1">
-                            {Boolean(file.isUploading && !file.error) ? (
-                              <div className="w-full text-[10px] font-mono text-sky-300 flex items-center justify-between font-medium px-0.5">
-                                <span className="flex items-center gap-1.5 text-slate-300">
-                                  <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
-                                  <span className="truncate">{stats.isFinalizing ? 'Finalizing' : stats.isQueued ? 'Queued' : 'Uploading'}</span>
-                                </span>
-                                {stats.etaStr && (
-                                  <span className="text-amber-300 font-extrabold shrink-0">~{stats.etaStr}</span>
-                                )}
-                              </div>
-                            ) : (
-                              <>
-                                <button
-                                  id={`btn-preview-${file.id}`}
-                                  type="button"
-                                  onClick={() => setPreviewFile(file)}
-                                  className="p-1 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                                  title="Preview File"
-                                >
-                                  <Eye className="w-3.5 h-3.5 hover:text-sky-300" />
-                                </button>
+                          {/* Card Action Buttons (Only when file upload is complete) */}
+                          {!file.isUploading && (
+                            <div className="mt-1.5 pt-1 border-t border-white/10 flex items-center justify-between gap-1">
+                              <button
+                                id={`btn-preview-${file.id}`}
+                                type="button"
+                                onClick={() => setPreviewFile(file)}
+                                className="p-1 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                title="Preview File"
+                              >
+                                <Eye className="w-3.5 h-3.5 hover:text-sky-300" />
+                              </button>
 
-                                <div className="flex items-center gap-1">
-                                  {canDeleteThisFile(file) && (
-                                    <button
-                                      id={`btn-delete-${file.id}`}
-                                      type="button"
-                                      onClick={() => setDeleteTarget({ type: 'file', id: file.id, name: file.name })}
-                                      className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors cursor-pointer"
-                                      title="Delete File"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  )}
+                              <div className="flex items-center gap-1">
+                                {canDeleteThisFile(file) && (
+                                  <button
+                                    id={`btn-delete-${file.id}`}
+                                    type="button"
+                                    onClick={() => setDeleteTarget({ type: 'file', id: file.id, name: file.name })}
+                                    className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors cursor-pointer"
+                                    title="Delete File"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
 
                                   <button
                                     id={`btn-download-${file.id}`}
@@ -1565,11 +1516,10 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                     )}
                                   </button>
                                 </div>
-                              </>
+                              </div>
                             )}
                           </div>
-                        </div>
-                      );
+                        );
                     })}
                   </AnimatePresence>
                 </div>
