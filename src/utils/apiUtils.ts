@@ -108,7 +108,7 @@ export async function safeFetchJson<T = any>(
       return null;
     }
     if (!res.ok) {
-      if (res.status === 410 || res.status === 401) {
+      if (ct.includes('application/json')) {
         try {
           const body = await res.json();
           return { ...body, status: res.status } as T;

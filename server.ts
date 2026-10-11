@@ -1744,7 +1744,27 @@ async function startServer() {
       let room = getOrLoadRoom(rawCode);
 
       if (!room) {
-        return res.status(404).json({ error: "Room not found" });
+        // Auto-initialize room in server memory if created on Firestore/another worker instance
+        const incomingFiles: ServerFileInfo[] = Array.isArray(req.body.files) ? req.body.files : [];
+        room = {
+          code: rawCode,
+          roomName: typeof req.body.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim().slice(0, 60) : `Room #${rawCode}`,
+          files: incomingFiles,
+          isPaused: false,
+          isEnded: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          sessionDurationDays: 1,
+          storageLimitGb: 5,
+          allowMemberUploads: allowMemberUploads,
+          hostId: req.body.hostId || 'host',
+          hostName: req.body.hostName || 'Host',
+          hostUserId: hostUserId,
+          hostEmail: hostEmail,
+          members: []
+        };
+        rooms.set(rawCode, room);
+        saveRoomsToDisk();
       }
       
       if (checkRoomExpiration(room)) {

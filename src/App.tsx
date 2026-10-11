@@ -1818,13 +1818,7 @@ export default function App() {
     setIsLoading(true);
     setCodeError(null);
     const cleanCode = codeToJoin ? codeToJoin.trim().toUpperCase() : undefined;
-    const isHostOnThisDevice = cleanCode ? (
-      sessionStorage.getItem('airshare_is_host_' + cleanCode) === 'true' ||
-      localStorage.getItem('airshare_user_role_' + cleanCode) === 'sender' ||
-      hostedRooms.some((r) => r.code === cleanCode) ||
-      getHostedRooms().some((r) => r.code === cleanCode)
-    ) : false;
-    const isReceiverJoin = Boolean(codeToJoin) && !asSender && !isHostOnThisDevice;
+    const isReceiverJoin = Boolean(codeToJoin) && !asSender;
     const cleanRoomName = customRoomName?.trim() || undefined;
 
     const assignedRole: 'sender' | 'receiver' = isReceiverJoin ? 'receiver' : 'sender';
@@ -1988,10 +1982,6 @@ export default function App() {
           setActiveRoom(roomWithMember);
           setCodeError(null);
           setStep('upload');
-
-          if (isReceiverJoin && roomWithMember.allowMemberUploads && !hasCompletedSetup) {
-            setShowFolderSetupModal(true);
-          }
 
           if (shouldAddMember) {
             joinMemberInFirestore(roomWithMember.code, {
@@ -2162,10 +2152,6 @@ export default function App() {
       setActiveRoom(finalRoom);
       setCodeError(null);
       setStep('upload');
-
-      if (isReceiverJoin && finalRoom.allowMemberUploads && !hasCompletedSetup) {
-        setShowFolderSetupModal(true);
-      }
 
       // Sync room initialization & member join
       if (!isReceiverJoin) {
