@@ -1278,52 +1278,78 @@ export async function uploadToFirebaseStorageDirect(
   const uploadTask = uploadBytesResumable(fileRef, file);
 
   const startTime = Date.now();
-  let lastReport = Date.now();
-  let lastBytes = 0;
-  let speedStr = '';
+  const speedSamples: Array<{ time: number; bytes: number }> = [];
 
   return new Promise((resolve, reject) => {
-    let hasProgressed = false;
-    const timeout = setTimeout(() => {
-      if (!hasProgressed || lastBytes === 0) {
+    let inactivityTimer: any = null;
+
+    const resetInactivityTimer = () => {
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      // Allow 15 seconds for initial preflight CORS handshake and token negotiation on live domains
+      inactivityTimer = setTimeout(() => {
         try { uploadTask.cancel(); } catch {}
-        reject(new Error('Firebase Storage timeout'));
-      }
-    }, 1200);
+        reject(new Error('Firebase Storage upload connection stalled'));
+      }, 15000);
+    };
+
+    resetInactivityTimer();
 
     uploadTask.on(
       'state_changed',
       (snapshot) => {
-        if (snapshot.bytesTransferred > 0) {
-          hasProgressed = true;
-        }
+        resetInactivityTimer();
         const now = Date.now();
-        const dt = (now - lastReport) / 1000;
-        if (dt >= 0.2 || snapshot.bytesTransferred === snapshot.totalBytes) {
-          const db = snapshot.bytesTransferred - lastBytes;
-          if (db >= 0 && dt > 0) {
-            const instSpeed = db / dt;
-            const speedFormatted =
-              instSpeed >= 1024 * 1024
-                ? `${(instSpeed / (1024 * 1024)).toFixed(1)} MB/s`
-                : `${Math.round(instSpeed / 1024)} KB/s`;
-            speedStr = speedFormatted;
-          }
-          lastReport = now;
-          lastBytes = snapshot.bytesTransferred;
+        const loaded = snapshot.bytesTransferred;
+        const total = snapshot.totalBytes || file.size || 1;
+        const pct = Math.min(99, Math.round((loaded / total) * 100));
+
+        speedSamples.push({ time: now, bytes: loaded });
+        while (speedSamples.length > 0 && now - speedSamples[0].time > 2500) {
+          speedSamples.shift();
         }
 
-        const pct = Math.round((snapshot.bytesTransferred / (snapshot.totalBytes || 1)) * 100);
-        onProgress?.(pct, snapshot.bytesTransferred, speedStr);
+        let speedStr = '';
+        if (speedSamples.length >= 2) {
+          const oldest = speedSamples[0];
+          const timeSpanSec = (now - oldest.time) / 1000;
+          const bytesSpan = loaded - oldest.bytes;
+          if (timeSpanSec > 0.1 && bytesSpan >= 0) {
+            const instSpeed = bytesSpan / timeSpanSec;
+            const cumSpeed = loaded / Math.max(0.5, (now - startTime) / 1000);
+            const effSpeed = Math.max(instSpeed, cumSpeed);
+
+            const speedFormatted =
+              effSpeed >= 1024 * 1024
+                ? `${(effSpeed / (1024 * 1024)).toFixed(1)} MB/s`
+                : `${Math.round(effSpeed / 1024)} KB/s`;
+
+            const remBytes = Math.max(0, total - loaded);
+            if (effSpeed > 1024 && remBytes > 0) {
+              const secLeft = Math.ceil(remBytes / effSpeed);
+              const etaStr =
+                secLeft > 3600
+                  ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
+                  : secLeft > 60
+                  ? `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`
+                  : `${secLeft}s left`;
+              speedStr = `${speedFormatted} • ~${etaStr}`;
+            } else {
+              speedStr = speedFormatted;
+            }
+          }
+        }
+
+        onProgress?.(pct, loaded, speedStr);
       },
       (error) => {
-        clearTimeout(timeout);
+        if (inactivityTimer) clearTimeout(inactivityTimer);
         reject(error);
       },
       async () => {
-        clearTimeout(timeout);
+        if (inactivityTimer) clearTimeout(inactivityTimer);
         try {
           const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+          onProgress?.(100, file.size, '');
           resolve(downloadUrl);
         } catch (err) {
           reject(err);
@@ -1682,28 +1708,50 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // For files larger than 5MB, immediately use multi-worker chunked HTTP upload to bypass serverless payload limits (100MB) on Cloudflare Pages
-  const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
-  if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+  // On static/live SPA deployments (e.g. shareinair, Cloudflare, Vercel, Netlify), attempt direct Cloud Storage first for 50-200 MB/s speeds
+  let directCloudStorageSuccess = false;
+  if (isStaticDeployment()) {
     try {
-      const httpFile = await uploadLargeFileInHttpChunks(
+      const directUrl = await uploadToFirebaseStorageDirect(
         cleanCode,
         file,
         fileId,
         (pct, loaded, speed) => {
           onProgress?.(pct, loaded, speed);
-        },
-        { ...uploaderInfo, folderName }
+        }
       );
-      finalDownloadUrl = httpFile.downloadUrl || '';
-      finalStoragePath = httpFile.storagePath || '';
-    } catch (httpErr: any) {
-      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-        throw new Error('Upload cancelled');
+      if (directUrl) {
+        finalDownloadUrl = directUrl;
+        finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
+        directCloudStorageSuccess = true;
       }
-      throw httpErr;
+    } catch (directErr) {
+      console.debug('Direct Cloud Storage notice, using multi-stream HTTP chunks fallback:', directErr);
     }
-  } else {
+  }
+
+  if (!directCloudStorageSuccess) {
+    const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
+    if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+      try {
+        const httpFile = await uploadLargeFileInHttpChunks(
+          cleanCode,
+          file,
+          fileId,
+          (pct, loaded, speed) => {
+            onProgress?.(pct, loaded, speed);
+          },
+          { ...uploaderInfo, folderName }
+        );
+        finalDownloadUrl = httpFile.downloadUrl || '';
+        finalStoragePath = httpFile.storagePath || '';
+      } catch (httpErr: any) {
+        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+          throw new Error('Upload cancelled');
+        }
+        throw httpErr;
+      }
+    } else {
     let firebaseSuccess = false;
     try {
       if (cancelledUploads.has(fileId)) {
@@ -1928,6 +1976,7 @@ export async function uploadFileUniversally(
       }
     }
   }
+}
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');
