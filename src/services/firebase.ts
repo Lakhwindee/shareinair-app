@@ -46,7 +46,7 @@ export const firebaseConfig = {
   appId: cfg.appId || '1:862101975871:web:4f9e1537b45b0efc52d98a',
   apiKey: cfg.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA',
   authDomain: cfg.authDomain || 'gen-lang-client-0314158911.firebaseapp.com',
-  firestoreDatabaseId: cfg.firestoreDatabaseId || 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82',
+  firestoreDatabaseId: cfg.firestoreDatabaseId && cfg.firestoreDatabaseId !== '(default)' ? cfg.firestoreDatabaseId : undefined,
   storageBucket: cfg.storageBucket || 'gen-lang-client-0314158911.firebasestorage.app',
   messagingSenderId: cfg.messagingSenderId || '862101975871',
   oAuthClientId: cfg.oAuthClientId || '862101975871-j9rucpduqc41ao68l10f9skl3i7uqphl.apps.googleusercontent.com',
@@ -73,12 +73,16 @@ googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
-// CRITICAL: Bind to the exact Firestore database instance requested with undefined safety
+// CRITICAL: Bind to Firestore with undefined safety
 export const db = (() => {
   try {
-    return initializeFirestore(app, { ignoreUndefinedProperties: true }, firebaseConfig.firestoreDatabaseId);
+    return firebaseConfig.firestoreDatabaseId
+      ? initializeFirestore(app, { ignoreUndefinedProperties: true }, firebaseConfig.firestoreDatabaseId)
+      : initializeFirestore(app, { ignoreUndefinedProperties: true });
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return firebaseConfig.firestoreDatabaseId
+      ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+      : getFirestore(app);
   }
 })();
 
@@ -1680,7 +1684,7 @@ export async function uploadFileUniversally(
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
   // 2. Decide storage strategy based on size (Direct upload for <=25MB, Resumable Chunked Parallel Streams for >25MB like 1.2GB)
-  const isStatic = isStaticDeployment();
+  let isStatic = isStaticDeployment();
   const DIRECT_UPLOAD_LIMIT = 25 * 1024 * 1024; // 25MB threshold for single direct stream; files >25MB use high-resilience chunked streams
 
   if (!isStatic && file.size <= DIRECT_UPLOAD_LIMIT) {
@@ -1785,7 +1789,8 @@ export async function uploadFileUniversally(
           if (xhr.status >= 200 && xhr.status < 300) {
             const contentType = xhr.getResponseHeader('Content-Type') || '';
             if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
-              reject(new Error('Backend upload endpoint returned invalid response'));
+              setStaticDeploymentDetected(true);
+              reject(new Error('STATIC_HOST_DETECTED'));
               return;
             }
             try {
@@ -1793,6 +1798,9 @@ export async function uploadFileUniversally(
             } catch {
               reject(new Error('Invalid JSON response from server'));
             }
+          } else if (xhr.status === 405 || xhr.status === 404) {
+            setStaticDeploymentDetected(true);
+            reject(new Error('STATIC_HOST_DETECTED'));
           } else {
             let errMsg = `Upload failed with status ${xhr.status}`;
             try {
@@ -1829,25 +1837,37 @@ export async function uploadFileUniversally(
         throw err;
       }
 
-      console.warn('Direct upload notice (falling back to chunked upload):', err);
-      try {
-        const httpFile = await uploadLargeFileInHttpChunks(
-          cleanCode,
-          file,
-          fileId,
-          (pct, loaded, speed) => {
-            onProgress?.(pct, loaded, speed);
-          },
-          { ...uploaderInfo, folderName }
-        );
-        finalDownloadUrl = httpFile.downloadUrl || '';
-        finalStoragePath = httpFile.storagePath || '';
-      } catch (httpErr: any) {
-        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-          throw new Error('Upload cancelled');
+      if (errMsg === 'STATIC_HOST_DETECTED' || errMsg.includes('405') || errMsg.includes('404')) {
+        // Static hosting detected (e.g. shareinair.com on Cloudflare Pages where /api/rooms returns 405)
+        isStatic = true;
+        setStaticDeploymentDetected(true);
+      } else {
+        console.warn('Direct upload notice (falling back to chunked upload):', err);
+        try {
+          const httpFile = await uploadLargeFileInHttpChunks(
+            cleanCode,
+            file,
+            fileId,
+            (pct, loaded, speed) => {
+              onProgress?.(pct, loaded, speed);
+            },
+            { ...uploaderInfo, folderName }
+          );
+          finalDownloadUrl = httpFile.downloadUrl || '';
+          finalStoragePath = httpFile.storagePath || '';
+        } catch (httpErr: any) {
+          if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+            throw new Error('Upload cancelled');
+          }
+          const httpErrMsg = String(httpErr?.message || '');
+          if (httpErrMsg.includes('405') || httpErrMsg.includes('404') || httpErrMsg.includes('STATIC') || httpErrMsg.includes('HTML')) {
+            isStatic = true;
+            setStaticDeploymentDetected(true);
+          } else {
+            console.warn('Backend HTTP chunk upload notice (using client cloud transfer):', httpErr);
+            isStatic = true;
+          }
         }
-        console.error('All backend upload methods failed for file:', file.name, httpErr);
-        throw httpErr;
       }
     }
   } else if (!isStatic) {
@@ -1868,63 +1888,72 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.error('Backend HTTP chunk upload failed for file:', file.name, httpErr);
-      throw httpErr;
+      const httpErrMsg = String(httpErr?.message || '');
+      if (httpErrMsg.includes('405') || httpErrMsg.includes('404') || httpErrMsg.includes('STATIC') || httpErrMsg.includes('HTML')) {
+        isStatic = true;
+        setStaticDeploymentDetected(true);
+      } else {
+        console.warn('Backend HTTP chunk upload notice (falling back to client mode):', httpErr);
+        isStatic = true;
+      }
     }
-  } else {
-    // Static Deployment: Direct client upload
-    onProgress?.(100, file.size, 'Done');
+  }
+
+  // Client-side fallback for static deployments (shareinair.com) or when backend API is unavailable
+  let inlineDataUrl = '';
+  if (isStatic || !finalDownloadUrl) {
+    // Generate base64 dataUrl for files under 600KB for instant zero-server persistence
+    if (file.size <= 600 * 1024) {
+      onProgress?.(40, Math.round(file.size * 0.4), 'Preparing...');
+      try {
+        inlineDataUrl = await new Promise<string>((res) => {
+          const fr = new FileReader();
+          fr.onload = () => res(fr.result as string);
+          fr.onerror = () => res('');
+          fr.readAsDataURL(file);
+        });
+      } catch {}
+      onProgress?.(100, file.size, '');
+    } else {
+      // If backend upload was unavailable, ensure Firestore chunks exist as cloud persistence for receivers
+      try {
+        chunkCount = await uploadChunksToFirestore(
+          cleanCode,
+          file,
+          fileId,
+          (pct, bytes, speed) => {
+            onProgress?.(pct, bytes, speed);
+            syncInProgressFileToFirestore(cleanCode, {
+              id: fileId,
+              name: displayName,
+              folderName: folderName || '',
+              size: file.size,
+              type: file.type || 'application/octet-stream',
+              category,
+              uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+              uploaderId: uploaderInfo?.id || '',
+              uploaderName: uploaderInfo?.name || '',
+              uploaderColor: uploaderInfo?.color || '',
+              isUploading: true,
+              uploadProgress: pct,
+              uploadedBytes: bytes,
+              uploadSpeed: speed,
+            });
+          }
+        );
+        isChunkedInFirestore = true;
+      } catch (chunkErr) {
+        console.warn('Firestore chunk upload notice (P2P direct transfer ready):', chunkErr);
+      }
+      onProgress?.(100, file.size, '');
+    }
   }
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');
   }
 
-  // Generate base64 dataUrl for files under 600KB for instant zero-server persistence
-  let inlineDataUrl = '';
-  if (file.size <= 600 * 1024) {
-    try {
-      inlineDataUrl = await new Promise<string>((res) => {
-        const fr = new FileReader();
-        fr.onload = () => res(fr.result as string);
-        fr.onerror = () => res('');
-        fr.readAsDataURL(file);
-      });
-    } catch {}
-  }
-
-  // If backend upload was unavailable, ensure Firestore chunks exist as zero-failure cloud persistence for files over 600KB
-  if (!finalDownloadUrl && !isChunkedInFirestore && file.size > 600 * 1024) {
-    try {
-      chunkCount = await uploadChunksToFirestore(
-        cleanCode,
-        file,
-        fileId,
-        (pct, bytes, speed) => {
-          onProgress?.(pct, bytes, speed);
-          syncInProgressFileToFirestore(cleanCode, {
-            id: fileId,
-            name: displayName,
-            folderName: folderName || '',
-            size: file.size,
-            type: file.type || 'application/octet-stream',
-            category,
-            uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-            uploaderId: uploaderInfo?.id || '',
-            uploaderName: uploaderInfo?.name || '',
-            uploaderColor: uploaderInfo?.color || '',
-            isUploading: true,
-            uploadProgress: pct,
-            uploadedBytes: bytes,
-            uploadSpeed: speed,
-          });
-        }
-      );
-      isChunkedInFirestore = true;
-    } catch (chunkErr) {
-      console.warn('Firestore chunk upload notice:', chunkErr);
-    }
-  }
+  const localBlobUrl = typeof window !== 'undefined' ? URL.createObjectURL(file) : '';
 
   const fileItem: FileItem = {
     id: fileId,
@@ -1935,7 +1964,7 @@ export async function uploadFileUniversally(
     category,
     uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
     thumbnailUrl,
-    downloadUrl: finalDownloadUrl || (typeof window !== 'undefined' ? URL.createObjectURL(file) : ''),
+    downloadUrl: finalDownloadUrl || localBlobUrl,
     storagePath: finalStoragePath,
     dataUrl: inlineDataUrl || undefined,
     isChunkedInFirestore,
@@ -1943,8 +1972,9 @@ export async function uploadFileUniversally(
     uploaderId: uploaderInfo?.id || '',
     uploaderName: uploaderInfo?.name || '',
     uploaderColor: uploaderInfo?.color || '',
-    blobUrl: URL.createObjectURL(file),
+    blobUrl: localBlobUrl,
     isUploading: false,
+    isProcessing: false,
     uploadProgress: 100,
     uploadedBytes: file.size,
   };

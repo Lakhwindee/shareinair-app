@@ -42,10 +42,18 @@ export function getTransferStats(file: FileItem): {
   isFinalizing: boolean;
 } {
   const isQueued = file.uploadSpeed === 'Queued';
+  const hasDownload = Boolean(
+    (file.downloadUrl && file.downloadUrl.length > 0) ||
+    (file.blobUrl && file.blobUrl.length > 0) ||
+    (file.dataUrl && file.dataUrl.length > 0)
+  );
+
   const isFinalizing =
-    file.uploadSpeed === 'Finalizing upload...' ||
-    file.uploadSpeed === 'Finalizing...' ||
-    Boolean(file.isUploading && (file.uploadedBytes !== undefined && file.size > 0 && file.uploadedBytes >= file.size) && !file.downloadUrl);
+    !hasDownload &&
+    file.isUploading === true &&
+    (file.uploadSpeed === 'Finalizing upload...' ||
+     file.uploadSpeed === 'Finalizing...' ||
+     Boolean(file.uploadedBytes !== undefined && file.size > 0 && file.uploadedBytes >= file.size));
 
   if (isQueued || isFinalizing) {
     return { isQueued, isFinalizing };
@@ -1389,7 +1397,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             </div>
 
                             {/* Upload Loading Progress Animation */}
-                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
+                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.blobUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
                               const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
                               const displayPercent = stats.isFinalizing ? 99 : percentNumber;
                               const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
@@ -1406,7 +1414,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                         : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
                                     </span>
                                     <span className="text-[10px] font-black text-sky-400 shrink-0 ml-1">
-                                      {stats.isQueued ? 'Queued' : stats.isFinalizing ? 'Finalizing...' : `${displayPercent}%`}
+                                      {stats.isQueued ? 'Queued' : `${displayPercent}%`}
                                     </span>
                                   </div>
 
@@ -1630,7 +1638,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             )}
 
                             {/* Upload Loading Progress Animation in List Mode */}
-                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
+                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.blobUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
                               const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
                               const displayPercent = stats.isFinalizing ? 99 : percentNumber;
                               const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
@@ -1647,7 +1655,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                         : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
                                     </span>
                                     <span className="text-[10px] font-black text-sky-400 shrink-0 ml-0.5">
-                                      {stats.isQueued ? 'Queued' : stats.isFinalizing ? 'Finalizing...' : `${displayPercent}%`}
+                                      {stats.isQueued ? 'Queued' : `${displayPercent}%`}
                                     </span>
                                     {!stats.isQueued && !stats.isFinalizing && stats.speedStr && (
                                       <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold">

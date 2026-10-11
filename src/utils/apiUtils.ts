@@ -14,9 +14,14 @@ export function isStaticDeployment(): boolean {
 
   // Explicit static-only SPA hosts with zero backend
   if (
+    hostname.includes('shareinair.com') ||
+    hostname.includes('pages.dev') ||
+    hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
     hostname.includes('netlify.app') ||
     hostname.includes('vercel.app') ||
+    hostname.includes('firebaseapp.com') ||
+    hostname.includes('web.app') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
@@ -40,11 +45,14 @@ export async function checkBackendAvailability(): Promise<boolean> {
 
   const hostname = window.location.hostname.toLowerCase();
   if (
+    hostname.includes('shareinair.com') ||
     hostname.includes('pages.dev') ||
     hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
     hostname.includes('netlify.app') ||
     hostname.includes('vercel.app') ||
+    hostname.includes('firebaseapp.com') ||
+    hostname.includes('web.app') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
@@ -56,7 +64,7 @@ export async function checkBackendAvailability(): Promise<boolean> {
   _backendCheckPromise = (async () => {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      const timeout = setTimeout(() => controller.abort(), 6000);
       const res = await fetch(`/api/health?_t=${Date.now()}`, {
         signal: controller.signal,
         cache: 'no-store',
@@ -70,16 +78,15 @@ export async function checkBackendAvailability(): Promise<boolean> {
           return true;
         }
       }
-      if (ct.includes('text/html')) {
+      if (res.status === 405 || res.status === 404 || ct.includes('text/html')) {
         _isStaticDetected = true;
         return false;
       }
       _isStaticDetected = false;
       return true;
     } catch {
-      // On network timeout or transient mobile lag on a server domain, assume backend is present
-      _isStaticDetected = false;
-      return true;
+      // On network timeout or transient error, keep initial detection
+      return !_isStaticDetected;
     }
   })();
 
@@ -97,6 +104,11 @@ export async function safeFetchJson<T = any>(
 ): Promise<T | null> {
   try {
     const res = await fetch(input, init);
+    const ct = res.headers.get('content-type') || '';
+    if (res.status === 405 || (res.status === 404 && ct.includes('text/html')) || ct.includes('text/html')) {
+      _isStaticDetected = true;
+      return null;
+    }
     if (!res.ok) {
       if (res.status === 410 || res.status === 401) {
         try {
@@ -104,13 +116,6 @@ export async function safeFetchJson<T = any>(
           return { ...body, status: res.status } as T;
         } catch {
           return { status: res.status } as unknown as T;
-        }
-      }
-      if (res.status === 404 || res.status === 405) {
-        // API route not implemented on host
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('text/html')) {
-          setStaticDeploymentDetected(true);
         }
       }
       return null;
