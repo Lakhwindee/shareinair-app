@@ -1676,166 +1676,227 @@ export async function uploadFileUniversally(
   const DIRECT_UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024;
 
   if (file.size <= DIRECT_UPLOAD_LIMIT) {
+    let firebaseSuccess = false;
     try {
       if (cancelledUploads.has(fileId)) {
         throw new Error('Upload cancelled');
       }
 
-      // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
-      const formData = new FormData();
-      formData.append('fileId', fileId);
-      if (uploaderInfo?.uploadedAt) formData.append('uploadedAt', String(uploaderInfo.uploadedAt));
-      if (uploaderInfo?.id) formData.append('uploaderId', uploaderInfo.id);
-      if (uploaderInfo?.name) formData.append('uploaderName', uploaderInfo.name);
-      if (uploaderInfo?.color) formData.append('uploaderColor', uploaderInfo.color);
-      if (folderName) formData.append('folderName', folderName);
-      if (thumbnailUrl) formData.append('thumbnailUrl', thumbnailUrl);
-      formData.append('files', file);
+      const downloadUrl = await uploadToFirebaseStorageDirect(
+        cleanCode,
+        file,
+        fileId,
+        (pct, loaded, speed) => {
+          onProgress?.(pct, loaded, speed);
+        }
+      );
+      if (downloadUrl) {
+        finalDownloadUrl = downloadUrl;
+        finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
+        firebaseSuccess = true;
 
-      const directStartTime = Date.now();
-      let lastReport = Date.now();
-      let lastBytes = 0;
-      let speedStr = '';
-      let smoothedSpeed = 0;
+        const fileItem = {
+          id: fileId,
+          name: file.name,
+          size: file.size,
+          type: file.type || 'application/octet-stream',
+          category: getFileCategory(file.name, file.type || ''),
+          uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+          downloadUrl: finalDownloadUrl,
+          storagePath: finalStoragePath,
+          thumbnailUrl: thumbnailUrl || '',
+          folderName: folderName || undefined,
+          uploaderId: uploaderInfo?.id || '',
+          uploaderName: uploaderInfo?.name || '',
+          uploaderColor: uploaderInfo?.color || '',
+        };
 
-      const data = await new Promise<any>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        fileXhrs.add(xhr);
-        const cleanup = () => fileXhrs.delete(xhr);
+        // Sync to server/Firestore
+        await fetch(`/api/rooms/${cleanCode}/files`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
+          body: JSON.stringify({ files: [fileItem] }),
+        }).catch(() => {});
 
+        await createOrUpdateRoomInFirestore({
+          code: cleanCode,
+          roomName: `Room #${cleanCode}`,
+          files: [fileItem],
+          members: [],
+          isPaused: false,
+          isEnded: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        }).catch(() => {});
+      }
+    } catch (fbErr: any) {
+      if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
+        throw new Error('Upload cancelled');
+      }
+      console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
+    }
+
+    if (!firebaseSuccess) {
+      try {
         if (cancelledUploads.has(fileId)) {
-          cleanup();
-          reject(new Error('Upload cancelled'));
-          return;
+          throw new Error('Upload cancelled');
         }
 
-        xhr.open('POST', `/api/rooms/${cleanCode}/upload`);
-        xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
+        // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
+        const formData = new FormData();
+        formData.append('fileId', fileId);
+        if (uploaderInfo?.uploadedAt) formData.append('uploadedAt', String(uploaderInfo.uploadedAt));
+        if (uploaderInfo?.id) formData.append('uploaderId', uploaderInfo.id);
+        if (uploaderInfo?.name) formData.append('uploaderName', uploaderInfo.name);
+        if (uploaderInfo?.color) formData.append('uploaderColor', uploaderInfo.color);
+        if (folderName) formData.append('folderName', folderName);
+        if (thumbnailUrl) formData.append('thumbnailUrl', thumbnailUrl);
+        formData.append('files', file);
 
-        xhr.upload.onprogress = (e) => {
+        const directStartTime = Date.now();
+        let lastReport = Date.now();
+        let lastBytes = 0;
+        let speedStr = '';
+        let smoothedSpeed = 0;
+
+        const data = await new Promise<any>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          fileXhrs.add(xhr);
+          const cleanup = () => fileXhrs.delete(xhr);
+
           if (cancelledUploads.has(fileId)) {
-            try { xhr.abort(); } catch {}
             cleanup();
             reject(new Error('Upload cancelled'));
             return;
           }
-          if (e.lengthComputable && file.size > 0) {
-            const now = Date.now();
-            const dt = (now - lastReport) / 1000;
-            const totalElapsed = (now - directStartTime) / 1000;
 
-            // Genuine uploaded bytes bounded by actual file size
-            const actualLoaded = Math.min(file.size, e.loaded);
+          xhr.open('POST', `/api/rooms/${cleanCode}/upload`);
+          xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
 
-            if (dt >= 0.15 || actualLoaded >= file.size) {
-              const db = actualLoaded - lastBytes;
-              if (db >= 0 && dt > 0) {
-                const instantSpeed = db / dt;
-                const cumulativeSpeed = actualLoaded / Math.max(0.2, totalElapsed);
-                smoothedSpeed = smoothedSpeed === 0 ? instantSpeed : smoothedSpeed * 0.7 + instantSpeed * 0.3;
-                const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
-
-                const speedFormatted =
-                  effectiveSpeed >= 1024 * 1024
-                    ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
-                    : `${Math.round(effectiveSpeed / 1024)} KB/s`;
-                const remBytes = Math.max(0, file.size - actualLoaded);
-                if (effectiveSpeed > 1024 && remBytes > 0) {
-                  const secLeft = Math.ceil(remBytes / effectiveSpeed);
-                  const etaStr =
-                    secLeft > 3600
-                      ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
-                      : secLeft > 60
-                      ? `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`
-                      : `${secLeft}s left`;
-                  speedStr = `${speedFormatted} • ~${etaStr}`;
-                } else {
-                  speedStr = speedFormatted;
-                }
-              }
-              lastReport = now;
-              lastBytes = actualLoaded;
-            }
-
-            // Real percentage: (uploaded bytes / total bytes) * 100
-            const rawPct = Math.round((actualLoaded / file.size) * 100);
-            // Cap in-flight progress strictly at 99% until server confirms 200 OK
-            const inFlightPct = Math.min(99, Math.max(0, rawPct));
-            const isFinishing = actualLoaded >= file.size;
-            const statusString = isFinishing ? 'Finalizing upload...' : speedStr;
-
-            onProgress?.(inFlightPct, actualLoaded, statusString);
-          }
-        };
-
-        xhr.onload = () => {
-          cleanup();
-          if (cancelledUploads.has(fileId)) {
-            reject(new Error('Upload cancelled'));
-            return;
-          }
-          if (xhr.status >= 200 && xhr.status < 300) {
-            const contentType = xhr.getResponseHeader('Content-Type') || '';
-            if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
-              reject(new Error('Upload server returned HTML (endpoint not configured)'));
+          xhr.upload.onprogress = (e) => {
+            if (cancelledUploads.has(fileId)) {
+              try { xhr.abort(); } catch {}
+              cleanup();
+              reject(new Error('Upload cancelled'));
               return;
             }
-            try {
-              resolve(JSON.parse(xhr.responseText));
-            } catch {
-              reject(new Error('Invalid JSON response from server'));
+            if (e.lengthComputable && file.size > 0) {
+              const now = Date.now();
+              const dt = (now - lastReport) / 1000;
+              const totalElapsed = (now - directStartTime) / 1000;
+
+              // Genuine uploaded bytes bounded by actual file size
+              const actualLoaded = Math.min(file.size, e.loaded);
+
+              if (dt >= 0.15 || actualLoaded >= file.size) {
+                const db = actualLoaded - lastBytes;
+                if (db >= 0 && dt > 0) {
+                  const instantSpeed = db / dt;
+                  const cumulativeSpeed = actualLoaded / Math.max(0.2, totalElapsed);
+                  smoothedSpeed = smoothedSpeed === 0 ? instantSpeed : smoothedSpeed * 0.7 + instantSpeed * 0.3;
+                  const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
+
+                  const speedFormatted =
+                    effectiveSpeed >= 1024 * 1024
+                      ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
+                      : `${Math.round(effectiveSpeed / 1024)} KB/s`;
+                  const remBytes = Math.max(0, file.size - actualLoaded);
+                  if (effectiveSpeed > 1024 && remBytes > 0) {
+                    const secLeft = Math.ceil(remBytes / effectiveSpeed);
+                    const etaStr =
+                      secLeft > 3600
+                        ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
+                        : secLeft > 60
+                        ? `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`
+                        : `${secLeft}s left`;
+                    speedStr = `${speedFormatted} • ~${etaStr}`;
+                  } else {
+                    speedStr = speedFormatted;
+                  }
+                }
+                lastReport = now;
+                lastBytes = actualLoaded;
+              }
+
+              // Real percentage: (uploaded bytes / total bytes) * 100
+              const rawPct = Math.round((actualLoaded / file.size) * 100);
+              // Cap in-flight progress strictly at 99% until server confirms 200 OK
+              const inFlightPct = Math.min(99, Math.max(0, rawPct));
+              const isFinishing = actualLoaded >= file.size;
+              const statusString = isFinishing ? 'Finalizing upload...' : speedStr;
+
+              onProgress?.(inFlightPct, actualLoaded, statusString);
             }
-          } else {
-            let errMsg = `Upload failed with status ${xhr.status}`;
-            try {
-              const parsed = JSON.parse(xhr.responseText);
-              if (parsed?.error) errMsg = parsed.error;
-            } catch {}
-            reject(new Error(errMsg));
-          }
-        };
+          };
 
-        xhr.onerror = () => { cleanup(); reject(new Error('Network error during upload')); };
-        xhr.timeout = 300000;
-        xhr.ontimeout = () => { cleanup(); reject(new Error('Upload timed out')); };
-        xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
-        xhr.send(formData);
-      });
+          xhr.onload = () => {
+            cleanup();
+            if (cancelledUploads.has(fileId)) {
+              reject(new Error('Upload cancelled'));
+              return;
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              const contentType = xhr.getResponseHeader('Content-Type') || '';
+              if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
+                reject(new Error('Upload server returned HTML (endpoint not configured)'));
+                return;
+              }
+              try {
+                resolve(JSON.parse(xhr.responseText));
+              } catch {
+                reject(new Error('Invalid JSON response from server'));
+              }
+            } else {
+              let errMsg = `Upload failed with status ${xhr.status}`;
+              try {
+                const parsed = JSON.parse(xhr.responseText);
+                if (parsed?.error) errMsg = parsed.error;
+              } catch {}
+              reject(new Error(errMsg));
+            }
+          };
 
-      if (data.files && data.files.length > 0) {
-        const uploaded = data.files[0];
-        finalDownloadUrl = uploaded.downloadUrl || '';
-        finalStoragePath = uploaded.storagePath || '';
-      }
-    } catch (err: any) {
-      if (cancelledUploads.has(fileId) || String(err?.message).toLowerCase().includes('cancel') || String(err?.message).toLowerCase().includes('abort')) {
-        throw new Error('Upload cancelled');
-      }
-      
-      const errMsg = String(err?.message || '');
-      // If server explicitly rejected with status error (quota, blocked file, ended room), do not mask it with chunked retry
-      if (errMsg.includes('quota') || errMsg.includes('security') || errMsg.includes('hazardous') || errMsg.includes('ended')) {
-        throw err;
-      }
+          xhr.onerror = () => { cleanup(); reject(new Error('Network error during upload')); };
+          xhr.timeout = 300000;
+          xhr.ontimeout = () => { cleanup(); reject(new Error('Upload timed out')); };
+          xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
+          xhr.send(formData);
+        });
 
-      console.warn('Direct upload notice (falling back to chunked upload):', err);
-      try {
-        const httpFile = await uploadLargeFileInHttpChunks(
-          cleanCode,
-          file,
-          fileId,
-          (pct, loaded, speed) => {
-            onProgress?.(pct, loaded, speed);
-          },
-          { ...uploaderInfo, folderName }
-        );
-        finalDownloadUrl = httpFile.downloadUrl || '';
-        finalStoragePath = httpFile.storagePath || '';
-      } catch (httpErr: any) {
-        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+        if (data.files && data.files.length > 0) {
+          const uploaded = data.files[0];
+          finalDownloadUrl = uploaded.downloadUrl || '';
+          finalStoragePath = uploaded.storagePath || '';
+        }
+      } catch (err: any) {
+        if (cancelledUploads.has(fileId) || String(err?.message).toLowerCase().includes('cancel') || String(err?.message).toLowerCase().includes('abort')) {
           throw new Error('Upload cancelled');
         }
-        throw new Error(httpErr?.message || errMsg || 'Upload failed');
+        
+        const errMsg = String(err?.message || '');
+        if (errMsg.includes('quota') || errMsg.includes('security') || errMsg.includes('hazardous') || errMsg.includes('ended')) {
+          throw err;
+        }
+
+        console.warn('Direct upload notice (falling back to chunked upload):', err);
+        try {
+          const httpFile = await uploadLargeFileInHttpChunks(
+            cleanCode,
+            file,
+            fileId,
+            (pct, loaded, speed) => {
+              onProgress?.(pct, loaded, speed);
+            },
+            { ...uploaderInfo, folderName }
+          );
+          finalDownloadUrl = httpFile.downloadUrl || '';
+          finalStoragePath = httpFile.storagePath || '';
+        } catch (httpErr: any) {
+          if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+            throw new Error('Upload cancelled');
+          }
+          throw new Error(httpErr?.message || errMsg || 'Upload failed');
+        }
       }
     }
   } else {
