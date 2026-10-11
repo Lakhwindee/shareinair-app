@@ -282,6 +282,8 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     fileIds?: string[];
   } | null>(null);
 
+  const [cancelUploadTarget, setCancelUploadTarget] = useState<{ id: string; name: string } | null>(null);
+
   const isFileOwnedByHost = (file: FileItem) => {
     if (file.uploaderId && file.uploaderId !== 'host' && file.uploaderId !== 'host_default' && (!room.hostId || file.uploaderId !== room.hostId)) {
       return false;
@@ -1486,7 +1488,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                 {onCancelUpload && (
                                   <button
                                     type="button"
-                                    onClick={() => onCancelUpload(file.id)}
+                                    onClick={() => setCancelUploadTarget({ id: file.id, name: file.name })}
                                     className="p-1 rounded hover:bg-rose-500/20 text-rose-300 transition-colors cursor-pointer"
                                     title="Cancel Upload"
                                   >
@@ -1729,7 +1731,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                   {onCancelUpload && (
                                     <button
                                       type="button"
-                                      onClick={() => onCancelUpload(file.id)}
+                                      onClick={() => setCancelUploadTarget({ id: file.id, name: file.name })}
                                       className="p-1 rounded hover:bg-rose-500/20 text-rose-300 transition-colors cursor-pointer"
                                       title="Cancel Upload"
                                     >
@@ -1848,6 +1850,24 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
         icon="trash"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Cancel Upload Confirmation Warning Modal */}
+      <ConfirmModal
+        isOpen={cancelUploadTarget !== null}
+        title="Cancel Upload?"
+        description={`Are you sure you want to cancel uploading "${cancelUploadTarget?.name}"? The upload progress will be discarded.`}
+        confirmText="Yes, Cancel Upload"
+        cancelText="Continue Uploading"
+        variant="danger"
+        icon="warning"
+        onConfirm={() => {
+          if (cancelUploadTarget && onCancelUpload) {
+            onCancelUpload(cancelUploadTarget.id);
+          }
+          setCancelUploadTarget(null);
+        }}
+        onCancel={() => setCancelUploadTarget(null)}
       />
 
 
