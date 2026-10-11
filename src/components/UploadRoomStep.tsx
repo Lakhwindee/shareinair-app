@@ -1235,52 +1235,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             </div>
           ) : (
             <>
-              {/* Active Uploads Aggregate Summary Banner with Real-time Speed & ETA */}
-              {overallStats && (
-                <div className="mb-3.5 p-3.5 sm:p-4 rounded-2xl bg-white/10 backdrop-blur-3xl border border-white/20 text-white shadow-[0_20px_50px_rgba(0,0,0,0.5),0_0_20px_rgba(255,255,255,0.08)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 relative overflow-hidden shrink-0">
-                  <div className="absolute top-0 right-0 w-48 h-full bg-gradient-to-l from-sky-500/20 via-indigo-500/10 to-transparent pointer-events-none" />
-                  <div className="flex items-center gap-3 relative z-10">
-                    <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shrink-0 shadow-inner">
-                      <Loader2 className="w-5 h-5 animate-spin text-sky-400" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-black text-white tracking-wide">
-                          {overallStats.hasFinalizing
-                            ? `Finalizing ${overallStats.count} ${overallStats.count === 1 ? 'file' : 'files'}...`
-                            : `Uploading ${overallStats.count} ${overallStats.count === 1 ? 'file' : 'files'} (${overallStats.overallProgress}%)`}
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-300">
-                          {formatFileSize(overallStats.totalUploaded)} of {formatFileSize(overallStats.totalSize)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        {overallStats.speedFormatted && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold font-mono shadow-xs">
-                            <Zap className="w-3 h-3 text-emerald-300 fill-emerald-300/30" />
-                            <span>{overallStats.speedFormatted}</span>
-                          </span>
-                        )}
-                        {overallStats.etaFormatted && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-extrabold font-mono shadow-xs animate-pulse">
-                            <Timer className="w-3 h-3 text-amber-300" />
-                            <span>~{overallStats.etaFormatted}</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="w-full sm:w-44 relative z-10">
-                    <div className="w-full bg-slate-900/90 rounded-full h-2.5 overflow-hidden p-0.5 border border-white/20 shadow-inner">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-300 shadow-[0_0_12px_rgba(56,189,248,0.7)] transition-all duration-300 ease-out"
-                        style={{ width: `${Math.max(3, overallStats.overallProgress)}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* Category Filter Pills (if multiple categories) */}
               {categories.length > 2 && (
                 <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-none">
