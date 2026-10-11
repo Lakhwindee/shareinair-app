@@ -1673,11 +1673,9 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // 2. Decide storage strategy based on size (Direct upload for <=25MB, Resumable Chunked Parallel Streams for >25MB like 1.2GB)
-  let isStatic = isStaticDeployment();
   const DIRECT_UPLOAD_LIMIT = 25 * 1024 * 1024; // 25MB threshold for single direct stream; files >25MB use high-resilience chunked streams
 
-  if (!isStatic && file.size <= DIRECT_UPLOAD_LIMIT) {
+  if (file.size <= DIRECT_UPLOAD_LIMIT) {
     try {
       if (cancelledUploads.has(fileId)) {
         throw new Error('Upload cancelled');
@@ -1779,8 +1777,7 @@ export async function uploadFileUniversally(
           if (xhr.status >= 200 && xhr.status < 300) {
             const contentType = xhr.getResponseHeader('Content-Type') || '';
             if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
-              setStaticDeploymentDetected(true);
-              reject(new Error('STATIC_HOST_DETECTED'));
+              reject(new Error('Upload server returned HTML (endpoint not configured)'));
               return;
             }
             try {
@@ -1788,9 +1785,6 @@ export async function uploadFileUniversally(
             } catch {
               reject(new Error('Invalid JSON response from server'));
             }
-          } else if (xhr.status === 405 || xhr.status === 404) {
-            setStaticDeploymentDetected(true);
-            reject(new Error('STATIC_HOST_DETECTED'));
           } else {
             let errMsg = `Upload failed with status ${xhr.status}`;
             try {
@@ -1808,9 +1802,6 @@ export async function uploadFileUniversally(
         xhr.send(formData);
       });
 
-      // ONLY after server confirms successful receipt and response:
-      onProgress?.(100, file.size, '');
-
       if (data.files && data.files.length > 0) {
         const uploaded = data.files[0];
         finalDownloadUrl = uploaded.downloadUrl || '';
@@ -1827,39 +1818,27 @@ export async function uploadFileUniversally(
         throw err;
       }
 
-      if (errMsg === 'STATIC_HOST_DETECTED' || errMsg.includes('405') || errMsg.includes('404')) {
-        // Static hosting detected (e.g. shareinair.com on Cloudflare Pages where /api/rooms returns 405)
-        isStatic = true;
-        setStaticDeploymentDetected(true);
-      } else {
-        console.warn('Direct upload notice (falling back to chunked upload):', err);
-        try {
-          const httpFile = await uploadLargeFileInHttpChunks(
-            cleanCode,
-            file,
-            fileId,
-            (pct, loaded, speed) => {
-              onProgress?.(pct, loaded, speed);
-            },
-            { ...uploaderInfo, folderName }
-          );
-          finalDownloadUrl = httpFile.downloadUrl || '';
-          finalStoragePath = httpFile.storagePath || '';
-        } catch (httpErr: any) {
-          if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-            throw new Error('Upload cancelled');
-          }
-          const httpErrMsg = String(httpErr?.message || '');
-          if (httpErrMsg.includes('405') || httpErrMsg.includes('404') || httpErrMsg.includes('STATIC') || httpErrMsg.includes('HTML')) {
-            isStatic = true;
-            setStaticDeploymentDetected(true);
-          } else {
-            throw httpErr;
-          }
+      console.warn('Direct upload notice (falling back to chunked upload):', err);
+      try {
+        const httpFile = await uploadLargeFileInHttpChunks(
+          cleanCode,
+          file,
+          fileId,
+          (pct, loaded, speed) => {
+            onProgress?.(pct, loaded, speed);
+          },
+          { ...uploaderInfo, folderName }
+        );
+        finalDownloadUrl = httpFile.downloadUrl || '';
+        finalStoragePath = httpFile.storagePath || '';
+      } catch (httpErr: any) {
+        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+          throw new Error('Upload cancelled');
         }
+        throw new Error(httpErr?.message || errMsg || 'Upload failed');
       }
     }
-  } else if (!isStatic) {
+  } else {
     // Large file on server: use multi-worker chunked HTTP upload
     try {
       const httpFile = await uploadLargeFileInHttpChunks(
@@ -1877,44 +1856,20 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      const httpErrMsg = String(httpErr?.message || '');
-      if (httpErrMsg.includes('405') || httpErrMsg.includes('404') || httpErrMsg.includes('STATIC') || httpErrMsg.includes('HTML')) {
-        isStatic = true;
-        setStaticDeploymentDetected(true);
-      } else {
-        throw httpErr;
-      }
-    }
-  }
-
-  // Client-side fallback ONLY when strictly in pure static host (e.g. GitHub pages with zero backend)
-  let inlineDataUrl = '';
-  if (isStatic && !finalDownloadUrl) {
-    if (file.size <= 2 * 1024 * 1024) {
-      inlineDataUrl = await new Promise<string>((resolve, reject) => {
-        const fr = new FileReader();
-        fr.onprogress = (e) => {
-          if (e.lengthComputable && e.total > 0) {
-            const pct = Math.min(99, Math.round((e.loaded / e.total) * 100));
-            onProgress?.(pct, e.loaded, 'Processing local file...');
-          }
-        };
-        fr.onload = () => {
-          onProgress?.(100, file.size, '');
-          resolve(fr.result as string);
-        };
-        fr.onerror = () => reject(new Error('Failed to read file for offline sharing'));
-        fr.readAsDataURL(file);
-      });
-      finalDownloadUrl = inlineDataUrl;
-    } else {
-      onProgress?.(100, file.size, 'Ready for P2P transfer');
+      throw httpErr;
     }
   }
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');
   }
+
+  if (!finalDownloadUrl) {
+    throw new Error('Upload failed: server did not provide a download URL.');
+  }
+
+  // ONLY after real server confirmation:
+  onProgress?.(100, file.size, '');
 
   const localBlobUrl = typeof window !== 'undefined' ? URL.createObjectURL(file) : '';
 
@@ -1927,9 +1882,9 @@ export async function uploadFileUniversally(
     category,
     uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
     thumbnailUrl,
-    downloadUrl: finalDownloadUrl || localBlobUrl,
+    downloadUrl: finalDownloadUrl,
     storagePath: finalStoragePath,
-    dataUrl: inlineDataUrl || undefined,
+    dataUrl: undefined,
     isChunkedInFirestore,
     chunkCount,
     uploaderId: uploaderInfo?.id || '',
@@ -1941,6 +1896,7 @@ export async function uploadFileUniversally(
     uploadProgress: 100,
     uploadedBytes: file.size,
   };
+
 
   // 3. Sync metadata to Firestore asynchronously in background so uploadFileUniversally returns instantly upon completion!
   (async () => {
@@ -1963,7 +1919,7 @@ export async function uploadFileUniversally(
         thumbnailUrl: fileItem.thumbnailUrl || '',
         downloadUrl: fileItem.downloadUrl || '',
         storagePath: fileItem.storagePath || '',
-        dataUrl: inlineDataUrl || '',
+        dataUrl: fileItem.dataUrl || '',
         isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
         chunkCount: Number(fileItem.chunkCount) || 0,
         uploaderId: fileItem.uploaderId || '',
