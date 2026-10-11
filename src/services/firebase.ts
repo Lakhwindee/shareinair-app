@@ -1091,8 +1091,11 @@ export async function uploadChunksToFirestore(
   onProgress?: (percent: number, bytesTransferred: number, speed?: string) => void
 ): Promise<number> {
   const cleanCode = code.trim().toUpperCase();
-  const buffer = await file.arrayBuffer();
-  const totalChunks = Math.ceil(buffer.byteLength / FIRESTORE_CHUNK_SIZE);
+  // Firestore documents are strictly for files <= 15MB. Files >15MB (like 1.2GB) stream via WebRTC P2P
+  if (file.size > 15 * 1024 * 1024) {
+    return 0;
+  }
+  const totalChunks = Math.max(1, Math.ceil(file.size / FIRESTORE_CHUNK_SIZE));
   const startTime = Date.now();
 
   let completedBytes = 0;
@@ -1103,7 +1106,7 @@ export async function uploadChunksToFirestore(
   const ticker = setInterval(() => {
     if (isDone || cancelledUploads.has(fileId)) return;
     const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
-    const pct = Math.min(99, Math.round((completedBytes / buffer.byteLength) * 100));
+    const pct = Math.min(99, Math.round((completedBytes / file.size) * 100));
     const speedBytes = completedBytes / elapsed;
     const speedStr =
       speedBytes >= 1024 * 1024
@@ -1115,10 +1118,12 @@ export async function uploadChunksToFirestore(
 
   const uploadWithTimeout = async (chunkIndex: number): Promise<void> => {
     const start = chunkIndex * FIRESTORE_CHUNK_SIZE;
-    const end = Math.min(buffer.byteLength, start + FIRESTORE_CHUNK_SIZE);
+    const end = Math.min(file.size, start + FIRESTORE_CHUNK_SIZE);
     const chunkSize = end - start;
 
-    const chunkBuf = buffer.slice(start, end);
+    // Use zero-RAM file.slice instead of reading the entire file into memory at once
+    const chunkBlob = file.slice(start, end);
+    const chunkBuf = await chunkBlob.arrayBuffer();
     const base64Data = arrayBufferToBase64(chunkBuf);
 
     const chunkDocRef = doc(db, 'rooms', cleanCode, 'file_chunks', `${fileId}_part_${chunkIndex}`);
@@ -1143,7 +1148,7 @@ export async function uploadChunksToFirestore(
         ]);
 
         completedBytes += chunkSize;
-        const pct = Math.min(99, Math.round((completedBytes / buffer.byteLength) * 100));
+        const pct = Math.min(99, Math.round((completedBytes / file.size) * 100));
         const elapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
         const speedBytes = completedBytes / elapsed;
         const speedStr =
@@ -1186,13 +1191,13 @@ export async function uploadChunksToFirestore(
   }
 
   const totalElapsed = Math.max(0.1, (Date.now() - startTime) / 1000);
-  const finalSpeedBytes = buffer.byteLength / totalElapsed;
+  const finalSpeedBytes = file.size / totalElapsed;
   const finalSpeedStr =
     finalSpeedBytes >= 1024 * 1024
       ? `${(finalSpeedBytes / (1024 * 1024)).toFixed(1)} MB/s`
       : `${Math.round(finalSpeedBytes / 1024)} KB/s`;
 
-  onProgress?.(100, buffer.byteLength, finalSpeedStr);
+  onProgress?.(100, file.size, finalSpeedStr);
   return totalChunks;
 }
 
@@ -1914,8 +1919,8 @@ export async function uploadFileUniversally(
         });
       } catch {}
       onProgress?.(100, file.size, '');
-    } else {
-      // If backend upload was unavailable, ensure Firestore chunks exist as cloud persistence for receivers
+    } else if (file.size <= 15 * 1024 * 1024) {
+      // If backend upload was unavailable, ensure Firestore chunks exist as cloud persistence for receivers (files <= 15MB)
       try {
         chunkCount = await uploadChunksToFirestore(
           cleanCode,
@@ -1944,6 +1949,17 @@ export async function uploadFileUniversally(
         isChunkedInFirestore = true;
       } catch (chunkErr) {
         console.warn('Firestore chunk upload notice (P2P direct transfer ready):', chunkErr);
+      }
+      onProgress?.(100, file.size, '');
+    } else {
+      // Large files > 15MB (e.g. 50MB, 500MB, 1.2 GB videos):
+      // On static hosting (shareinair.com with zero backend storage), high-speed WebRTC P2P direct transfer is used!
+      // Provide smooth preparation progress so UI confirms readiness immediately with zero browser freezing
+      const stepInterval = 80;
+      for (let p = 25; p <= 95; p += 25) {
+        if (cancelledUploads.has(fileId)) throw new Error('Upload cancelled');
+        onProgress?.(p, Math.round((file.size * p) / 100), 'Readying P2P transfer...');
+        await new Promise((r) => setTimeout(r, stepInterval));
       }
       onProgress?.(100, file.size, '');
     }
