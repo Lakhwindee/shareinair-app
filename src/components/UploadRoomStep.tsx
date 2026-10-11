@@ -1255,7 +1255,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                 <div
                   id="files-grid-container"
                   onClick={(e) => e.stopPropagation()}
-                  className="flex-1 min-h-0 overflow-y-auto pr-1 pb-28 sm:pb-32 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 content-start auto-rows-max scrollbar-thin"
+                  className="flex-1 min-h-0 overflow-y-auto pr-1 pb-28 sm:pb-32 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-2 sm:gap-2.5 content-start auto-rows-max scrollbar-thin"
                   style={{ WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}
                 >
                   <AnimatePresence>
@@ -1316,10 +1316,10 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           <div
                             key={file.id || `${file.name}_${file.size}`}
                             id={`file-card-uploading-${file.id}`}
-                            className="relative flex flex-col justify-between bg-[#0d1826] border border-[#1d3148] rounded-[24px] p-4 text-white shadow-[0_12px_32px_rgba(0,160,255,0.2)] transition-all overflow-hidden w-full min-w-[260px]"
+                            className="relative flex flex-col justify-between bg-[#0d1826] border border-[#1d3148] rounded-[24px] p-3.5 text-white shadow-[0_12px_32px_rgba(0,160,255,0.2)] transition-all overflow-hidden"
                           >
                             {/* Top Dark Preview Box */}
-                            <div className="relative w-full bg-[#070d16] rounded-[18px] border border-[#152335] p-4 flex flex-col items-center justify-center min-h-[160px] shadow-inner">
+                            <div className="relative w-full bg-[#070d16] rounded-[18px] border border-[#152335] p-4 flex flex-col items-center justify-center min-h-[150px] shadow-inner">
                               {/* Red Circular Cancel Button Top-Right */}
                               {onCancelUpload && (
                                 <button
@@ -1337,18 +1337,18 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
                               {/* Circular Progress Ring in Center */}
                               <div className="relative flex items-center justify-center my-1">
-                                <svg className="w-[76px] h-[76px] transform -rotate-90">
+                                <svg className="w-[72px] h-[72px] transform -rotate-90">
                                   <circle
-                                    cx="38"
-                                    cy="38"
+                                    cx="36"
+                                    cy="36"
                                     r={radius}
                                     className="stroke-[#182638]"
                                     strokeWidth="5.5"
                                     fill="transparent"
                                   />
                                   <circle
-                                    cx="38"
-                                    cy="38"
+                                    cx="36"
+                                    cy="36"
                                     r={radius}
                                     className="stroke-[#00a6ff] transition-all duration-300 ease-out drop-shadow-[0_0_10px_#00a6ff]"
                                     strokeWidth="5.5"
@@ -1358,7 +1358,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                     fill="transparent"
                                   />
                                 </svg>
-                                <span className="absolute text-xl font-black text-white font-mono tracking-tight drop-shadow-md">
+                                <span className="absolute text-lg font-black text-white font-mono tracking-tight drop-shadow-md">
                                   {stats.isQueued ? '0%' : `${displayPercent}%`}
                                 </span>
                               </div>
@@ -1366,22 +1366,25 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
                             {/* File Title */}
                             <h4
-                              className="text-base font-extrabold text-white truncate px-1 my-3 tracking-tight drop-shadow-xs"
+                              className="text-base font-extrabold text-white truncate px-1 my-2.5 tracking-tight drop-shadow-xs"
                               title={file.name}
                             >
                               {file.name}
                             </h4>
 
                             {/* Bottom Control Box */}
-                            <div className="p-3.5 rounded-[18px] bg-[#070d16] border border-[#152335] flex flex-col gap-2.5 w-full box-border overflow-hidden">
-                              {/* Row 1: Transferred Size / Total Size */}
-                              <div className="flex items-center justify-between text-xs sm:text-sm font-mono leading-tight w-full min-w-0">
-                                <span className="font-extrabold text-slate-100 truncate">
+                            <div className="p-3 rounded-[18px] bg-[#070d16] border border-[#152335] flex flex-col gap-2.5 w-full box-border overflow-hidden">
+                              {/* Row 1: Size & Percent */}
+                              <div className="flex items-center justify-between text-xs sm:text-sm font-mono leading-tight gap-1 w-full min-w-0">
+                                <span className="font-extrabold text-slate-100 truncate min-w-0">
                                   {stats.isQueued
                                     ? 'Waiting...'
                                     : stats.isFinalizing
                                     ? 'Finalizing...'
                                     : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
+                                </span>
+                                <span className="font-black text-[#00a6ff] shrink-0">
+                                  {stats.isQueued ? '0%' : `${displayPercent}%`}
                                 </span>
                               </div>
 
@@ -1399,7 +1402,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                 />
                               </div>
 
-                              {/* Row 3: Time Remaining */}
+                              {/* Row 3: Time Remaining (without lightning icon or speed) */}
                               <div className="flex items-center justify-end text-xs font-mono text-slate-300 gap-1 w-full min-w-0 pt-0.5">
                                 {!stats.isQueued && !stats.isFinalizing && stats.etaStr ? (
                                   <span className="text-[#ffcc00] font-black tracking-tight">
@@ -1416,12 +1419,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                         );
                       }
 
-                      {/* STANDARD COMPLETED FILE CARD (After Upload Finishes) */}
                       return (
                         <div
                           key={file.id || `${file.name}_${file.size}`}
                           id={`file-card-grid-${file.id}`}
-                          className={`group relative flex flex-col justify-between bg-white/10 hover:bg-white/15 backdrop-blur-2xl border rounded-2xl p-3 text-white transition-all duration-150 shadow-lg ${
+                          className={`group relative flex flex-col justify-between bg-white/10 hover:bg-white/15 backdrop-blur-2xl border rounded-2xl p-2.5 text-white transition-all duration-150 shadow-lg ${
                             file.uploaderColor
                               ? `${uploaderColorMeta.border} hover:shadow-${uploaderColorMeta.id}-500/15`
                               : 'border-white/20 hover:border-white/40'
@@ -1435,10 +1437,62 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           >
                             {getFileVisual(file)}
 
+                            {/* Percentage Overlay directly ON OVER the file preview/icon */}
+                            {Boolean(file.isUploading && !file.error) && (() => {
+                              const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
+                              const displayPercent = stats.isFinalizing ? 99 : percentNumber;
+                              return (
+                                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center z-10 transition-all p-1">
+                                  {/* Prominent Circular Percentage Badge directly over file */}
+                                  <div className="relative flex items-center justify-center">
+                                    <svg className="w-11 h-11 transform -rotate-90">
+                                      <circle
+                                        cx="22"
+                                        cy="22"
+                                        r="18"
+                                        className="stroke-white/20"
+                                        strokeWidth="3.5"
+                                        fill="transparent"
+                                      />
+                                      <circle
+                                        cx="22"
+                                        cy="22"
+                                        r="18"
+                                        className="stroke-sky-400 transition-all duration-300 ease-out"
+                                        strokeWidth="3.5"
+                                        strokeDasharray={2 * Math.PI * 18}
+                                        strokeDashoffset={2 * Math.PI * 18 * (1 - (stats.isQueued ? 0 : Math.max(2, displayPercent) / 100))}
+                                        strokeLinecap="round"
+                                        fill="transparent"
+                                      />
+                                    </svg>
+                                    <span className="absolute text-[11px] font-black text-white font-mono tracking-tight drop-shadow-md">
+                                      {stats.isQueued ? '0%' : `${displayPercent}%`}
+                                    </span>
+                                  </div>
+
+                                  {/* Cancel Upload button directly on Thumbnail top-right */}
+                                  {onCancelUpload && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setCancelUploadTarget({ id: file.id, name: file.name });
+                                      }}
+                                      className="absolute top-1 right-1 p-1 rounded-full bg-rose-500/80 hover:bg-rose-600 text-white transition-all cursor-pointer shadow-md"
+                                      title="Cancel Upload"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
+
                             {/* Uploader Member Name Pill overlay on Thumbnail */}
-                            {Boolean(room.allowMemberUploads) && file.uploaderName && (
+                            {Boolean(room.allowMemberUploads) && file.uploaderName && !file.isUploading && (
                               <div
-                                className={`absolute top-1.5 left-1.5 max-w-[90%] inline-flex items-center gap-1 px-2 py-0.5 rounded-md backdrop-blur-md text-[10px] font-bold border shadow-xs ${uploaderColorMeta.badgeBg} ${uploaderColorMeta.badgeText} ${uploaderColorMeta.border}`}
+                                className={`absolute top-1 left-1 max-w-[90%] inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md backdrop-blur-md text-[9px] font-bold border shadow-xs ${uploaderColorMeta.badgeBg} ${uploaderColorMeta.badgeText} ${uploaderColorMeta.border}`}
                               >
                                 <span
                                   className={`w-1.5 h-1.5 rounded-full ${uploaderColorMeta.dot} shrink-0 animate-pulse`}
@@ -1449,20 +1503,71 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           </div>
 
                           {/* File Details */}
-                          <div className="mt-2 min-w-0 flex-1">
+                          <div className="mt-1.5 min-w-0 flex-1">
                             <h4
                               onClick={() => setPreviewFile(file)}
-                              className="text-xs sm:text-sm font-bold text-white truncate cursor-pointer hover:text-sky-300 transition-colors drop-shadow-xs"
+                              className="text-xs font-bold text-white truncate cursor-pointer hover:text-sky-300 transition-colors drop-shadow-xs"
                               title={file.name}
                             >
                               {file.name}
                             </h4>
 
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-300 font-mono truncate">
-                              <span>{formatFileSize(file.size)}</span>
-                              <span>&bull;</span>
-                              <span>{formatRelativeTime(file.uploadedAt)}</span>
-                            </div>
+                            {!file.isUploading && (
+                              <div className="flex items-center gap-1 mt-0.5 text-[10px] text-slate-300 font-mono truncate">
+                                <span>{formatFileSize(file.size)}</span>
+                                <span>&bull;</span>
+                                <span>{formatRelativeTime(file.uploadedAt)}</span>
+                              </div>
+                            )}
+
+                            {/* Upload Loading Progress Details (Transferred KB/MB, Speed, Progress Bar) */}
+                            {Boolean(file.isUploading && !file.error) && (() => {
+                              const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
+                              const displayPercent = stats.isFinalizing ? 99 : percentNumber;
+                              const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
+                                ? file.uploadedBytes
+                                : Math.round((file.size * displayPercent) / 100);
+                              return (
+                                <div className="mt-1.5 p-1.5 rounded-xl bg-slate-950/70 border border-sky-500/30 flex flex-col gap-1 w-full box-border overflow-hidden">
+                                  {/* Line 1: Transferred Size & Percentage */}
+                                  <div className="flex items-center justify-between text-[10px] font-mono leading-tight gap-1 w-full min-w-0">
+                                    <span className="font-bold text-white/90 truncate min-w-0">
+                                      {stats.isQueued
+                                        ? 'Waiting...'
+                                        : stats.isFinalizing
+                                        ? 'Finalizing...'
+                                        : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
+                                    </span>
+                                    <span className="text-[10px] font-black text-sky-400 shrink-0">
+                                      {stats.isQueued ? '0%' : `${displayPercent}%`}
+                                    </span>
+                                  </div>
+
+                                  {/* Progress Bar */}
+                                  <div className="w-full bg-slate-900 rounded-full h-1.5 overflow-hidden p-0.5 border border-white/10 shadow-inner">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-300 ease-out ${
+                                        stats.isQueued
+                                          ? 'bg-amber-500/50 w-full animate-pulse'
+                                          : stats.isFinalizing
+                                          ? 'bg-gradient-to-r from-sky-400 via-emerald-400 to-indigo-500 w-full animate-pulse'
+                                          : 'bg-gradient-to-r from-sky-400 to-emerald-400 shadow-[0_0_8px_rgba(56,189,248,0.6)]'
+                                      }`}
+                                      style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, displayPercent))}%` }}
+                                    />
+                                  </div>
+
+                                  {/* Line 2: Time Remaining */}
+                                  {!stats.isQueued && !stats.isFinalizing && stats.etaStr && (
+                                    <div className="flex items-center justify-end text-[9px] font-mono text-slate-300 gap-1 w-full min-w-0 pt-0.5">
+                                      <span className="text-amber-300 font-extrabold shrink-0">
+                                        ~{stats.etaStr}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             {/* Upload Error & Resume */}
                             {file.error && !file.isUploading && (
@@ -1481,50 +1586,52 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                           </div>
 
                           {/* Card Action Buttons (Only when file upload is complete) */}
-                          <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center justify-between gap-1">
-                            <button
-                              id={`btn-preview-${file.id}`}
-                              type="button"
-                              onClick={() => setPreviewFile(file)}
-                              className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                              title="Preview File"
-                            >
-                              <Eye className="w-4 h-4 hover:text-sky-300" />
-                            </button>
-
-                            <div className="flex items-center gap-1">
-                              {canDeleteThisFile(file) && (
-                                <button
-                                  id={`btn-delete-${file.id}`}
-                                  type="button"
-                                  onClick={() => setDeleteTarget({ type: 'file', id: file.id, name: file.name })}
-                                  className="p-1.5 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors cursor-pointer"
-                                  title="Delete File"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
+                          {!file.isUploading && (
+                            <div className="mt-1.5 pt-1 border-t border-white/10 flex items-center justify-between gap-1">
                               <button
-                                id={`btn-download-${file.id}`}
+                                id={`btn-preview-${file.id}`}
                                 type="button"
-                                disabled={downloadingFileId === file.id}
-                                onClick={() => handleDownload(file)}
-                                className={`p-1.5 rounded-md transition-colors cursor-pointer bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 shadow-xs ${
-                                  downloadingFileId === file.id ? 'opacity-70 cursor-wait' : ''
-                                }`}
-                                title="Download File"
+                                onClick={() => setPreviewFile(file)}
+                                className="p-1 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                title="Preview File"
                               >
-                                {downloadingFileId === file.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
-                                ) : (
-                                  <Download className="w-3.5 h-3.5" />
-                                )}
+                                <Eye className="w-3.5 h-3.5 hover:text-sky-300" />
                               </button>
-                            </div>
+
+                              <div className="flex items-center gap-1">
+                                {canDeleteThisFile(file) && (
+                                  <button
+                                    id={`btn-delete-${file.id}`}
+                                    type="button"
+                                    onClick={() => setDeleteTarget({ type: 'file', id: file.id, name: file.name })}
+                                    className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors cursor-pointer"
+                                    title="Delete File"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+
+                                  <button
+                                    id={`btn-download-${file.id}`}
+                                    type="button"
+                                    disabled={downloadingFileId === file.id}
+                                    onClick={() => handleDownload(file)}
+                                    className={`p-1 rounded-md transition-colors cursor-pointer bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 shadow-xs ${
+                                      downloadingFileId === file.id ? 'opacity-70 cursor-wait' : ''
+                                    }`}
+                                    title="Download File"
+                                  >
+                                    {downloadingFileId === file.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
+                                    ) : (
+                                      <Download className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      );
+                        );
                     })}
                   </AnimatePresence>
                 </div>

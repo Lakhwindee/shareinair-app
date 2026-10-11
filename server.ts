@@ -3591,6 +3591,9 @@ async function startServer() {
     }
   });
 
+  // Mount Admin API Router
+  app.use("/api/admin", createAdminRouter(rooms, saveRoomsToDisk, broadcastToRoom, uploadsDir));
+
   // API 404 catch-all (prevents unmatched API routes from returning HTML)
   app.all("/api/*", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found" });
