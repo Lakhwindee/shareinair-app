@@ -496,23 +496,33 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
 
           {/* Upload Button */}
           {canUpload && (onUploadFilesClick || onUploadClick) && (
-            <div ref={uploadMenuRef} className="relative shrink-0">
+            <div ref={uploadMenuRef} className="relative shrink-0 inline-flex items-center rounded-xl bg-sky-500 hover:bg-sky-400 text-white shadow-md transition-all">
               <button
-                id="btn-header-upload-menu"
+                id="btn-header-upload-direct"
+                type="button"
+                onClick={() => {
+                  setShowUploadMenu(false);
+                  if (onUploadFilesClick) onUploadFilesClick();
+                  else if (onUploadClick) onUploadClick();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold transition-all cursor-pointer hover:bg-white/10 rounded-l-xl"
+                title="Click to select & upload files"
+              >
+                <UploadCloud className="w-3.5 h-3.5" />
+                <span>Upload</span>
+              </button>
+              <button
+                id="btn-header-upload-dropdown-toggle"
                 type="button"
                 onClick={() => {
                   setShowRoomsDropdown(false);
                   setShowMembersPopover(false);
                   setShowUploadMenu((prev) => !prev);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 text-xs font-bold rounded-xl text-white shadow-md transition-all cursor-pointer shrink-0 ${
-                  showUploadMenu ? 'bg-sky-400 ring-2 ring-sky-300' : 'bg-sky-500 hover:bg-sky-400'
-                }`}
-                title="Upload files or folder"
+                className="p-1.5 border-l border-white/20 hover:bg-white/10 rounded-r-xl cursor-pointer"
+                title="Upload Folder or More Options"
               >
-                <UploadCloud className="w-3.5 h-3.5" />
-                <span>Upload</span>
-                <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${showUploadMenu ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showUploadMenu ? 'rotate-180' : ''}`} />
               </button>
 
               <AnimatePresence>
@@ -981,22 +991,32 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
 
           {/* Upload Button */}
           {canUpload && (onUploadFilesClick || onUploadClick) && (
-            <div ref={mobileUploadMenuRef} className="relative shrink-0">
+            <div ref={mobileUploadMenuRef} className="relative shrink-0 inline-flex items-center rounded-xl bg-sky-500 hover:bg-sky-400 text-white shadow-md transition-all">
               <button
-                id="btn-header-upload-menu-mobile"
+                id="btn-header-upload-direct-mobile"
+                type="button"
+                onClick={() => {
+                  setShowUploadMenu(false);
+                  if (onUploadFilesClick) onUploadFilesClick();
+                  else if (onUploadClick) onUploadClick();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold transition-all cursor-pointer hover:bg-white/10 rounded-l-xl"
+                title="Click to select & upload files"
+              >
+                <UploadCloud className="w-3.5 h-3.5" />
+                <span>Upload</span>
+              </button>
+              <button
+                id="btn-header-upload-dropdown-toggle-mobile"
                 type="button"
                 onClick={() => {
                   setShowRoomsDropdown(false);
                   setShowMembersPopover(false);
                   setShowUploadMenu((prev) => !prev);
                 }}
-                className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-bold rounded-xl text-white shadow-md transition-all cursor-pointer shrink-0 ${
-                  showUploadMenu ? 'bg-sky-400 ring-2 ring-sky-300' : 'bg-sky-500 hover:bg-sky-400'
-                }`}
-                title="Upload files or folder"
+                className="p-1 border-l border-white/20 hover:bg-white/10 rounded-r-xl cursor-pointer"
+                title="Upload Folder or More Options"
               >
-                <UploadCloud className="w-3.5 h-3.5" />
-                <span>Upload</span>
                 <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${showUploadMenu ? 'rotate-180' : ''}`} />
               </button>
 

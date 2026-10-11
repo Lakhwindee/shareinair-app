@@ -149,6 +149,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   onOpenFolderSetup,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -793,13 +794,23 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       }}
       onDrop={handleDrop}
     >
-      {/* Hidden File Input */}
+      {/* Hidden File & Folder Inputs */}
       <input
         ref={fileInputRef}
         id="room-file-input"
         type="file"
         multiple
         accept="image/*,video/*,audio/*,application/pdf,application/zip,application/x-zip-compressed,text/*,.zip,.rar,.7z,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp4,.mov,.avi,.mkv,.webm,.mp3,.wav,.jpg,.jpeg,.png,.gif,.webp,.heic,*/*"
+        className="hidden"
+        onChange={handleFileChange}
+      />
+      <input
+        ref={folderInputRef}
+        id="room-folder-input"
+        type="file"
+        multiple
+        accept="image/*,video/*,audio/*,application/pdf,application/zip,application/x-zip-compressed,text/*,.zip,.rar,.7z,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp4,.mov,.avi,.mkv,.webm,.mp3,.wav,.jpg,.jpeg,.png,.gif,.webp,.heic,*/*"
+        {...({ webkitdirectory: '', directory: '' } as any)}
         className="hidden"
         onChange={handleFileChange}
       />
@@ -1219,19 +1230,42 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
           )}
 
           {filteredFiles.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto">
-              <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-3 text-slate-400">
-                <Folder className="w-6 h-6 text-slate-400" />
+            <div
+              onClick={() => canUpload && fileInputRef.current?.click()}
+              className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto rounded-3xl border-2 border-dashed border-white/20 hover:border-sky-400/60 bg-black/20 hover:bg-black/30 transition-all cursor-pointer group max-w-md mx-auto w-full my-4 shadow-lg backdrop-blur-sm"
+            >
+              <div className="w-14 h-14 rounded-2xl bg-sky-500/10 border border-sky-400/30 flex items-center justify-center mb-3 text-sky-400 group-hover:scale-110 transition-transform">
+                <UploadCloud className="w-7 h-7 text-sky-400" />
               </div>
-              <h4 className="text-sm font-bold text-white mb-1">
-                {currentFolder ? `${currentFolder.name}'s folder is empty` : 'No files found'}
+              <h4 className="text-base font-bold text-white mb-1">
+                {currentFolder ? `${currentFolder.name}'s folder is empty` : 'No files in this room yet'}
               </h4>
-              <p className="text-xs text-slate-400 max-w-xs mb-3">
+              <p className="text-xs text-slate-300 max-w-xs mb-4">
                 {currentFolder
-                  ? (canUpload ? 'Drop files here or click upload to add files to this folder.' : 'No files have been added to this folder yet.')
-                  : (isReceiver ? 'No files shared in this room yet.' : 'Click Upload above or drop files here.')
+                  ? (canUpload ? 'Click anywhere or drop files here to upload into this folder.' : 'No files have been added to this folder yet.')
+                  : (isReceiver ? 'No files shared in this room yet.' : 'Click to select files or drag and drop files here.')
                 }
               </p>
+              {canUpload && (
+                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer active:scale-95"
+                  >
+                    <UploadCloud className="w-4 h-4" />
+                    <span>Upload Files</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => folderInputRef.current?.click()}
+                    className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-xs flex items-center gap-2 shadow-md transition-all cursor-pointer active:scale-95"
+                  >
+                    <Folder className="w-4 h-4 text-amber-300" />
+                    <span>Upload Folder</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <>
@@ -1413,23 +1447,23 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                 ? file.uploadedBytes
                                 : Math.round((file.size * displayPercent) / 100);
                               return (
-                                <div className="mt-1.5 space-y-1">
-                                  <div className="flex items-center justify-between text-[10px] text-sky-300 font-mono font-medium">
-                                    <span className="font-bold text-white/90 truncate">
+                                <div className="mt-1.5 p-1.5 rounded-xl bg-slate-950/70 border border-sky-500/30 flex flex-col gap-1 w-full box-border overflow-hidden">
+                                  {/* Line 1: Transferred Size & Percentage */}
+                                  <div className="flex items-center justify-between text-[10px] font-mono leading-tight gap-1 w-full min-w-0">
+                                    <span className="font-bold text-white/90 truncate min-w-0">
                                       {stats.isQueued
                                         ? 'Waiting...'
                                         : stats.isFinalizing
                                         ? 'Finalizing...'
                                         : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
                                     </span>
-                                    {stats.speedStr && (
-                                      <span className="text-[9px] font-extrabold text-emerald-300 bg-emerald-500/20 px-1 py-0.2 rounded border border-emerald-400/30 shrink-0 ml-1">
-                                        {stats.speedStr}
-                                      </span>
-                                    )}
+                                    <span className="text-[10px] font-black text-sky-400 shrink-0">
+                                      {stats.isQueued ? '0%' : `${displayPercent}%`}
+                                    </span>
                                   </div>
 
-                                  <div className="w-full bg-slate-900/90 rounded-full h-1.5 overflow-hidden p-0.5 border border-white/15 shadow-inner">
+                                  {/* Progress Bar */}
+                                  <div className="w-full bg-slate-900 rounded-full h-1.5 overflow-hidden p-0.5 border border-white/10 shadow-inner">
                                     <div
                                       className={`h-full rounded-full transition-all duration-300 ease-out ${
                                         stats.isQueued
@@ -1441,6 +1475,22 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                       style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, displayPercent))}%` }}
                                     />
                                   </div>
+
+                                  {/* Line 2: Transfer Speed & Time Remaining */}
+                                  {!stats.isQueued && !stats.isFinalizing && (stats.speedStr || stats.etaStr) && (
+                                    <div className="flex items-center justify-between text-[9px] font-mono text-slate-300 gap-1 w-full min-w-0 pt-0.5">
+                                      {stats.speedStr ? (
+                                        <span className="text-emerald-300 font-bold truncate min-w-0">
+                                          ⚡ {stats.speedStr}
+                                        </span>
+                                      ) : <span />}
+                                      {stats.etaStr && (
+                                        <span className="text-amber-300 font-extrabold shrink-0">
+                                          ~{stats.etaStr}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })()}
