@@ -1411,11 +1411,9 @@ export async function uploadLargeFileInHttpChunks(
   });
 
   const uploadStartTime = Date.now();
-  let smoothedSpeed = 0;
-  let lastProgressReportTime = Date.now();
-  let lastReportedBytes = chunkBytesLoaded.reduce((a, b) => a + b, 0);
   let currentSpeedStr = '';
   let highestPercentReported = 0;
+  const speedSamples: Array<{ time: number; bytes: number }> = [];
 
   const reportProgress = () => {
     const now = Date.now();
@@ -1430,22 +1428,23 @@ export async function uploadLargeFileInHttpChunks(
     }
     const percent = highestPercentReported;
 
-    // Calculate realistic transfer speed and remaining ETA
-    const timeDelta = (now - lastProgressReportTime) / 1000;
-    const totalElapsed = (now - uploadStartTime) / 1000;
+    // Maintain 2.5-second sliding window for instant accurate transfer speed & ETA
+    speedSamples.push({ time: now, bytes: totalLoaded });
+    while (speedSamples.length > 0 && now - speedSamples[0].time > 2500) {
+      speedSamples.shift();
+    }
 
-    if (timeDelta >= 0.2 || totalLoaded >= file.size) {
-      const bytesDelta = totalLoaded - lastReportedBytes;
-      if (bytesDelta >= 0 && timeDelta > 0) {
-        const instantSpeed = bytesDelta / timeDelta;
-        const cumulativeSpeed = totalLoaded / Math.max(0.5, totalElapsed);
-        
-        // Blend instant burst speed with cumulative session speed for rock-stable ETA
-        smoothedSpeed = smoothedSpeed === 0 
-          ? instantSpeed 
-          : (smoothedSpeed * 0.7 + instantSpeed * 0.3);
-        
-        const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
+    if (speedSamples.length >= 2) {
+      const oldestSample = speedSamples[0];
+      const timeSpanSec = (now - oldestSample.time) / 1000;
+      const bytesSpan = totalLoaded - oldestSample.bytes;
+      if (timeSpanSec > 0.1 && bytesSpan >= 0) {
+        const instantSpeed = bytesSpan / timeSpanSec;
+        const totalElapsedSec = (now - uploadStartTime) / 1000;
+        const cumulativeSpeed = totalLoaded / Math.max(0.5, totalElapsedSec);
+
+        // Always favor active real-time sliding window throughput
+        const effectiveSpeed = Math.max(instantSpeed, cumulativeSpeed);
 
         const speedFormatted =
           effectiveSpeed >= 1024 * 1024
@@ -1466,8 +1465,6 @@ export async function uploadLargeFileInHttpChunks(
           currentSpeedStr = speedFormatted;
         }
       }
-      lastProgressReportTime = now;
-      lastReportedBytes = totalLoaded;
     }
 
     const isFinishing = totalLoaded >= file.size;
