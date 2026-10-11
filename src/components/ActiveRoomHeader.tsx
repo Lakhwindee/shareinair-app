@@ -236,10 +236,10 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
         boxShadow: aiHeaderTheme?.glassGlow || '0 8px 32px rgba(0, 0, 0, 0.2)'
       }}
     >
-      {/* DESKTOP HEADER (md & up) - 100% LOCKED AS REQUESTED BY USER */}
+      {/* DESKTOP HEADER (md & up) - Clean flex layout preventing overlap */}
       <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full pb-2">
-        {/* LEFT / CENTER: All controls in ONE single horizontal line with overflow-visible so popovers do not get clipped */}
-        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-visible py-1">
+        {/* LEFT / CENTER: All controls in a responsive flex container with no-wrap overflow protection */}
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar py-1 pr-1">
           {/* Back button */}
           <button
             id="btn-back-home"
@@ -253,7 +253,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
           {/* ShareInAir brand logo */}
           <div
             onClick={onBack}
-            className="hidden sm:flex items-center px-1 cursor-pointer group select-none shrink-0"
+            className="hidden lg:flex items-center px-1 cursor-pointer group select-none shrink-0"
             title="ShareInAir Home"
           >
             <ShareInAirLogo size="sm" allowUpload={false} />
@@ -261,7 +261,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
 
           {/* Room Name & Code Badge Pill */}
           <div className="relative shrink-0" ref={roomsDropdownRef}>
-            <div className="bg-slate-900/80 border border-white/20 px-3.5 py-1.5 rounded-full shadow-md backdrop-blur-md flex items-center gap-2">
+            <div className="bg-slate-900/80 border border-white/20 px-3 py-1.5 rounded-full shadow-md backdrop-blur-md flex items-center gap-1.5">
               {isEditingName ? (
                 <form onSubmit={handleSaveName} className="inline-flex items-center gap-1">
                   <input
@@ -272,7 +272,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                     onChange={(e) => setEditedName(e.target.value)}
                     autoFocus
                     onBlur={() => handleSaveName()}
-                    className="px-2 py-0.5 bg-black/50 border border-sky-400 rounded-lg text-xs font-bold text-white placeholder-slate-400 focus:outline-none w-28 sm:w-44"
+                    className="px-2 py-0.5 bg-black/50 border border-sky-400 rounded-lg text-xs font-bold text-white placeholder-slate-400 focus:outline-none w-24 sm:w-36"
                   />
                   <button
                     type="submit"
@@ -302,7 +302,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
                     className="flex items-center gap-1.5 px-1 py-0.5 rounded-lg hover:bg-white/10 active:bg-white/15 transition-all cursor-pointer group min-w-0"
                     title="Click to view all active rooms or switch"
                   >
-                    <span className="text-xs sm:text-sm font-bold text-white truncate group-hover:text-sky-200">
+                    <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[90px] sm:max-w-[120px] lg:max-w-[180px] group-hover:text-sky-200">
                       {roomName || `Room #${roomCode}`}
                     </span>
                     <span className="font-mono text-[11px] sm:text-xs font-black text-sky-400 tracking-wider shrink-0 bg-sky-500/20 px-2 py-0.5 rounded-full border border-sky-400/30">

@@ -976,7 +976,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
             </div>
 
             {/* Responsive Grid of Member Folders */}
-            <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 content-start auto-rows-max scrollbar-thin">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 pb-28 sm:pb-32 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 content-start auto-rows-max scrollbar-thin">
               {allFolders.map((f) => {
                 const isCurrentMe = !f.isHost && currentMember?.id === f.id;
 
@@ -1259,7 +1259,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                 <div
                   id="files-grid-container"
                   onClick={(e) => e.stopPropagation()}
-                  className="flex-1 min-h-0 overflow-y-auto pr-1 pb-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-2 sm:gap-2.5 content-start auto-rows-max scrollbar-thin"
+                  className="flex-1 min-h-0 overflow-y-auto pr-1 pb-28 sm:pb-32 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-2 sm:gap-2.5 content-start auto-rows-max scrollbar-thin"
                   style={{ WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}
                 >
                   <AnimatePresence>
@@ -1530,7 +1530,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                 <div
                   id="files-list-container"
                   onClick={(e) => e.stopPropagation()}
-                  className="flex-1 min-h-0 overflow-y-auto pr-1 pb-6 flex flex-col gap-1.5 scrollbar-thin"
+                  className="flex-1 min-h-0 overflow-y-auto pr-1 pb-28 sm:pb-32 flex flex-col gap-1.5 scrollbar-thin"
                   style={{ WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}
                 >
                   <AnimatePresence>
