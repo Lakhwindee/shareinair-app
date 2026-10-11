@@ -1672,8 +1672,8 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // High-performance direct upload up to 100MB for maximum bandwidth saturation and zero chunk overhead
-  const DIRECT_UPLOAD_LIMIT = 100 * 1024 * 1024;
+  // High-performance direct upload up to 2GB for maximum bandwidth saturation and zero chunk overhead
+  const DIRECT_UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024;
 
   if (file.size <= DIRECT_UPLOAD_LIMIT) {
     try {
