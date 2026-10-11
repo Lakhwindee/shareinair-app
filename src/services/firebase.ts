@@ -1285,16 +1285,18 @@ export async function uploadToFirebaseStorageDirect(
   return new Promise((resolve, reject) => {
     let hasProgressed = false;
     const timeout = setTimeout(() => {
-      if (!hasProgressed) {
+      if (!hasProgressed || lastBytes === 0) {
         try { uploadTask.cancel(); } catch {}
         reject(new Error('Firebase Storage timeout'));
       }
-    }, 30000);
+    }, 1200);
 
     uploadTask.on(
       'state_changed',
       (snapshot) => {
-        hasProgressed = true;
+        if (snapshot.bytesTransferred > 0) {
+          hasProgressed = true;
+        }
         const now = Date.now();
         const dt = (now - lastReport) / 1000;
         if (dt >= 0.2 || snapshot.bytesTransferred === snapshot.totalBytes) {
