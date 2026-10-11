@@ -1672,10 +1672,28 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // High-performance direct upload up to 2GB for maximum bandwidth saturation and zero chunk overhead
-  const DIRECT_UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024;
-
-  if (file.size <= DIRECT_UPLOAD_LIMIT) {
+  // For files larger than 5MB, immediately use multi-worker chunked HTTP upload to bypass serverless payload limits (100MB) on Cloudflare Pages
+  const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
+  if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+    try {
+      const httpFile = await uploadLargeFileInHttpChunks(
+        cleanCode,
+        file,
+        fileId,
+        (pct, loaded, speed) => {
+          onProgress?.(pct, loaded, speed);
+        },
+        { ...uploaderInfo, folderName }
+      );
+      finalDownloadUrl = httpFile.downloadUrl || '';
+      finalStoragePath = httpFile.storagePath || '';
+    } catch (httpErr: any) {
+      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+        throw new Error('Upload cancelled');
+      }
+      throw httpErr;
+    }
+  } else {
     let firebaseSuccess = false;
     try {
       if (cancelledUploads.has(fileId)) {
@@ -1898,26 +1916,6 @@ export async function uploadFileUniversally(
           throw new Error(httpErr?.message || errMsg || 'Upload failed');
         }
       }
-    }
-  } else {
-    // Large file on server: use multi-worker chunked HTTP upload
-    try {
-      const httpFile = await uploadLargeFileInHttpChunks(
-        cleanCode,
-        file,
-        fileId,
-        (pct, loaded, speed) => {
-          onProgress?.(pct, loaded, speed);
-        },
-        { ...uploaderInfo, folderName }
-      );
-      finalDownloadUrl = httpFile.downloadUrl || '';
-      finalStoragePath = httpFile.storagePath || '';
-    } catch (httpErr: any) {
-      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-        throw new Error('Upload cancelled');
-      }
-      throw httpErr;
     }
   }
 
