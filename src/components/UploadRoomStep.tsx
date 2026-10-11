@@ -1300,6 +1300,125 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                       const isMyFile = currentMember && file.uploaderId === currentMember.id;
                       const stats = getTransferStats(file);
 
+                      // EXACT Neon Upload Progress Card Design when file is uploading
+                      if (file.isUploading && !file.error) {
+                        const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
+                        const displayPercent = stats.isFinalizing ? 99 : percentNumber;
+                        const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
+                          ? file.uploadedBytes
+                          : Math.round((file.size * displayPercent) / 100);
+
+                        const radius = 28;
+                        const circumference = 2 * Math.PI * radius;
+                        const strokeDashoffset = circumference * (1 - (stats.isQueued ? 0 : Math.max(2, displayPercent) / 100));
+
+                        return (
+                          <div
+                            key={file.id || `${file.name}_${file.size}`}
+                            id={`file-card-uploading-${file.id}`}
+                            className="relative flex flex-col justify-between bg-[#0d1826] border border-[#1d3148] rounded-[24px] p-3.5 text-white shadow-[0_12px_32px_rgba(0,160,255,0.2)] transition-all overflow-hidden"
+                          >
+                            {/* Top Dark Preview Box */}
+                            <div className="relative w-full bg-[#070d16] rounded-[18px] border border-[#152335] p-4 flex flex-col items-center justify-center min-h-[150px] shadow-inner">
+                              {/* Red Circular Cancel Button Top-Right */}
+                              {onCancelUpload && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCancelUploadTarget({ id: file.id, name: file.name });
+                                  }}
+                                  className="absolute top-3 right-3 w-7 h-7 rounded-full bg-[#ff2d55] hover:bg-rose-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all cursor-pointer z-10"
+                                  title="Cancel Upload"
+                                >
+                                  <X className="w-4 h-4 stroke-[3]" />
+                                </button>
+                              )}
+
+                              {/* Circular Progress Ring in Center */}
+                              <div className="relative flex items-center justify-center my-1">
+                                <svg className="w-[72px] h-[72px] transform -rotate-90">
+                                  <circle
+                                    cx="36"
+                                    cy="36"
+                                    r={radius}
+                                    className="stroke-[#182638]"
+                                    strokeWidth="5.5"
+                                    fill="transparent"
+                                  />
+                                  <circle
+                                    cx="36"
+                                    cy="36"
+                                    r={radius}
+                                    className="stroke-[#00a6ff] transition-all duration-300 ease-out drop-shadow-[0_0_10px_#00a6ff]"
+                                    strokeWidth="5.5"
+                                    strokeDasharray={circumference}
+                                    strokeDashoffset={strokeDashoffset}
+                                    strokeLinecap="round"
+                                    fill="transparent"
+                                  />
+                                </svg>
+                                <span className="absolute text-lg font-black text-white font-mono tracking-tight drop-shadow-md">
+                                  {stats.isQueued ? '0%' : `${displayPercent}%`}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* File Title */}
+                            <h4
+                              className="text-base font-extrabold text-white truncate px-1 my-2.5 tracking-tight drop-shadow-xs"
+                              title={file.name}
+                            >
+                              {file.name}
+                            </h4>
+
+                            {/* Bottom Control Box */}
+                            <div className="p-3 rounded-[18px] bg-[#070d16] border border-[#152335] flex flex-col gap-2.5 w-full box-border overflow-hidden">
+                              {/* Row 1: Size & Percent */}
+                              <div className="flex items-center justify-between text-xs sm:text-sm font-mono leading-tight gap-1 w-full min-w-0">
+                                <span className="font-extrabold text-slate-100 truncate min-w-0">
+                                  {stats.isQueued
+                                    ? 'Waiting...'
+                                    : stats.isFinalizing
+                                    ? 'Finalizing...'
+                                    : `${formatFileSize(uploadedBytesCount)} / ${formatFileSize(file.size)}`}
+                                </span>
+                                <span className="font-black text-[#00a6ff] shrink-0">
+                                  {stats.isQueued ? '0%' : `${displayPercent}%`}
+                                </span>
+                              </div>
+
+                              {/* Row 2: Progress Bar */}
+                              <div className="w-full bg-[#132032] rounded-full h-2.5 overflow-hidden p-[1px] border border-[#1e3046]">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ease-out ${
+                                    stats.isQueued
+                                      ? 'bg-amber-500/50 w-full animate-pulse'
+                                      : stats.isFinalizing
+                                      ? 'bg-gradient-to-r from-[#0062ff] via-[#00a6ff] to-[#00e5ff] w-full animate-pulse'
+                                      : 'bg-gradient-to-r from-[#0062ff] via-[#00a6ff] to-[#00e5ff] shadow-[0_0_12px_#00a6ff]'
+                                  }`}
+                                  style={{ width: stats.isQueued ? '100%' : `${Math.max(2, Math.min(100, displayPercent))}%` }}
+                                />
+                              </div>
+
+                              {/* Row 3: Time Remaining (without lightning icon or speed) */}
+                              <div className="flex items-center justify-end text-xs font-mono text-slate-300 gap-1 w-full min-w-0 pt-0.5">
+                                {!stats.isQueued && !stats.isFinalizing && stats.etaStr ? (
+                                  <span className="text-[#ffcc00] font-black tracking-tight">
+                                    ~{stats.etaStr}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400 font-semibold">
+                                    {stats.isQueued ? 'In Queue...' : stats.isFinalizing ? 'Finalizing...' : 'Uploading...'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
                       return (
                         <div
                           key={file.id || `${file.name}_${file.size}`}
@@ -1438,19 +1557,12 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                     />
                                   </div>
 
-                                  {/* Line 2: Transfer Speed & Time Remaining */}
-                                  {!stats.isQueued && !stats.isFinalizing && (stats.speedStr || stats.etaStr) && (
-                                    <div className="flex items-center justify-between text-[9px] font-mono text-slate-300 gap-1 w-full min-w-0 pt-0.5">
-                                      {stats.speedStr ? (
-                                        <span className="text-emerald-300 font-bold truncate min-w-0">
-                                          ⚡ {stats.speedStr}
-                                        </span>
-                                      ) : <span />}
-                                      {stats.etaStr && (
-                                        <span className="text-amber-300 font-extrabold shrink-0">
-                                          ~{stats.etaStr}
-                                        </span>
-                                      )}
+                                  {/* Line 2: Time Remaining */}
+                                  {!stats.isQueued && !stats.isFinalizing && stats.etaStr && (
+                                    <div className="flex items-center justify-end text-[9px] font-mono text-slate-300 gap-1 w-full min-w-0 pt-0.5">
+                                      <span className="text-amber-300 font-extrabold shrink-0">
+                                        ~{stats.etaStr}
+                                      </span>
                                     </div>
                                   )}
                                 </div>

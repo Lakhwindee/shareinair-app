@@ -1043,7 +1043,7 @@ async function startServer() {
   });
 
   // POST /api/rooms/:code/chunk-upload - Ultra-fast chunked upload with non-blocking async direct offset writes
-  app.post("/api/rooms/:code/chunk-upload", express.raw({ type: "application/octet-stream", limit: "100mb" }), async (req, res) => {
+  app.post("/api/rooms/:code/chunk-upload", express.raw({ type: "*/*", limit: "500mb" }), async (req, res) => {
     try {
       const code = req.params.code.trim().toUpperCase();
       const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
@@ -1094,8 +1094,22 @@ async function startServer() {
         return res.status(400).json({ error: "Empty or invalid chunk body" });
       }
 
+      if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+      }
+
       const sessionKey = `${code}_${fileId}`;
       const inProgressFilePath = path.join(uploadsDir, `temp_${code}_${fileId}.tmp`);
+
+      // Ensure temporary file exists synchronously on disk before fileHandle open
+      if (!fs.existsSync(inProgressFilePath)) {
+        try {
+          const fd = fs.openSync(inProgressFilePath, "w+");
+          fs.closeSync(fd);
+        } catch (e) {
+          console.error("Error creating chunk temp file:", e);
+        }
+      }
 
       let session = activeChunkSessions.get(sessionKey);
       if (!session) {
@@ -1113,11 +1127,6 @@ async function startServer() {
           uploaderColor,
         };
         activeChunkSessions.set(sessionKey, session);
-        if (!fs.existsSync(inProgressFilePath)) {
-          try {
-            fs.writeFileSync(inProgressFilePath, Buffer.alloc(0));
-          } catch {}
-        }
       } else {
         if (!session.folderName && folderName) session.folderName = folderName;
         if (!session.uploaderId && uploaderId) session.uploaderId = uploaderId;
@@ -1128,7 +1137,12 @@ async function startServer() {
 
       // Async Direct-offset write: non-blocking high-speed write directly to kernel page cache
       const targetOffset = !isNaN(headerOffset) ? headerOffset : (chunkIndex * chunkBuffer.length);
-      const fileHandle = await fs.promises.open(inProgressFilePath, "r+");
+      let fileHandle;
+      try {
+        fileHandle = await fs.promises.open(inProgressFilePath, "r+");
+      } catch {
+        fileHandle = await fs.promises.open(inProgressFilePath, "w+");
+      }
       try {
         await fileHandle.write(chunkBuffer, 0, chunkBuffer.length, targetOffset);
       } finally {

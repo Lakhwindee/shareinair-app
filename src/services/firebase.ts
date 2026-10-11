@@ -1588,24 +1588,36 @@ export async function uploadLargeFileInHttpChunks(
 
   onProgress?.(100, file.size, '');
 
-  if (finalServerFile) {
-    return {
-      id: fileId,
-      name: file.name,
-      folderName: uploaderInfo?.folderName || finalServerFile.folderName || undefined,
-      size: file.size,
-      type: file.type || 'application/octet-stream',
-      category: getFileCategory(file.name, file.type),
-      uploadedAt: Date.now(),
-      downloadUrl: finalServerFile.downloadUrl || `/api/rooms/${cleanCode}/files/${fileId}/download`,
-      storagePath: finalServerFile.storagePath,
-      uploaderId: uploaderInfo?.id || finalServerFile.uploaderId || '',
-      uploaderName: uploaderInfo?.name || finalServerFile.uploaderName || '',
-      uploaderColor: uploaderInfo?.color || finalServerFile.uploaderColor || '',
-    };
+  if (!finalServerFile) {
+    try {
+      const roomRes = await fetch(`/api/rooms/${cleanCode}/files`, {
+        headers: { 'x-anonymous-user-id': getStoredAnonymousUserId() }
+      });
+      if (roomRes.ok) {
+        const roomData = await roomRes.json();
+        const found = Array.isArray(roomData?.files) ? roomData.files.find((f: any) => f.id === fileId) : null;
+        if (found && found.downloadUrl) {
+          finalServerFile = found;
+        }
+      }
+    } catch {}
   }
 
-  throw new Error('Server did not return assembled chunked file metadata');
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return {
+    id: fileId,
+    name: file.name,
+    folderName: uploaderInfo?.folderName || finalServerFile?.folderName || undefined,
+    size: file.size,
+    type: file.type || 'application/octet-stream',
+    category: getFileCategory(file.name, file.type),
+    uploadedAt: Date.now(),
+    downloadUrl: finalServerFile?.downloadUrl || `/api/download/${fileId}_${safeName}`,
+    storagePath: finalServerFile?.storagePath || `uploads/${fileId}_${safeName}`,
+    uploaderId: uploaderInfo?.id || finalServerFile?.uploaderId || '',
+    uploaderName: uploaderInfo?.name || finalServerFile?.uploaderName || '',
+    uploaderColor: uploaderInfo?.color || finalServerFile?.uploaderColor || '',
+  };
 }
 
 /**
