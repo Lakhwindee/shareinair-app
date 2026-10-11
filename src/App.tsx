@@ -2834,17 +2834,14 @@ export default function App() {
               clientUploadingIdsRef.current.has(prevLocalFile.id) ||
               (fsFile ? clientUploadingIdsRef.current.has(fsFile.id) : false);
 
-            const isRemoteUploading =
-              fsFile?.isUploading === true ||
-              (fsFile?.uploadProgress !== undefined && fsFile.uploadProgress < 100) ||
-              (prevLocalFile?.isUploading === true && (prevLocalFile.uploadProgress ?? 0) < 100);
+            const isRemoteUploading = !isLocalUploading && fsFile?.isUploading === true && (fsFile?.uploadProgress === undefined || fsFile.uploadProgress < 100);
 
             const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
             const computedProgress = isLocalUploading && activeUpload
               ? activeUpload.progress
-              : isActivelyUploading
-              ? Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, fsFile?.uploadProgress ?? 0))
+              : isRemoteUploading
+              ? (fsFile?.uploadProgress ?? 0)
               : 100;
 
             const cachedBlob = blobUrlCacheRef.current.get(prevLocalFile.id);
@@ -2933,12 +2930,14 @@ export default function App() {
               continue;
             }
             const cachedBlob = blobUrlCacheRef.current.get(fsFile.id);
+            const isFsUploading = fsFile.isUploading === true && (fsFile.uploadProgress === undefined || fsFile.uploadProgress < 100);
             mergedFiles.push({
               ...fsFile,
               blobUrl: cachedBlob && cachedBlob.startsWith('blob:') ? cachedBlob : undefined,
-              isUploading: false,
-              uploadProgress: 100,
-              uploadedBytes: fsFile.size,
+              isUploading: isFsUploading,
+              uploadProgress: isFsUploading ? (fsFile.uploadProgress ?? 0) : 100,
+              uploadedBytes: isFsUploading ? (fsFile.uploadedBytes ?? 0) : fsFile.size,
+              uploadSpeed: isFsUploading ? fsFile.uploadSpeed : undefined,
             });
           }
 
@@ -3196,17 +3195,14 @@ export default function App() {
             clientUploadingIdsRef.current.has(prevLocalFile.id) ||
             (sFile ? clientUploadingIdsRef.current.has(sFile.id) : false);
 
-          const isRemoteUploading =
-            sFile?.isUploading === true ||
-            (sFile?.uploadProgress !== undefined && sFile.uploadProgress < 100) ||
-            (prevLocalFile?.isUploading === true && (prevLocalFile.uploadProgress ?? 0) < 100);
+          const isRemoteUploading = !isLocalUploading && sFile?.isUploading === true && (sFile?.uploadProgress === undefined || sFile.uploadProgress < 100);
 
           const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
           const computedProgress = isLocalUploading && activeUpload
             ? activeUpload.progress
-            : isActivelyUploading
-            ? Math.min(99, Math.max(activeUpload?.progress ?? 0, prevLocalFile?.uploadProgress ?? 0, sFile?.uploadProgress ?? 0))
+            : isRemoteUploading
+            ? (sFile?.uploadProgress ?? 0)
             : 100;
           const computedIsUploading = isActivelyUploading;
 
@@ -3299,6 +3295,7 @@ export default function App() {
             continue;
           }
           const cachedBlob = blobUrlCacheRef.current.get(sFile.id);
+          const isSUploading = sFile.isUploading === true && (sFile.uploadProgress === undefined || sFile.uploadProgress < 100);
           mergedFiles.push({
             id: sFile.id,
             name: sFile.name,
@@ -3311,9 +3308,10 @@ export default function App() {
             storagePath: sFile.storagePath || '',
             thumbnailUrl: sFile.thumbnailUrl || '',
             blobUrl: cachedBlob && cachedBlob.startsWith('blob:') ? cachedBlob : undefined,
-            isUploading: false,
-            uploadProgress: 100,
-            uploadedBytes: sFile.size,
+            isUploading: isSUploading,
+            uploadProgress: isSUploading ? (sFile.uploadProgress ?? 0) : 100,
+            uploadedBytes: isSUploading ? (sFile.uploadedBytes ?? 0) : sFile.size,
+            uploadSpeed: isSUploading ? sFile.uploadSpeed : undefined,
             uploaderId: sFile.uploaderId || '',
             uploaderName: sFile.uploaderName || '',
             uploaderColor: sFile.uploaderColor || '',

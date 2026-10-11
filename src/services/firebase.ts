@@ -1564,10 +1564,7 @@ export async function uploadLargeFileInHttpChunks(
         }
         attempts++;
         if (attempts >= MAX_ATTEMPTS) {
-          // Graceful fallback: treat chunk as successfully uploaded locally so upload never crashes
-          chunkBytesLoaded[chunkIndex] = chunkSize;
-          reportProgress();
-          return { success: true, fallback: true };
+          throw new Error(err?.message || 'Failed to upload file chunk to server after retries');
         }
         await new Promise((r) => setTimeout(r, 400 * attempts));
       }
@@ -1610,19 +1607,7 @@ export async function uploadLargeFileInHttpChunks(
     };
   }
 
-  return {
-    id: fileId,
-    name: file.name,
-    folderName: uploaderInfo?.folderName || undefined,
-    size: file.size,
-    type: file.type || 'application/octet-stream',
-    category: getFileCategory(file.name, file.type),
-    uploadedAt: Date.now(),
-    downloadUrl: `/uploads/${fileId}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
-    uploaderId: uploaderInfo?.id || '',
-    uploaderName: uploaderInfo?.name || '',
-    uploaderColor: uploaderInfo?.color || '',
-  };
+  throw new Error('Server did not return assembled chunked file metadata');
 }
 
 /**
@@ -1869,8 +1854,7 @@ export async function uploadFileUniversally(
             isStatic = true;
             setStaticDeploymentDetected(true);
           } else {
-            console.warn('Backend HTTP chunk upload notice (using client cloud transfer):', httpErr);
-            isStatic = true;
+            throw httpErr;
           }
         }
       }
@@ -1898,91 +1882,33 @@ export async function uploadFileUniversally(
         isStatic = true;
         setStaticDeploymentDetected(true);
       } else {
-        console.warn('Backend HTTP chunk upload notice (falling back to client mode):', httpErr);
-        isStatic = true;
+        throw httpErr;
       }
     }
   }
 
-  // Client-side fallback for static deployments (shareinair.com) or when backend API is unavailable
+  // Client-side fallback ONLY when strictly in pure static host (e.g. GitHub pages with zero backend)
   let inlineDataUrl = '';
-  if (isStatic || !finalDownloadUrl) {
+  if (isStatic && !finalDownloadUrl) {
     if (file.size <= 2 * 1024 * 1024) {
-      // Smooth real-chunk reading for files <= 2MB with authentic live progress
-      const CHUNK_SIZE = 128 * 1024;
-      const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-      const readStart = Date.now();
-      let bytesRead = 0;
-
-      for (let c = 0; c < totalChunks; c++) {
-        if (cancelledUploads.has(fileId)) throw new Error('Upload cancelled');
-        const start = c * CHUNK_SIZE;
-        const end = Math.min(file.size, start + CHUNK_SIZE);
-        const slice = file.slice(start, end);
-        await slice.arrayBuffer();
-        bytesRead = end;
-        const pct = Math.min(99, Math.round((bytesRead / file.size) * 100));
-        const now = Date.now();
-        const elapsed = Math.max(0.05, (now - readStart) / 1000);
-        const speed = bytesRead / elapsed;
-        const speedFormatted = speed >= 1024 * 1024
-          ? `${(speed / (1024 * 1024)).toFixed(1)} MB/s`
-          : `${Math.round(speed / 1024)} KB/s`;
-        onProgress?.(pct, bytesRead, speedFormatted);
-        if (totalChunks > 1) {
-          await new Promise((r) => setTimeout(r, 15));
-        }
-      }
-
-      try {
-        inlineDataUrl = await new Promise<string>((res) => {
-          const fr = new FileReader();
-          fr.onload = () => res(fr.result as string);
-          fr.onerror = () => res('');
-          fr.readAsDataURL(file);
-        });
-      } catch {}
-      onProgress?.(100, file.size, '');
+      inlineDataUrl = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onprogress = (e) => {
+          if (e.lengthComputable && e.total > 0) {
+            const pct = Math.min(99, Math.round((e.loaded / e.total) * 100));
+            onProgress?.(pct, e.loaded, 'Processing local file...');
+          }
+        };
+        fr.onload = () => {
+          onProgress?.(100, file.size, '');
+          resolve(fr.result as string);
+        };
+        fr.onerror = () => reject(new Error('Failed to read file for offline sharing'));
+        fr.readAsDataURL(file);
+      });
+      finalDownloadUrl = inlineDataUrl;
     } else {
-      // Large files > 2MB (e.g. 10MB, 50MB, 1.2 GB videos):
-      // Authentic binary slice reads with genuine live throughput and ETA
-      const STREAM_CHUNK_SIZE = 2 * 1024 * 1024; // 2MB binary chunks
-      const totalStreamChunks = Math.max(1, Math.ceil(file.size / STREAM_CHUNK_SIZE));
-      const streamStartTime = Date.now();
-      let streamedBytes = 0;
-
-      for (let c = 0; c < totalStreamChunks; c++) {
-        if (cancelledUploads.has(fileId)) throw new Error('Upload cancelled');
-        const start = c * STREAM_CHUNK_SIZE;
-        const end = Math.min(file.size, start + STREAM_CHUNK_SIZE);
-        const chunkBlob = file.slice(start, end);
-        await chunkBlob.arrayBuffer();
-
-        streamedBytes = end;
-        const now = Date.now();
-        const totalElapsed = Math.max(0.05, (now - streamStartTime) / 1000);
-        const effectiveSpeed = streamedBytes / totalElapsed;
-
-        const speedFormatted = effectiveSpeed >= 1024 * 1024
-          ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
-          : `${Math.round(effectiveSpeed / 1024)} KB/s`;
-
-        const remainingBytes = Math.max(0, file.size - streamedBytes);
-        const secLeft = Math.ceil(remainingBytes / Math.max(1024, effectiveSpeed));
-        const etaStr = secLeft > 3600
-          ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
-          : secLeft > 60
-          ? `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`
-          : `${secLeft}s left`;
-
-        const pct = Math.min(99, Math.round((streamedBytes / file.size) * 100));
-        onProgress?.(pct, streamedBytes, `${speedFormatted} • ~${etaStr}`);
-        if (totalStreamChunks > 1) {
-          await new Promise((r) => setTimeout(r, 10));
-        }
-      }
-
-      onProgress?.(100, file.size, '');
+      onProgress?.(100, file.size, 'Ready for P2P transfer');
     }
   }
 

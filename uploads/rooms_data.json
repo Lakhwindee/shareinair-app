@@ -3,8 +3,8 @@
     "code": "AIR888",
     "isPaused": false,
     "isEnded": false,
-    "createdAt": 1791720492062,
-    "updatedAt": 1791720492062,
+    "createdAt": 1791725115408,
+    "updatedAt": 1791725115408,
     "files": [
       {
         "id": "demo-doc-1",
@@ -31,9 +31,9 @@
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1791720492062,
+        "joinedAt": 1791725115408,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551461
       }
     ],
     "hostId": "host",
@@ -58,7 +58,7 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -83,7 +83,7 @@
         "isHost": true,
         "joinedAt": 1790854670452,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -109,7 +109,7 @@
         "isHost": true,
         "joinedAt": 1790855278829,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -135,7 +135,7 @@
         "isHost": true,
         "joinedAt": 1791444768141,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -161,7 +161,7 @@
         "isHost": true,
         "joinedAt": 1791585054869,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -190,7 +190,7 @@
         "isHost": true,
         "joinedAt": 1791586014287,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -219,7 +219,7 @@
         "isHost": true,
         "joinedAt": 1791624086591,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "m_mv26w61j_hu7it1h",
@@ -245,7 +245,7 @@
         "isHost": true,
         "joinedAt": 1791625334294,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -305,7 +305,7 @@
         "isHost": true,
         "joinedAt": 1791629614793,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
@@ -360,42 +360,90 @@
         "isHost": true,
         "joinedAt": 1791630189592,
         "canUpload": true,
-        "lastSeen": 1791722689273
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
     "hostName": "Host"
   },
   {
-    "code": "256297",
-    "roomName": "Room #256297",
+    "code": "TEST",
     "isPaused": false,
     "isEnded": false,
     "allowMemberUploads": false,
-    "sessionDurationDays": 1,
-    "isPasswordProtected": false,
-    "roomPassword": "",
-    "createdAt": 1791722689273,
-    "updatedAt": 1791723439680,
-    "lastHostActivityTimestamp": 1791724058932,
-    "files": [],
+    "createdAt": 1791725044886,
+    "updatedAt": 1791725044887,
+    "files": [
+      {
+        "id": "file_1791725044887_7canwlk",
+        "name": "package.json",
+        "size": 1305,
+        "type": "application/octet-stream",
+        "category": "code",
+        "uploadedAt": 1791725044887,
+        "downloadUrl": "/uploads/1791725044881-829604123-package.json",
+        "storagePath": "/app/applet/uploads/1791725044881-829604123-package.json",
+        "thumbnailUrl": "",
+        "uploaderId": "",
+        "uploaderName": "",
+        "uploaderColor": ""
+      }
+    ],
+    "lastHostActivityTimestamp": 1791725044887,
     "members": [
       {
         "id": "host",
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1791722689273,
+        "joinedAt": 1791725044886,
         "canUpload": true,
-        "lastSeen": 1791724058928
+        "lastSeen": 1791725551462
       }
     ],
     "hostId": "host",
-    "hostName": "Host",
-    "deletedFileIds": [
-      "file_1791723431300_uupybl5",
-      "/uploads/1791723433151-477545730-Guitar_Loops.mp3",
-      "/app/applet/uploads/1791723433151-477545730-Guitar_Loops.mp3"
-    ]
+    "hostName": "Host"
+  },
+  {
+    "code": "252650",
+    "roomName": "Test Room",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "createdAt": 1791725551462,
+    "updatedAt": 1791725554778,
+    "lastHostActivityTimestamp": 1791725554778,
+    "files": [
+      {
+        "id": "file_1791725554777_n42hzjl",
+        "name": "package.json",
+        "size": 1305,
+        "type": "application/octet-stream",
+        "category": "code",
+        "uploadedAt": 1791725554778,
+        "downloadUrl": "/uploads/1791725554776-43194354-package.json",
+        "storagePath": "/app/applet/uploads/1791725554776-43194354-package.json",
+        "thumbnailUrl": "",
+        "uploaderId": "",
+        "uploaderName": "",
+        "uploaderColor": ""
+      }
+    ],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791725551462,
+        "canUpload": true,
+        "lastSeen": 1791725551462
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
   }
 ]
