@@ -3915,7 +3915,7 @@ export default function App() {
                             uploadProgress: safeProgress,
                             uploadedBytes: computedBytes,
                             uploadSpeed: effectiveSpeed || f.uploadSpeed,
-                            isUploading: true,
+                            isUploading: safeProgress < 100,
                           };
                         }
                         return f;
@@ -4376,7 +4376,7 @@ export default function App() {
                       uploadProgress: safeProgress,
                       uploadedBytes: computedBytes,
                       uploadSpeed: effectiveSpeed || f.uploadSpeed,
-                      isUploading: true,
+                      isUploading: safeProgress < 100,
                     };
                   }
                   return f;

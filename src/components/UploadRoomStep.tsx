@@ -177,7 +177,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   const uploadingFiles = useMemo(() => {
     return room.files.filter(
       (f) =>
-        (f.isUploading || (f.uploadProgress !== undefined && f.uploadProgress < 100) || (!f.downloadUrl && !f.dataUrl && !f.isChunkedInFirestore)) &&
+        Boolean(f.isUploading && (f.uploadProgress === undefined || f.uploadProgress < 100)) &&
         !f.error
     );
   }, [room.files]);
@@ -1397,7 +1397,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             </div>
 
                             {/* Upload Loading Progress Animation */}
-                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.blobUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
+                            {Boolean(file.isUploading && (file.uploadProgress === undefined || file.uploadProgress < 100) && !file.error) && (() => {
                               const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
                               const displayPercent = stats.isFinalizing ? 99 : percentNumber;
                               const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
@@ -1470,7 +1470,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
 
                           {/* Card Action Buttons: Preview, Delete (Host or Uploader), Download */}
                           <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center justify-between gap-1">
-                            {((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) ? (
+                            {(file.isUploading && (file.uploadProgress === undefined || file.uploadProgress < 100) && !file.error) ? (
                               <div className="w-full py-1 px-2 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-mono text-sky-300 flex items-center justify-between font-medium">
                                 <div className="flex items-center gap-1.5">
                                   {file.uploadSpeed === 'Queued' ? (
@@ -1638,7 +1638,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             )}
 
                             {/* Upload Loading Progress Animation in List Mode */}
-                            {Boolean((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.blobUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) && (() => {
+                            {Boolean(file.isUploading && (file.uploadProgress === undefined || file.uploadProgress < 100) && !file.error) && (() => {
                               const percentNumber = Math.min(100, Math.max(0, Math.round(file.uploadProgress ?? 0)));
                               const displayPercent = stats.isFinalizing ? 99 : percentNumber;
                               const uploadedBytesCount = file.uploadedBytes !== undefined && file.uploadedBytes > 0
@@ -1713,7 +1713,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                             </div>
 
                             <div className="flex items-center gap-1">
-                              {((file.isUploading || (file.uploadProgress !== undefined && file.uploadProgress < 100) || (!file.downloadUrl && !file.dataUrl && !file.isChunkedInFirestore)) && !file.error) ? (
+                              {(file.isUploading && (file.uploadProgress === undefined || file.uploadProgress < 100) && !file.error) ? (
                                 <div className="px-2 py-1 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-mono text-sky-300 flex items-center gap-2 font-medium">
                                   <div className="flex items-center gap-1.5">
                                     {file.uploadSpeed === 'Queued' ? (

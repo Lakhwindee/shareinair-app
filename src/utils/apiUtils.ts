@@ -14,7 +14,6 @@ export function isStaticDeployment(): boolean {
 
   // Explicit static-only SPA hosts with zero backend
   if (
-    hostname.includes('shareinair.com') ||
     hostname.includes('pages.dev') ||
     hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
@@ -45,7 +44,6 @@ export async function checkBackendAvailability(): Promise<boolean> {
 
   const hostname = window.location.hostname.toLowerCase();
   if (
-    hostname.includes('shareinair.com') ||
     hostname.includes('pages.dev') ||
     hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||

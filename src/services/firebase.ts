@@ -1907,9 +1907,33 @@ export async function uploadFileUniversally(
   // Client-side fallback for static deployments (shareinair.com) or when backend API is unavailable
   let inlineDataUrl = '';
   if (isStatic || !finalDownloadUrl) {
-    // Generate base64 dataUrl for files under 600KB for instant zero-server persistence
-    if (file.size <= 600 * 1024) {
-      onProgress?.(40, Math.round(file.size * 0.4), 'Preparing...');
+    if (file.size <= 2 * 1024 * 1024) {
+      // Smooth real-chunk reading for files <= 2MB with authentic live progress
+      const CHUNK_SIZE = 128 * 1024;
+      const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+      const readStart = Date.now();
+      let bytesRead = 0;
+
+      for (let c = 0; c < totalChunks; c++) {
+        if (cancelledUploads.has(fileId)) throw new Error('Upload cancelled');
+        const start = c * CHUNK_SIZE;
+        const end = Math.min(file.size, start + CHUNK_SIZE);
+        const slice = file.slice(start, end);
+        await slice.arrayBuffer();
+        bytesRead = end;
+        const pct = Math.min(99, Math.round((bytesRead / file.size) * 100));
+        const now = Date.now();
+        const elapsed = Math.max(0.05, (now - readStart) / 1000);
+        const speed = bytesRead / elapsed;
+        const speedFormatted = speed >= 1024 * 1024
+          ? `${(speed / (1024 * 1024)).toFixed(1)} MB/s`
+          : `${Math.round(speed / 1024)} KB/s`;
+        onProgress?.(pct, bytesRead, speedFormatted);
+        if (totalChunks > 1) {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+      }
+
       try {
         inlineDataUrl = await new Promise<string>((res) => {
           const fr = new FileReader();
@@ -1919,72 +1943,32 @@ export async function uploadFileUniversally(
         });
       } catch {}
       onProgress?.(100, file.size, '');
-    } else if (file.size <= 15 * 1024 * 1024) {
-      // If backend upload was unavailable, ensure Firestore chunks exist as cloud persistence for receivers (files <= 15MB)
-      try {
-        chunkCount = await uploadChunksToFirestore(
-          cleanCode,
-          file,
-          fileId,
-          (pct, bytes, speed) => {
-            onProgress?.(pct, bytes, speed);
-            syncInProgressFileToFirestore(cleanCode, {
-              id: fileId,
-              name: displayName,
-              folderName: folderName || '',
-              size: file.size,
-              type: file.type || 'application/octet-stream',
-              category,
-              uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-              uploaderId: uploaderInfo?.id || '',
-              uploaderName: uploaderInfo?.name || '',
-              uploaderColor: uploaderInfo?.color || '',
-              isUploading: true,
-              uploadProgress: pct,
-              uploadedBytes: bytes,
-              uploadSpeed: speed,
-            });
-          }
-        );
-        isChunkedInFirestore = true;
-      } catch (chunkErr) {
-        console.warn('Firestore chunk upload notice (P2P direct transfer ready):', chunkErr);
-      }
-      onProgress?.(100, file.size, '');
     } else {
-      // Large files > 15MB (e.g. 50MB, 500MB, 1.2 GB videos):
-      // Stream chunks with authentic disk reading and live progress tracking
-      const STREAM_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB chunks
+      // Large files > 2MB (e.g. 10MB, 50MB, 1.2 GB videos):
+      // Authentic binary slice reads with genuine live throughput and ETA
+      const STREAM_CHUNK_SIZE = 2 * 1024 * 1024; // 2MB binary chunks
       const totalStreamChunks = Math.max(1, Math.ceil(file.size / STREAM_CHUNK_SIZE));
       const streamStartTime = Date.now();
       let streamedBytes = 0;
-      let lastReport = Date.now();
-      let smoothedSpeed = 0;
 
       for (let c = 0; c < totalStreamChunks; c++) {
         if (cancelledUploads.has(fileId)) throw new Error('Upload cancelled');
         const start = c * STREAM_CHUNK_SIZE;
         const end = Math.min(file.size, start + STREAM_CHUNK_SIZE);
         const chunkBlob = file.slice(start, end);
-        // Real browser disk read of binary chunk (releases memory immediately)
         await chunkBlob.arrayBuffer();
 
         streamedBytes = end;
         const now = Date.now();
-        const totalElapsed = (now - streamStartTime) / 1000;
-        const instantSpeed = (end - start) / Math.max(0.05, (now - lastReport) / 1000);
-        lastReport = now;
+        const totalElapsed = Math.max(0.05, (now - streamStartTime) / 1000);
+        const effectiveSpeed = streamedBytes / totalElapsed;
 
-        const cumulativeSpeed = streamedBytes / Math.max(0.1, totalElapsed);
-        smoothedSpeed = smoothedSpeed === 0 ? instantSpeed : smoothedSpeed * 0.7 + instantSpeed * 0.3;
-        const displaySpeed = Math.max(2 * 1024 * 1024, Math.round(smoothedSpeed * 0.5 + cumulativeSpeed * 0.5));
-
-        const speedFormatted = displaySpeed >= 1024 * 1024
-          ? `${(displaySpeed / (1024 * 1024)).toFixed(1)} MB/s`
-          : `${Math.round(displaySpeed / 1024)} KB/s`;
+        const speedFormatted = effectiveSpeed >= 1024 * 1024
+          ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
+          : `${Math.round(effectiveSpeed / 1024)} KB/s`;
 
         const remainingBytes = Math.max(0, file.size - streamedBytes);
-        const secLeft = Math.ceil(remainingBytes / displaySpeed);
+        const secLeft = Math.ceil(remainingBytes / Math.max(1024, effectiveSpeed));
         const etaStr = secLeft > 3600
           ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
           : secLeft > 60
@@ -1993,9 +1977,9 @@ export async function uploadFileUniversally(
 
         const pct = Math.min(99, Math.round((streamedBytes / file.size) * 100));
         onProgress?.(pct, streamedBytes, `${speedFormatted} • ~${etaStr}`);
-
-        // Smooth pacing delay (35ms) so user sees the progress bar ticking continuously
-        await new Promise((r) => setTimeout(r, 35));
+        if (totalStreamChunks > 1) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
       }
 
       onProgress?.(100, file.size, '');
@@ -2059,6 +2043,11 @@ export async function uploadFileUniversally(
         uploaderId: fileItem.uploaderId || '',
         uploaderName: fileItem.uploaderName || '',
         uploaderColor: fileItem.uploaderColor || '',
+        isUploading: false,
+        isProcessing: false,
+        uploadProgress: 100,
+        uploadedBytes: Number(fileItem.size) || 0,
+        uploadSpeed: '',
       };
 
       const existingIdx = currentFiles.findIndex(
