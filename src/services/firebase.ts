@@ -824,6 +824,11 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
         downloadUrl: f.downloadUrl || '',
         storagePath: f.storagePath || '',
         thumbnailUrl: f.thumbnailUrl || '',
+        isUploading: Boolean(f.isUploading),
+        uploadProgress: f.uploadProgress !== undefined ? Number(f.uploadProgress) : (f.isUploading ? 0 : 100),
+        uploadedBytes: f.uploadedBytes !== undefined ? Number(f.uploadedBytes) : 0,
+        uploadSpeed: f.uploadSpeed || '',
+        error: f.error || '',
         isChunkedInFirestore: Boolean(f.isChunkedInFirestore),
         chunkCount: Number(f.chunkCount) || 0,
         uploaderId: f.uploaderId || '',
@@ -1358,23 +1363,17 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // Finely tuned chunking: smaller chunks for files <= 50MB to ensure smooth continuous progress bars without jumping
+  // Ultra-fast chunking for massive files (>100MB to 20GB+): high throughput chunks with parallel worker pipelines
   let HTTP_CHUNK_SIZE = 16 * 1024 * 1024;
-  let CONCURRENCY = 4;
-  if (file.size <= 5 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 512 * 1024; // 512KB chunks
-    CONCURRENCY = 3;
-  } else if (file.size <= 25 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 1 * 1024 * 1024; // 1MB chunks
+  let CONCURRENCY = 6;
+  if (file.size <= 200 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 10 * 1024 * 1024; // 10MB chunks
     CONCURRENCY = 4;
-  } else if (file.size <= 100 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 2 * 1024 * 1024; // 2MB chunks
-    CONCURRENCY = 4;
-  } else if (file.size <= 500 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB chunks
+  } else if (file.size <= 1024 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 20 * 1024 * 1024; // 20MB chunks
     CONCURRENCY = 6;
   } else {
-    // Large files 500MB to 20GB+ (like 1.2 GB): 32MB chunks with 6 concurrent streams
+    // Massive files 1GB to 20GB+: 32MB chunks with 6 parallel streams
     HTTP_CHUNK_SIZE = 32 * 1024 * 1024;
     CONCURRENCY = 6;
   }
@@ -1673,7 +1672,8 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  const DIRECT_UPLOAD_LIMIT = 25 * 1024 * 1024; // 25MB threshold for single direct stream; files >25MB use high-resilience chunked streams
+  // High-performance direct upload up to 100MB for maximum bandwidth saturation and zero chunk overhead
+  const DIRECT_UPLOAD_LIMIT = 100 * 1024 * 1024;
 
   if (file.size <= DIRECT_UPLOAD_LIMIT) {
     try {

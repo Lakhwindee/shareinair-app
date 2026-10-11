@@ -1048,8 +1048,8 @@ async function startServer() {
       const code = req.params.code.trim().toUpperCase();
       const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
 
-      // Rate limit check for chunk uploads: max 240 chunks / minute
-      if (!checkRateLimitGuard('chunk_up_' + clientIp, 240, 60000)) {
+      // Rate limit check for chunk uploads: max 2000 chunks / minute for gigabit throughput
+      if (!checkRateLimitGuard('chunk_up_' + clientIp, 2000, 60000)) {
         return res.status(429).json({ error: "Upload rate limit exceeded. Please wait a moment." });
       }
 
@@ -1343,8 +1343,8 @@ async function startServer() {
     const code = req.params.code.trim().toUpperCase();
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
 
-    // Rate limit check for standard uploads: max 60 requests / minute
-    if (!checkRateLimitGuard('std_up_' + clientIp, 60, 60000)) {
+    // Rate limit check for standard uploads: max 300 requests / minute
+    if (!checkRateLimitGuard('std_up_' + clientIp, 300, 60000)) {
       return res.status(429).json({ error: "Upload rate limit reached. Please wait a moment." });
     }
 

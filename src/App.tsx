@@ -2834,7 +2834,7 @@ export default function App() {
               clientUploadingIdsRef.current.has(prevLocalFile.id) ||
               (fsFile ? clientUploadingIdsRef.current.has(fsFile.id) : false);
 
-            const isRemoteUploading = !isLocalUploading && fsFile?.isUploading === true && (fsFile?.uploadProgress === undefined || fsFile.uploadProgress < 100);
+            const isRemoteUploading = !isLocalUploading && fsFile?.isUploading === true && !fsFile.error;
 
             const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
@@ -3195,7 +3195,7 @@ export default function App() {
             clientUploadingIdsRef.current.has(prevLocalFile.id) ||
             (sFile ? clientUploadingIdsRef.current.has(sFile.id) : false);
 
-          const isRemoteUploading = !isLocalUploading && sFile?.isUploading === true && (sFile?.uploadProgress === undefined || sFile.uploadProgress < 100);
+          const isRemoteUploading = !isLocalUploading && sFile?.isUploading === true && !sFile.error;
 
           const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
@@ -3913,7 +3913,7 @@ export default function App() {
                             uploadProgress: safeProgress,
                             uploadedBytes: computedBytes,
                             uploadSpeed: effectiveSpeed || f.uploadSpeed,
-                            isUploading: safeProgress < 100,
+                            isUploading: true,
                           };
                         }
                         return f;
@@ -4374,7 +4374,7 @@ export default function App() {
                       uploadProgress: safeProgress,
                       uploadedBytes: computedBytes,
                       uploadSpeed: effectiveSpeed || f.uploadSpeed,
-                      isUploading: safeProgress < 100,
+                      isUploading: true,
                     };
                   }
                   return f;

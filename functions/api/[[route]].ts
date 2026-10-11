@@ -176,7 +176,7 @@ export const onRequest = async (context: any): Promise<Response> => {
     const code = uploadMatch[1].toUpperCase();
     try {
       const formData = await request.formData();
-      const file = formData.get('files') as File | null;
+      const file = (formData.get('files') || formData.get('file')) as File | null;
       const fileId = (formData.get('fileId') as string) || `f_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const uploaderId = (formData.get('uploaderId') as string) || '';
       const uploaderName = (formData.get('uploaderName') as string) || '';
@@ -255,6 +255,62 @@ export const onRequest = async (context: any): Promise<Response> => {
         headers: { 'Content-Type': 'application/json', ...corsHeaders() },
       });
     }
+  }
+
+  // 4b. Sync files list: POST /api/rooms/:code/files
+  const filesSyncMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/files$/);
+  if (filesSyncMatch && method === 'POST') {
+    const code = filesSyncMatch[1].toUpperCase();
+    try {
+      const body = await request.json();
+      let room = roomsMap.get(code);
+      if (!room) {
+        room = {
+          code,
+          roomName: `Room #${code}`,
+          isPaused: false,
+          isEnded: false,
+          members: [],
+          files: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        roomsMap.set(code, room);
+      }
+      if (body.files && Array.isArray(body.files)) {
+        const existingIds = new Set(room.files.map((f: any) => f.id));
+        for (const f of body.files) {
+          if (!existingIds.has(f.id)) {
+            room.files.unshift(f);
+          } else {
+            const idx = room.files.findIndex((item: any) => item.id === f.id);
+            if (idx >= 0) room.files[idx] = { ...room.files[idx], ...f };
+          }
+        }
+      }
+      room.updatedAt = Date.now();
+      return new Response(JSON.stringify({ success: true, room }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+      });
+    } catch (e: any) {
+      return new Response(JSON.stringify({ error: e.message || 'Error syncing files' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+      });
+    }
+  }
+
+  // 4c. Chunk Upload Status: GET /api/rooms/:code/chunk-upload-status/:fileId
+  const statusMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/chunk-upload-status\/([A-Za-z0-9_.-]+)$/);
+  if (statusMatch && method === 'GET') {
+    const fileId = statusMatch[2];
+    const chunks = fileChunksMap.get(fileId);
+    const receivedChunks = chunks ? Array.from(chunks.keys()) : [];
+    return new Response(JSON.stringify({ receivedChunks }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+    });
   }
 
   // 5. Chunk Upload: POST /api/rooms/:code/chunk-upload
