@@ -1135,13 +1135,16 @@ async function startServer() {
       }
       session.lastActive = Date.now();
 
-      // Zero-lock, race-free kernel write directly to non-overlapping file offset
+      // Async non-blocking offset write offloaded to libuv background thread pool
       const targetOffset = !isNaN(headerOffset) ? headerOffset : (chunkIndex * chunkBuffer.length);
-      const writeFd = fs.openSync(inProgressFilePath, "r+");
+      let fh: fs.promises.FileHandle | null = null;
       try {
-        fs.writeSync(writeFd, chunkBuffer, 0, chunkBuffer.length, targetOffset);
+        fh = await fs.promises.open(inProgressFilePath, "r+");
+        await fh.write(chunkBuffer, 0, chunkBuffer.length, targetOffset);
       } finally {
-        try { fs.closeSync(writeFd); } catch {}
+        if (fh) {
+          try { await fh.close(); } catch {}
+        }
       }
 
       session.receivedChunks.add(chunkIndex);
