@@ -1702,48 +1702,27 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // Attempt direct Google Cloud Storage Edge CDN upload first for 50-200 MB/s WeTransfer-grade direct speeds
-  let directCloudStorageSuccess = false;
-  try {
-    const directUrl = await uploadToFirebaseStorageDirect(
-      cleanCode,
-      file,
-      fileId,
-      (pct, loaded, speed) => {
-        onProgress?.(pct, loaded, speed);
+  const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
+  if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+    try {
+      const httpFile = await uploadLargeFileInHttpChunks(
+        cleanCode,
+        file,
+        fileId,
+        (pct, loaded, speed) => {
+          onProgress?.(pct, loaded, speed);
+        },
+        { ...uploaderInfo, folderName }
+      );
+      finalDownloadUrl = httpFile.downloadUrl || '';
+      finalStoragePath = httpFile.storagePath || '';
+    } catch (httpErr: any) {
+      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+        throw new Error('Upload cancelled');
       }
-    );
-    if (directUrl) {
-      finalDownloadUrl = directUrl;
-      finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
-      directCloudStorageSuccess = true;
+      throw httpErr;
     }
-  } catch (directErr) {
-    console.debug('Direct Cloud Storage notice, using multi-stream HTTP chunks fallback:', directErr);
-  }
-
-  if (!directCloudStorageSuccess) {
-    const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
-    if (file.size > CHUNK_UPLOAD_THRESHOLD) {
-      try {
-        const httpFile = await uploadLargeFileInHttpChunks(
-          cleanCode,
-          file,
-          fileId,
-          (pct, loaded, speed) => {
-            onProgress?.(pct, loaded, speed);
-          },
-          { ...uploaderInfo, folderName }
-        );
-        finalDownloadUrl = httpFile.downloadUrl || '';
-        finalStoragePath = httpFile.storagePath || '';
-      } catch (httpErr: any) {
-        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-          throw new Error('Upload cancelled');
-        }
-        throw httpErr;
-      }
-    } else {
+  } else {
     let firebaseSuccess = false;
     try {
       if (cancelledUploads.has(fileId)) {
@@ -1968,7 +1947,6 @@ export async function uploadFileUniversally(
       }
     }
   }
-}
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');
