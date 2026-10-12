@@ -1925,6 +1925,19 @@ export default function App() {
         throw new Error(serverData.error || 'This room session has ended.');
       }
 
+      // Handle 404 / Not Found errors from server
+      if (serverData && (serverData.error || serverData.status >= 400)) {
+        if (isReceiverJoin) {
+          if (!firestoreRoom) {
+            throw new Error(serverData.error || 'Room not found. Please verify the 6-digit code or ask the host.');
+          }
+          // Fall back to firestoreRoom if present
+          serverData = null;
+        } else {
+          serverData = null;
+        }
+      }
+
       if (!serverData) {
         // If local server returned 404 or on static deploy, use Firestore state directly
         if (firestoreRoom) {
