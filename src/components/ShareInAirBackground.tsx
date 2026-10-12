@@ -259,12 +259,12 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
       id="shareinair-background-container"
       data-wallpaper-backdrop="true"
       onClick={handleDirectWallpaperClick}
-      className="relative min-h-screen min-h-[100dvh] w-full bg-slate-950 flex flex-col select-none cursor-default text-white"
+      className="relative min-h-screen min-h-[100dvh] w-full bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 sm:bg-slate-950 flex flex-col select-none cursor-default text-white"
     >
       {/* Top Ambient Picture Duration Indicator */}
       <div
         id="wallpaper-duration-progress-bar"
-        className="fixed top-0 left-0 right-0 z-50 h-[2px] bg-white/10 overflow-hidden pointer-events-none"
+        className="fixed top-0 left-0 right-0 z-50 h-[2px] bg-white/10 overflow-hidden pointer-events-none hidden sm:block"
         title={`${Math.round((INTERVAL_MS - (progress / 100) * INTERVAL_MS) / 1000)}s until next wallpaper`}
       >
         <div
@@ -273,12 +273,12 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
         />
       </div>
 
-      {/* Background Image Layer with Smooth Crossfade */}
+      {/* Background Image Layer with Smooth Crossfade (Desktop Only) */}
       <div
         id="wallpaper-click-layer"
         data-wallpaper-backdrop="true"
         onClick={handleDirectWallpaperClick}
-        className="fixed inset-0 z-0 cursor-default overflow-hidden bg-slate-950"
+        className="fixed inset-0 z-0 cursor-default overflow-hidden bg-white sm:bg-slate-950 hidden sm:block"
       >
         <AnimatePresence mode="sync">
           <motion.div
