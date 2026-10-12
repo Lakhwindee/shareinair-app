@@ -1391,15 +1391,12 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // High-performance streaming chunking (8MB-12MB chunks with 6 parallel streams for maximum network utilization)
-  let HTTP_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB optimal chunk size
-  let CONCURRENCY = 6; // 6 parallel worker streams
-  if (file.size <= 50 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
+  // Ultra-high performance streaming chunking (4MB chunks with 8 parallel worker streams for max TCP throughput)
+  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB chunks
+  let CONCURRENCY = 8; // 8 parallel worker streams for zero-idle socket throughput
+  if (file.size <= 20 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 2 * 1024 * 1024;
     CONCURRENCY = 4;
-  } else if (file.size >= 500 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 12 * 1024 * 1024; // 12MB chunks for gigabyte videos
-    CONCURRENCY = 6;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 

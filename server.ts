@@ -1042,14 +1042,14 @@ async function startServer() {
     }
   });
 
-  // POST /api/rooms/:code/chunk-upload - Ultra-fast chunked upload with non-blocking async direct offset writes
-  app.post("/api/rooms/:code/chunk-upload", express.raw({ type: "*/*", limit: "500mb" }), async (req, res) => {
+  // POST /api/rooms/:code/chunk-upload - High-speed zero-copy streaming chunked upload
+  app.post("/api/rooms/:code/chunk-upload", async (req, res) => {
     try {
       const code = req.params.code.trim().toUpperCase();
       const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
 
-      // Rate limit check for chunk uploads: max 2000 chunks / minute for gigabit throughput
-      if (!checkRateLimitGuard('chunk_up_' + clientIp, 2000, 60000)) {
+      // Rate limit check for chunk uploads: max 3000 chunks / minute for gigabit throughput
+      if (!checkRateLimitGuard('chunk_up_' + clientIp, 3000, 60000)) {
         return res.status(429).json({ error: "Upload rate limit exceeded. Please wait a moment." });
       }
 
@@ -1087,11 +1087,6 @@ async function startServer() {
 
       if (room && room.isEnded) {
         return res.status(410).json({ error: "Room session has ended. Cannot upload files.", isEnded: true });
-      }
-
-      const chunkBuffer = req.body as Buffer;
-      if (!chunkBuffer || !Buffer.isBuffer(chunkBuffer)) {
-        return res.status(400).json({ error: "Empty or invalid chunk body" });
       }
 
       if (!fs.existsSync(uploadsDir)) {
@@ -1135,17 +1130,16 @@ async function startServer() {
       }
       session.lastActive = Date.now();
 
-      // Async non-blocking offset write offloaded to libuv background thread pool
-      const targetOffset = !isNaN(headerOffset) ? headerOffset : (chunkIndex * chunkBuffer.length);
-      let fh: fs.promises.FileHandle | null = null;
-      try {
-        fh = await fs.promises.open(inProgressFilePath, "r+");
-        await fh.write(chunkBuffer, 0, chunkBuffer.length, targetOffset);
-      } finally {
-        if (fh) {
-          try { await fh.close(); } catch {}
-        }
-      }
+      // Zero-copy stream pipe directly from HTTP request stream to target file offset
+      const targetOffset = !isNaN(headerOffset) ? headerOffset : (chunkIndex * 4 * 1024 * 1024);
+      const writeStream = fs.createWriteStream(inProgressFilePath, { flags: 'r+', start: targetOffset });
+
+      await new Promise<void>((resolve, reject) => {
+        req.pipe(writeStream);
+        req.on('end', () => resolve());
+        req.on('error', (err) => reject(err));
+        writeStream.on('error', (err) => reject(err));
+      });
 
       session.receivedChunks.add(chunkIndex);
 
