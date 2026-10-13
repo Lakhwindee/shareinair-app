@@ -321,12 +321,22 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
                 <span>Promote / Advertise</span>
               </button>
               <span className="text-white/30">&bull;</span>
-              <button
-                onClick={() => setShowPricing(true)}
-                className="text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <span>Upgrade Plan</span>
-              </button>
+              {typeof window !== 'undefined' && (localStorage.getItem('airshare_is_pro') === 'true' || localStorage.getItem('airshare_plan')) ? (
+                <button
+                  onClick={() => setShowPricing(true)}
+                  className="text-xs font-extrabold text-emerald-400 hover:text-emerald-300 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>{(localStorage.getItem('airshare_plan') || 'Pro').toUpperCase()} Active</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => setShowPricing(true)}
+                  className="text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <span>Upgrade Plan</span>
+                </button>
+              )}
               <span className="text-white/30">&bull;</span>
               {currentUser ? (
                 <button

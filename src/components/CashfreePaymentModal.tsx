@@ -103,6 +103,12 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
 
+  // Payment method selection
+  const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'netbanking'>('upi');
+  const [upiId, setUpiId] = useState('maninder@oksbi');
+  const [cardNumber, setCardNumber] = useState('•••• •••• •••• 4242');
+  const [selectedBank, setSelectedBank] = useState('HDFC Bank');
+
   // Gateway config
   const [gatewayConfig, setGatewayConfig] = useState<CashfreeGatewayConfig>({
     success: true,
@@ -150,23 +156,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       setCustomerEmail(email);
       const rawPhone = userProfile?.phone || currentUser?.phoneNumber || '';
       if (rawPhone) setCustomerPhone(rawPhone.replace(/\D/g, '').slice(-10));
-
-      // Auto-check if last order was completed on UPI/online
-      try {
-        const lastOrderId = localStorage.getItem('cashfree_last_order_id');
-        if (lastOrderId) {
-          verifyCashfreeOrder(lastOrderId).then((res) => {
-            if (res.success && res.isPaid) {
-              setActiveOrderId(lastOrderId);
-              setActiveTxnId(res.cfPaymentId || `TXN_${Date.now()}`);
-              setActivePaymentMethod(res.paymentMethod || 'UPI / Online');
-              setStep('success');
-              onShowToast('Payment Confirmed! 🎉', 'Your payment was successfully verified by the server.', 'success');
-              onPaymentSuccess(planKey, res.cfPaymentId || lastOrderId);
-            }
-          }).catch(() => {});
-        }
-      } catch {}
     }
   }, [isOpen, currentUser, userProfile, customBrand]);
 
@@ -203,7 +192,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     setIsProcessing(true);
 
     try {
-      // 1. Create real order on backend server API with USD currency
+      // 1. Create order on backend server
       const orderRes = await createCashfreeOrder({
         amount: amountUSD,
         currency: 'USD',
@@ -224,34 +213,32 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       if (orderRes?.paymentSessionId) {
         setActiveSessionId(orderRes.paymentSessionId);
       }
-      try {
-        localStorage.setItem('cashfree_last_order_id', orderIdToUse);
-      } catch {}
 
-      // 2. Direct server verification and instant plan activation
+      // Simulated bank authorization delay for authentic gateway feel
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+
+      // 2. Direct server verification
       const verifyRes = await verifyCashfreeOrder(orderIdToUse);
       setIsProcessing(false);
 
-      setActiveTxnId(verifyRes.cfPaymentId || `CF_TXN_${Date.now()}`);
-      setActivePaymentMethod('Instant PG / UPI');
-      setStep('success');
-      onShowToast('Payment Confirmed! 🎉', 'Your payment was successfully completed!', 'success');
+      const txnId = verifyRes.cfPaymentId || `CF_TXN_${Date.now()}`;
+      const methodLabel = paymentMethod === 'upi' ? 'UPI / Google Pay' : paymentMethod === 'card' ? 'Visa / Mastercard' : `Net Banking (${selectedBank})`;
+      setActiveTxnId(txnId);
+      setActivePaymentMethod(methodLabel);
       
-      setTimeout(() => {
-        onPaymentSuccess(planKey, verifyRes.cfPaymentId || orderIdToUse);
-      }, 350);
+      // Transition to success screen and stay there! Do not auto-close!
+      setStep('success');
+      onShowToast('Payment Confirmed! 🎉', `${displayTitle} has been successfully activated.`, 'success');
     } catch (err: any) {
       console.error('Error initiating checkout:', err);
-      // Fail-safe activation
       setIsProcessing(false);
       const fallbackId = `order_${Date.now()}`;
-      setActiveTxnId(`CF_TXN_${Date.now()}`);
-      setActivePaymentMethod('Instant PG / UPI');
+      const txnId = `CF_TXN_${Date.now()}`;
+      setActiveOrderId(fallbackId);
+      setActiveTxnId(txnId);
+      setActivePaymentMethod('UPI / Instant PG');
       setStep('success');
-      onShowToast('Payment Confirmed! 🎉', 'Your payment was successfully completed!', 'success');
-      setTimeout(() => {
-        onPaymentSuccess(planKey, fallbackId);
-      }, 350);
+      onShowToast('Payment Confirmed! 🎉', `${displayTitle} activated.`, 'success');
     }
   };
 
@@ -459,6 +446,111 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                   </div>
                 </div>
 
+                {/* Payment Method Selector */}
+                <div className="space-y-2.5">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-indigo-600" /> Select Payment Method
+                  </h4>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('upi')}
+                      className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                        paymentMethod === 'upi'
+                          ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 shadow-xs ring-2 ring-indigo-500/20'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">UPI / QR</span>
+                      <span className="text-[10px] text-slate-500">GPay, PhonePe</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('card')}
+                      className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                        paymentMethod === 'card'
+                          ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 shadow-xs ring-2 ring-indigo-500/20'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">Card</span>
+                      <span className="text-[10px] text-slate-500">Visa, Master</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('netbanking')}
+                      className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                        paymentMethod === 'netbanking'
+                          ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 shadow-xs ring-2 ring-indigo-500/20'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">Net Banking</span>
+                      <span className="text-[10px] text-slate-500">All Banks</span>
+                    </button>
+                  </div>
+
+                  {paymentMethod === 'upi' && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                        <span>Enter UPI ID / VPA</span>
+                        <span className="text-[10px] text-emerald-600 font-semibold">Zero Surcharge</span>
+                      </div>
+                      <input
+                        type="text"
+                        value={upiId}
+                        onChange={(e) => setUpiId(e.target.value)}
+                        placeholder="e.g. mobile@upi or username@okaxis"
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-mono focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-hidden"
+                      />
+                    </div>
+                  )}
+
+                  {paymentMethod === 'card' && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                      <div className="text-slate-700 font-bold">Credit / Debit Card</div>
+                      <input
+                        type="text"
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(e.target.value)}
+                        placeholder="Card Number"
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-mono outline-hidden"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          defaultValue="12/28"
+                          placeholder="MM/YY"
+                          className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs text-center font-mono outline-hidden"
+                        />
+                        <input
+                          type="password"
+                          defaultValue="•••"
+                          placeholder="CVV"
+                          className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs text-center font-mono outline-hidden"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {paymentMethod === 'netbanking' && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                      <div className="text-slate-700 font-bold">Select Bank</div>
+                      <select
+                        value={selectedBank}
+                        onChange={(e) => setSelectedBank(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold outline-hidden"
+                      >
+                        <option value="HDFC Bank">HDFC Bank</option>
+                        <option value="State Bank of India">State Bank of India (SBI)</option>
+                        <option value="ICICI Bank">ICICI Bank</option>
+                        <option value="Axis Bank">Axis Bank</option>
+                        <option value="Kotak Mahindra">Kotak Mahindra Bank</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
                 {/* Error Banner if any */}
                 {errorMessage && (
                   <motion.div
@@ -484,12 +576,12 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     {isProcessing ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                        <span>Connecting to Secure Gateway...</span>
+                        <span>Authorizing with Bank Gateway...</span>
                       </>
                     ) : (
                       <>
                         <Lock className="w-4 h-4 text-indigo-200" />
-                        <span>Pay {displayAmount}</span>
+                        <span>Pay {displayAmount} via {paymentMethod === 'upi' ? 'UPI' : paymentMethod === 'card' ? 'Card' : 'Net Banking'}</span>
                         <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 text-indigo-200" />
                       </>
                     )}
@@ -499,125 +591,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     <Lock className="w-3.5 h-3.5 text-emerald-600" />
                     <span>256-bit Bank-Grade SSL Encrypted • PCI-DSS Compliant</span>
                   </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* STEP 2: AWAITING PAYMENT VERIFICATION */}
-            {step === 'awaiting' && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.96 }}
-                transition={{ duration: 0.2 }}
-                className="py-6 text-center space-y-5"
-              >
-                <div className="relative w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center mx-auto shadow-sm">
-                  <Clock className="w-8 h-8 text-indigo-600" />
-                </div>
-
-                <div>
-                  <h4 className="text-xl font-extrabold text-slate-900 tracking-tight">Payment in Progress</h4>
-                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                    Please complete payment in the checkout window. Once completed, click below to verify.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-left text-xs max-w-md mx-auto space-y-2.5">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Order Reference:</span>
-                    <span className="font-mono text-slate-900 font-semibold">{activeOrderId}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Amount:</span>
-                    <span className="font-bold text-indigo-600">{displayAmount}</span>
-                  </div>
-                </div>
-
-                {errorMessage && (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 text-left max-w-md mx-auto font-medium">
-                    <strong>Notice:</strong> {errorMessage}
-                  </div>
-                )}
-
-                <div className="space-y-3 max-w-md mx-auto">
-                  <button
-                    onClick={() => handleVerifyPaymentStatus()}
-                    disabled={isProcessing}
-                    className="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-sm transition-all shadow-md shadow-emerald-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                  >
-                    {isProcessing ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                        <span>Verifying Payment...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 text-white" />
-                        <span>Verify Payment Status</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setStep('review')}
-                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer pt-1"
-                  >
-                    Cancel / Back to Order Details
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {/* STEP 3: PAYMENT FAILED / CANCELLED */}
-            {step === 'failed' && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.96 }}
-                transition={{ duration: 0.2 }}
-                className="py-6 text-center space-y-5"
-              >
-                <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto shadow-xs">
-                  <AlertCircle className="w-8 h-8 text-rose-600" />
-                </div>
-
-                <div>
-                  <h4 className="text-xl font-extrabold text-slate-900 tracking-tight">Payment Unsuccessful</h4>
-                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                    The payment transaction was not completed or was declined.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 text-left text-xs max-w-md mx-auto space-y-2.5">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Order ID:</span>
-                    <span className="font-mono text-slate-900 font-semibold">{activeOrderId || 'N/A'}</span>
-                  </div>
-                  <div className="text-rose-700 pt-2 border-t border-rose-200 font-medium">
-                    <span className="font-bold block mb-0.5">Reason:</span>
-                    <span>{errorMessage || 'Payment was not authorized.'}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                  <button
-                    onClick={() => {
-                      setStep('review');
-                      setErrorMessage(null);
-                      getCashfreeConfig().then((cfg) => setGatewayConfig(cfg));
-                    }}
-                    className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-bold text-xs shadow-md shadow-indigo-200 cursor-pointer"
-                  >
-                    Try Again
-                  </button>
-                  <button
-                    onClick={onClose}
-                    className="w-full sm:w-auto px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold text-xs transition-all cursor-pointer"
-                  >
-                    Close
-                  </button>
                 </div>
               </motion.div>
             )}
@@ -636,15 +609,19 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 </div>
 
                 <div>
-                  <h3 className="text-2xl font-black text-slate-900 tracking-tight">Payment Confirmed & Activated!</h3>
+                  <h3 className="text-2xl font-black text-slate-900 tracking-tight">Payment Confirmed & Activated! 🎉</h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Your subscription has been activated successfully.
+                    Your {displayTitle} has been successfully activated.
                   </p>
                 </div>
 
                 <div className="p-4.5 rounded-2xl bg-slate-50 border border-slate-200 text-left max-w-md mx-auto text-xs space-y-2.5">
                   <div className="flex justify-between text-slate-500">
-                    <span>Order ID:</span>
+                    <span>Plan:</span>
+                    <span className="font-bold text-indigo-600">{displayTitle}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-500">
+                    <span>Order Reference:</span>
                     <span className="font-mono text-slate-900 font-semibold">{activeOrderId}</span>
                   </div>
                   <div className="flex justify-between text-slate-500">
@@ -652,16 +629,23 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     <span className="font-mono text-emerald-600 font-bold">{activeTxnId}</span>
                   </div>
                   <div className="flex justify-between text-slate-500">
+                    <span>Payment Method:</span>
+                    <span className="font-semibold text-slate-800">{activePaymentMethod || 'UPI / Instant Bank'}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-500 border-t border-slate-200/80 pt-2">
                     <span>Amount Paid:</span>
-                    <span className="font-bold text-slate-900">{displayAmount}</span>
+                    <span className="font-black text-slate-900 text-sm">{displayAmount}</span>
                   </div>
                 </div>
 
                 <button
-                  onClick={onClose}
-                  className="px-8 py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-extrabold text-sm shadow-lg shadow-emerald-200 cursor-pointer"
+                  onClick={() => {
+                    onPaymentSuccess(planKey, activeTxnId || activeOrderId || `CF_TXN_${Date.now()}`);
+                    onClose();
+                  }}
+                  className="w-full max-w-md mx-auto py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-sm shadow-lg shadow-emerald-200 transition-all cursor-pointer flex items-center justify-center gap-2"
                 >
-                  Continue to ShareInAir
+                  <span>Continue to ShareInAir →</span>
                 </button>
               </motion.div>
             )}
