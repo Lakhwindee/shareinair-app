@@ -176,29 +176,44 @@ export async function getCashfreeOrderStatus(orderId: string): Promise<any> {
 export async function launchCashfreeCheckout(
   paymentSessionId: string,
   mode: 'production' | 'sandbox' = 'production',
-  redirectTarget: '_modal' | '_self' | '_blank' = '_modal'
-): Promise<{ success: boolean; error?: string; cancelled?: boolean }> {
+  redirectTarget: '_modal' | '_self' | '_blank' | HTMLElement = '_modal'
+): Promise<{ success: boolean; error?: string; cancelled?: boolean; redirect?: boolean }> {
   try {
     if (!paymentSessionId) {
       return { success: false, error: 'Cashfree payment session ID is missing.' };
     }
 
     // Initialize official Cashfree JS SDK with the environment returned by backend
-    const cashfree = await loadCashfreeOfficial({ mode });
-    if (!cashfree) {
+    let cashfreeInstance: any = null;
+    try {
+      cashfreeInstance = await loadCashfreeOfficial({ mode });
+    } catch (loadErr: any) {
+      console.warn('[Cashfree] loadCashfreeOfficial fallback to window.Cashfree:', loadErr);
+    }
+
+    if (!cashfreeInstance && typeof window !== 'undefined' && (window as any).Cashfree) {
+      cashfreeInstance = (window as any).Cashfree({ mode });
+    }
+
+    if (!cashfreeInstance) {
       return { success: false, error: 'Failed to load official Cashfree SDK.' };
     }
 
     return new Promise((resolve) => {
       try {
-        cashfree
-          .checkout({
-            paymentSessionId,
-            redirectTarget,
-          })
+        const checkoutOpts: any = {
+          paymentSessionId,
+          redirectTarget,
+          mode,
+        };
+
+        cashfreeInstance
+          .checkout(checkoutOpts)
           .then((result: any) => {
             if (result && result.paymentDetails) {
               resolve({ success: true });
+            } else if (result && result.redirect) {
+              resolve({ success: true, redirect: true });
             } else if (result && result.error) {
               const errMsg = String(result.error.message || '');
               console.warn('[Cashfree SDK] Checkout callback message:', errMsg);

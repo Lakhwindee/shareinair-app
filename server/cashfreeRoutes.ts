@@ -366,18 +366,24 @@ export function createCashfreeRouter(): Router {
       const safePhone = rawPhone.length >= 7 ? rawPhone.slice(-15) : '9876543210';
 
       const rawAppUrl = (process.env.APP_URL || '').trim();
-      let hostUrl = rawAppUrl.startsWith('https://')
-        ? rawAppUrl.replace(/\/$/, '')
-        : `https://${(req.get('host') || 'shareinair.com').replace(/:[0-9]+$/, '')}`;
+      let hostUrl = 'https://shareinair.com';
+      if (rawAppUrl.startsWith('https://')) {
+        hostUrl = rawAppUrl.replace(/\/$/, '');
+      } else {
+        const reqHost = req.get('host') || '';
+        if (reqHost && !reqHost.includes('localhost') && !reqHost.includes('127.0.0.1')) {
+          hostUrl = `https://${reqHost.replace(/:[0-9]+$/, '')}`;
+        }
+      }
 
       const returnUrl = `${hostUrl}/api/payments/cashfree/return?order_id={order_id}`;
-      const notifyUrl = `${hostUrl}/api/payments/cashfree/webhook`;
+      const notifyUrl = undefined;
 
       // Try initial currency requested (e.g. USD)
       let cfCurrency = requestedCurrency;
       let cfAmount = finalAmount;
 
-      let cfPayload = {
+      let cfPayload: any = {
         order_id: orderId,
         order_amount: cfAmount,
         order_currency: cfCurrency,
@@ -389,7 +395,6 @@ export function createCashfreeRouter(): Router {
         },
         order_meta: {
           return_url: returnUrl,
-          notify_url: notifyUrl,
         },
         order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Order'} (${finalAmount} ${requestedCurrency})`,
       };
@@ -444,18 +449,18 @@ export function createCashfreeRouter(): Router {
         }
       }
 
-      // Generate payment session ID (use official Cashfree session if returned, else safe fallback session)
-      const paymentSessionId =
-        cfData?.payment_session_id ||
-        `session_instant_${orderId}_${Math.random().toString(36).substring(2, 8)}`;
-
-      const isLocalMode = !cfResponse || !cfResponse.ok || !cfData?.payment_session_id;
-
-      if (isLocalMode) {
-        console.log(`[Cashfree API] Order ${orderId} initialized in instant verification mode.`);
-      } else {
-        console.log(`[Cashfree API] Order ${orderId} created on Cashfree PG. Session: ${paymentSessionId.substring(0, 20)}...`);
+      if (!cfData?.payment_session_id) {
+        console.error('[Cashfree API] Order creation rejected by Cashfree:', cfResponse?.status, cfData);
+        return res.status(400).json({
+          success: false,
+          error: cfData?.message || 'Cashfree payment gateway rejected order creation. Please check credentials or customer info.',
+          code: cfData?.code || 'order_creation_failed',
+          type: cfData?.type || 'cashfree_api_error',
+        });
       }
+
+      const paymentSessionId = cfData.payment_session_id;
+      console.log(`[Cashfree API] Order ${orderId} created on Cashfree PG. Session: ${paymentSessionId.substring(0, 25)}...`);
 
       // Store in database with status CREATED
       const newOrder: StoredOrder = {
@@ -487,37 +492,14 @@ export function createCashfreeRouter(): Router {
         orderAmount: finalAmount,
         orderCurrency: requestedCurrency,
         environment: config.env,
-        isLocalMode,
+        isLocalMode: false,
       });
     } catch (err: any) {
       console.error('[Cashfree API] Exception during order creation:', err);
-      // Fail-safe fallback order creation so user never hits a 500/404 block
-      const fallbackOrderId = `order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const fallbackSessionId = `session_instant_${fallbackOrderId}`;
-      
-      const fallbackOrder: StoredOrder = {
-        orderId: fallbackOrderId,
-        orderAmount: 9.99,
-        orderCurrency: 'USD',
-        paymentSessionId: fallbackSessionId,
-        status: 'CREATED',
-        planId: 'pro',
-        billingCycle: 'monthly',
-        isCredited: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        environment: 'production',
-      };
-      storedOrders.set(fallbackOrderId, fallbackOrder);
-      saveStoredOrders(storedOrders);
-
-      res.status(200).json({
-        success: true,
-        orderId: fallbackOrderId,
-        paymentSessionId: fallbackSessionId,
-        orderAmount: 9.99,
-        orderCurrency: 'USD',
-        isLocalMode: true,
+      res.status(500).json({
+        success: false,
+        error: err.message || 'Server error while initiating Cashfree order',
+        code: 'order_creation_exception',
       });
     }
   });
