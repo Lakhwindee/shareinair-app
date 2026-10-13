@@ -1395,12 +1395,12 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // Ultra-high performance streaming chunking (8MB chunks with 8 parallel worker streams for max TCP multi-socket throughput)
-  let HTTP_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB optimal chunks for large files
-  let CONCURRENCY = 8; // 8 parallel worker streams for max connection bandwidth
-  if (file.size <= 50 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
-    CONCURRENCY = 6;
+  // Optimized high-throughput streaming chunking (4MB chunks with 4 parallel worker streams for maximum steady TCP throughput)
+  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB standard optimal chunks
+  let CONCURRENCY = 4; // 4 parallel streams (well within browser 6-socket limit, avoids socket starvation and packet loss)
+  if (file.size > 200 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 8 * 1024 * 1024;
+    CONCURRENCY = 4;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
@@ -1726,8 +1726,8 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 10MB), use 8-stream parallel worker chunking for max TCP multi-socket speed
-  const CHUNK_UPLOAD_THRESHOLD = 10 * 1024 * 1024;
+  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 30MB), use multi-stream parallel chunking for max speed
+  const CHUNK_UPLOAD_THRESHOLD = 30 * 1024 * 1024;
   if (file.size > CHUNK_UPLOAD_THRESHOLD) {
     try {
       const httpFile = await uploadLargeFileInHttpChunks(
@@ -1744,97 +1744,11 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.debug('Multi-stream chunk upload notice, auto-routing to direct storage:', httpErr);
+      console.debug('Multi-stream chunk upload notice, falling back to direct stream:', httpErr);
     }
   }
 
-  // Priority 2: Direct Google Cloud Storage Edge CDN upload for standard files or direct storage fallback
-  let firebaseSuccess = false;
-  try {
-    if (cancelledUploads.has(fileId)) {
-      throw new Error('Upload cancelled');
-    }
-
-    const downloadUrl = await uploadToFirebaseStorageDirect(
-      cleanCode,
-      file,
-      fileId,
-      (pct, loaded, speed) => {
-        onProgress?.(pct, loaded, speed);
-      }
-    );
-    if (downloadUrl) {
-      finalDownloadUrl = downloadUrl;
-      finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
-      firebaseSuccess = true;
-
-      const thumbnailUrl = await thumbnailPromise.catch(() => '');
-
-      const fileItem: FileItem = {
-        id: fileId,
-        name: file.name,
-        size: file.size,
-        type: file.type || 'application/octet-stream',
-        category: getFileCategory(file.name, file.type || ''),
-        uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-        downloadUrl: finalDownloadUrl,
-        storagePath: finalStoragePath,
-        thumbnailUrl: thumbnailUrl || '',
-        folderName: folderName || undefined,
-        uploaderId: uploaderInfo?.id || '',
-        uploaderName: uploaderInfo?.name || '',
-        uploaderColor: uploaderInfo?.color || '',
-      };
-
-      // Sync metadata to server / Firestore
-      await fetch(`/api/rooms/${cleanCode}/files`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
-        body: JSON.stringify({ files: [fileItem] }),
-      }).catch(() => {});
-
-      await createOrUpdateRoomInFirestore({
-        code: cleanCode,
-        roomName: `Room #${cleanCode}`,
-        files: [fileItem],
-        members: [],
-        isPaused: false,
-        isEnded: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      }).catch(() => {});
-
-      return fileItem;
-    }
-  } catch (fbErr: any) {
-    if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
-      throw new Error('Upload cancelled');
-    }
-    console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
-  }
-
-  // Priority 2: Fallback to HTTP parallel chunking or multipart server upload if direct storage is unavailable
-  if (!firebaseSuccess) {
-    const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
-    if (file.size > CHUNK_UPLOAD_THRESHOLD) {
-      try {
-        const httpFile = await uploadLargeFileInHttpChunks(
-          cleanCode,
-          file,
-          fileId,
-          (pct, loaded, speed) => {
-            onProgress?.(pct, loaded, speed);
-          },
-          { ...uploaderInfo, folderName }
-        );
-        return httpFile;
-      } catch (httpErr: any) {
-        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-          throw new Error('Upload cancelled');
-        }
-        throw httpErr;
-      }
-    } else {
+  // PRIMARY ROUTE for standard files (<= 30MB): Instant direct multipart upload via high-speed Express endpoint
       try {
         if (cancelledUploads.has(fileId)) {
           throw new Error('Upload cancelled');
@@ -1998,8 +1912,6 @@ export async function uploadFileUniversally(
           throw new Error(httpErr?.message || errMsg || 'Upload failed');
         }
       }
-    }
-  }
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');
