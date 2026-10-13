@@ -155,6 +155,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
     return initialStoredWallpapers.length > 0 ? initialStoredWallpapers[0].id : '';
   });
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
+  const [isUploadingVisual, setIsUploadingVisual] = useState(false);
 
   // ShareInAir Flight & Budget State
   const [selectedFlightId, setSelectedFlightId] = useState<string>(initialDraft?.selectedFlightId || 'flight_7d');
@@ -306,8 +307,6 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
     setImageUrl('');
     onShowToast('Cleared Library', 'Uploaded visuals cleared', 'info');
   };
-
-  const [isUploadingVisual, setIsUploadingVisual] = useState(false);
 
   // Custom File Upload for Wallpaper with 16:9 Screen Fit Auto-Optimizer
   const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

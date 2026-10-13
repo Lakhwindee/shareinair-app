@@ -161,8 +161,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     }
   }, [isOpen, currentUser, userProfile, customBrand]);
 
-  if (!isOpen) return null;
-
   // Determine pricing & display data
   const isCustomCampaign = customAmount !== undefined;
   const planKey = selectedPlanId in PLAN_INFO ? selectedPlanId : 'pro';
@@ -262,7 +260,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
   // Auto-poll payment status while awaiting Cashfree checkout completion
   useEffect(() => {
-    if (step !== 'awaiting' || !activeOrderId) return;
+    if (!isOpen || step !== 'awaiting' || !activeOrderId) return;
 
     let isSubscribed = true;
     const interval = setInterval(async () => {
@@ -285,7 +283,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       isSubscribed = false;
       clearInterval(interval);
     };
-  }, [step, activeOrderId, planKey]);
+  }, [isOpen, step, activeOrderId, planKey]);
 
   // Real Server-Side Verification directly with Cashfree
   const handleVerifyPaymentStatus = async (orderIdToVerify?: string, retries = 1, simulateSuccess = false) => {
@@ -340,6 +338,8 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       }
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <AnimatePresence>
