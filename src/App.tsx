@@ -143,7 +143,8 @@ export default function App() {
   useEffect(() => {
     try {
       const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('payment') === 'success') {
+      const paymentStatus = urlParams.get('payment');
+      if (paymentStatus === 'success') {
         const plan = urlParams.get('plan') || 'pro';
         const orderId = urlParams.get('order_id') || '';
         handleActivatePlan(plan);
@@ -152,10 +153,24 @@ export default function App() {
           `Cashfree transaction ${orderId ? `(${orderId})` : ''} confirmed! Your ${plan.toUpperCase()} plan is now active.`,
           'success'
         );
+      } else if (paymentStatus === 'failed') {
+        const reason = urlParams.get('reason') || 'Payment was declined or failed.';
+        const orderId = urlParams.get('order_id') || '';
+        addToast('Payment Failed', `Cashfree transaction ${orderId ? `(${orderId})` : ''} was not completed: ${reason}`, 'error');
+      } else if (paymentStatus === 'cancelled') {
+        const orderId = urlParams.get('order_id') || '';
+        addToast('Payment Cancelled', `Checkout for order ${orderId ? `(${orderId})` : ''} was cancelled.`, 'info');
+      } else if (paymentStatus === 'pending') {
+        const orderId = urlParams.get('order_id') || '';
+        addToast('Payment Processing', `Order ${orderId ? `(${orderId})` : ''} is being confirmed with Cashfree.`, 'info');
+      }
+
+      if (paymentStatus) {
         const cleanUrl = new URL(window.location.href);
         cleanUrl.searchParams.delete('payment');
         cleanUrl.searchParams.delete('order_id');
         cleanUrl.searchParams.delete('plan');
+        cleanUrl.searchParams.delete('reason');
         window.history.replaceState(null, '', cleanUrl.toString());
       }
     } catch {}

@@ -793,9 +793,24 @@ export function createCashfreeRouter(): Router {
                 stored.paidAt = Date.now();
                 storedOrders.set(orderId, stored);
                 saveStoredOrders(storedOrders);
+                ensureCampaignForOrder(stored);
               }
               const plan = stored?.planId ? `&plan=${encodeURIComponent(stored.planId)}` : '';
               return res.redirect(`/?payment=success&order_id=${encodeURIComponent(orderId)}${plan}`);
+            } else if (cfOrderData.order_status === 'FAILED') {
+              if (stored) {
+                stored.status = 'FAILED';
+                storedOrders.set(orderId, stored);
+                saveStoredOrders(storedOrders);
+              }
+              return res.redirect(`/?payment=failed&order_id=${encodeURIComponent(orderId)}&reason=declined`);
+            } else if (cfOrderData.order_status === 'USER_DROPPED' || cfOrderData.order_status === 'CANCELLED') {
+              if (stored) {
+                stored.status = 'CANCELLED';
+                storedOrders.set(orderId, stored);
+                saveStoredOrders(storedOrders);
+              }
+              return res.redirect(`/?payment=cancelled&order_id=${encodeURIComponent(orderId)}`);
             }
           }
         } catch (e) {

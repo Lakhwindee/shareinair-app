@@ -227,18 +227,19 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       setStep('awaiting');
 
       // 2. Open Official Cashfree Checkout Window
-      console.log('[Cashfree] Launching official checkout window for session:', sessionId);
+      const targetEnv = (orderRes.environment || gatewayConfig.environment || 'production') as 'sandbox' | 'production';
+      console.log(`[Cashfree] Launching official checkout window (${targetEnv}) for session:`, sessionId);
 
       // Method A: Open Official Cashfree Hosted Checkout in a new window/tab
       try {
-        openCashfreeHostedCheckout(sessionId, 'production', '_blank');
+        openCashfreeHostedCheckout(sessionId, targetEnv, '_blank');
       } catch (openErr) {
         console.warn('[Cashfree] Popup open notice:', openErr);
       }
 
       // Method B: Also initialize in-app SDK checkout modal
       try {
-        launchCashfreeCheckout(sessionId, 'production', '_modal')
+        launchCashfreeCheckout(sessionId, targetEnv, '_modal')
           .then((sdkRes) => {
             if (sdkRes && sdkRes.success) {
               handleVerifyPaymentStatus(orderIdToUse, 2);
@@ -360,12 +361,16 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-extrabold text-slate-900 tracking-tight">Secure Payment Checkout</span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>256-Bit SSL</span>
+                  <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    gatewayConfig.environment === 'sandbox'
+                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${gatewayConfig.environment === 'sandbox' ? 'bg-amber-500' : 'bg-emerald-500'} animate-pulse`} />
+                    <span>{gatewayConfig.environment === 'sandbox' ? 'Cashfree Sandbox' : 'Cashfree Live (256-Bit SSL)'}</span>
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 font-medium">PCI-DSS Compliant Encrypted Payment</p>
+                <p className="text-[11px] text-slate-500 font-medium">PCI-DSS Compliant Official Payment Gateway</p>
               </div>
             </div>
 
@@ -691,8 +696,9 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     type="button"
                     onClick={() => {
                       if (activeSessionId) {
-                        openCashfreeHostedCheckout(activeSessionId, 'production', '_blank');
-                        launchCashfreeCheckout(activeSessionId, 'production', '_modal');
+                        const envToUse = gatewayConfig.environment || 'sandbox';
+                        openCashfreeHostedCheckout(activeSessionId, envToUse, '_blank');
+                        launchCashfreeCheckout(activeSessionId, envToUse, '_modal');
                       }
                     }}
                     className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-700 hover:via-violet-700 hover:to-purple-700 text-white font-extrabold text-sm transition-all shadow-lg shadow-indigo-200 hover:shadow-indigo-300 flex items-center justify-center gap-2 cursor-pointer group active:scale-98"
