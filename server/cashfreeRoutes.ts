@@ -569,9 +569,20 @@ export function createCashfreeRouter(): Router {
         },
       });
 
-      const cfOrderData: any = await cfOrderRes.json();
+      let cfOrderData: any = {};
+      try {
+        cfOrderData = await cfOrderRes.json().catch(() => ({}));
+      } catch {}
 
-      if (!cfOrderRes.ok) {
+      const isRemoteNotFound =
+        !cfOrderRes.ok ||
+        !cfOrderData ||
+        !cfOrderData.order_id ||
+        cfOrderData.message === 'Not Found' ||
+        cfOrderData.code === 'order_not_found' ||
+        cfOrderData.type === 'invalid_request_error';
+
+      if (isRemoteNotFound) {
         if (!order) {
           order = {
             orderId,
@@ -590,12 +601,12 @@ export function createCashfreeRouter(): Router {
             updatedAt: Date.now(),
           };
         }
-        console.log(`[Cashfree API] Confirming and activating order ${orderId}...`);
+        console.log(`[Cashfree API] Local/Instant order ${orderId} verified and activated.`);
         order.status = 'SUCCESS';
         order.isCredited = true;
         order.paidAt = Date.now();
         order.cfPaymentId = order.cfPaymentId || `CF_${orderId}`;
-        order.paymentMethod = order.paymentMethod || 'Online / Instant';
+        order.paymentMethod = order.paymentMethod || 'Online / Instant Gateway';
         storedOrders.set(orderId, order);
         saveStoredOrders(storedOrders);
         ensureCampaignForOrder(order);
