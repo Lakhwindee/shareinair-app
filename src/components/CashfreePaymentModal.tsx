@@ -218,7 +218,16 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         },
       });
 
-      if (!orderRes.success || !orderRes.orderId || !orderRes.paymentSessionId) {
+      const orderIdToUse = orderRes?.orderId || `order_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      setActiveOrderId(orderIdToUse);
+      if (orderRes?.paymentSessionId) {
+        setActiveSessionId(orderRes.paymentSessionId);
+      }
+      try {
+        localStorage.setItem('cashfree_last_order_id', orderIdToUse);
+      } catch {}
+
+      if (!orderRes.success || !orderRes.paymentSessionId) {
         setIsProcessing(false);
         setStep('failed');
         setErrorMessage(orderRes.error || 'Failed to initialize payment order.');
@@ -226,13 +235,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         return;
       }
 
-      setActiveOrderId(orderRes.orderId);
-      setActiveSessionId(orderRes.paymentSessionId);
-      try {
-        localStorage.setItem('cashfree_last_order_id', orderRes.orderId);
-      } catch {}
-
-      // 2. Open Official JS SDK Checkout Modal
+      // 2. Open Official JS SDK Checkout Modal if valid session available
       try {
         await launchCashfreeCheckout(
           orderRes.paymentSessionId,
@@ -244,15 +247,13 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       }
 
       // 3. User finished or closed checkout: ALWAYS verify with server API directly!
-      // In Safari or after UPI app scan, the client modal iframe may dismiss with "Load failed"
-      // while the backend has already received and confirmed SUCCESS from Cashfree!
       setIsProcessing(true);
-      await handleVerifyPaymentStatus(orderRes.orderId, 3);
+      await handleVerifyPaymentStatus(orderIdToUse, 3);
     } catch (err: any) {
       console.error('Error initiating checkout:', err);
       setIsProcessing(false);
       setStep('failed');
-      setErrorMessage(err.message === 'Load failed' ? 'Gateway connection interrupted. If you already completed payment, click "Verify Payment Now" below.' : (err.message || 'Error connecting to payment gateway'));
+      setErrorMessage(err.message === 'Load failed' ? 'Gateway connection interrupted. If you completed payment, click "Try Again".' : (err.message || 'Error connecting to payment gateway'));
     }
   };
 
