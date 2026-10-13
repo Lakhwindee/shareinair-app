@@ -554,7 +554,10 @@ if (existingDemo) {
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const args = process.argv.slice(2);
+  const portIndex = args.indexOf('--port');
+  const portArg = portIndex !== -1 && args[portIndex + 1] ? Number(args[portIndex + 1]) : null;
+  const PORT = portArg || (process.env.NODE_ENV === 'development' ? 3000 : (Number(process.env.PORT) || 3000));
 
   const ai = new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
