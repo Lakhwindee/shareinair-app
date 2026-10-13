@@ -1277,8 +1277,12 @@ export async function uploadToFirebaseStorageDirect(
   const fileRef = storageRef(storage, path);
   const uploadTask = uploadBytesResumable(fileRef, file);
 
+  // Instantly report initial zero-delay connection state to UI so progress bar responds immediately (0ms)
+  onProgress?.(0, 0, 'Starting transfer...');
+
   const startTime = Date.now();
-  const speedSamples: Array<{ time: number; bytes: number }> = [];
+  // Seed initial sample at time 0 so speed and ETA calculate immediately on first progress event
+  const speedSamples: Array<{ time: number; bytes: number }> = [{ time: startTime, bytes: 0 }];
 
   return new Promise((resolve, reject) => {
     let inactivityTimer: any = null;
@@ -1309,13 +1313,13 @@ export async function uploadToFirebaseStorageDirect(
         }
 
         let speedStr = '';
-        if (speedSamples.length >= 2) {
+        if (speedSamples.length >= 1) {
           const oldest = speedSamples[0];
-          const timeSpanSec = (now - oldest.time) / 1000;
+          const timeSpanSec = Math.max(0.1, (now - oldest.time) / 1000);
           const bytesSpan = loaded - oldest.bytes;
-          if (timeSpanSec > 0.1 && bytesSpan >= 0) {
+          if (bytesSpan >= 0) {
             const instSpeed = bytesSpan / timeSpanSec;
-            const cumSpeed = loaded / Math.max(0.5, (now - startTime) / 1000);
+            const cumSpeed = loaded / Math.max(0.2, (now - startTime) / 1000);
             const effSpeed = Math.max(instSpeed, cumSpeed);
 
             const speedFormatted =
@@ -1339,7 +1343,7 @@ export async function uploadToFirebaseStorageDirect(
           }
         }
 
-        onProgress?.(pct, loaded, speedStr);
+        onProgress?.(pct, loaded, speedStr || 'Uploading...');
       },
       (error) => {
         if (inactivityTimer) clearTimeout(inactivityTimer);
@@ -1400,6 +1404,9 @@ export async function uploadLargeFileInHttpChunks(
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
+  // Fire instant 0ms progress notification so UI responds immediately without waiting at 0B
+  onProgress?.(0, 0, 'Starting transfer...');
+
   cancelledUploads.delete(fileId);
   if (!activeUploadXhrs.has(fileId)) {
     activeUploadXhrs.set(fileId, new Set());
@@ -1433,7 +1440,8 @@ export async function uploadLargeFileInHttpChunks(
   const uploadStartTime = Date.now();
   let currentSpeedStr = '';
   let highestPercentReported = 0;
-  const speedSamples: Array<{ time: number; bytes: number }> = [];
+  // Seed initial sample at start time so speed calculation starts on first progress event
+  const speedSamples: Array<{ time: number; bytes: number }> = [{ time: uploadStartTime, bytes: 0 }];
 
   const reportProgress = () => {
     const now = Date.now();
@@ -1454,11 +1462,11 @@ export async function uploadLargeFileInHttpChunks(
       speedSamples.shift();
     }
 
-    if (speedSamples.length >= 2) {
+    if (speedSamples.length >= 1) {
       const oldestSample = speedSamples[0];
-      const timeSpanSec = (now - oldestSample.time) / 1000;
+      const timeSpanSec = Math.max(0.1, (now - oldestSample.time) / 1000);
       const bytesSpan = totalLoaded - oldestSample.bytes;
-      if (timeSpanSec > 0.1 && bytesSpan >= 0) {
+      if (bytesSpan >= 0) {
         const instantSpeed = bytesSpan / timeSpanSec;
         const totalElapsedSec = (now - uploadStartTime) / 1000;
         const cumulativeSpeed = totalLoaded / Math.max(0.5, totalElapsedSec);
@@ -1679,11 +1687,11 @@ export async function uploadFileUniversally(
   }
   const category = getFileCategory(displayName, file.type);
 
-  // 1. Generate thumbnail if image
-  let thumbnailUrl = '';
-  if (category === 'image') {
-    thumbnailUrl = await createFastImageThumbnail(file);
-  }
+  // Fire instant 0ms progress notification so UI updates immediately
+  onProgress?.(0, 0, 'Starting transfer...');
+
+  // Start thumbnail generation asynchronously in background without blocking upload initiation
+  const thumbnailPromise = category === 'image' ? createFastImageThumbnail(file) : Promise.resolve('');
 
   // Register in-progress file state immediately in Firestore so all devices/receivers see real-time progress animation
   syncInProgressFileToFirestore(cleanCode, {
@@ -1737,6 +1745,8 @@ export async function uploadFileUniversally(
       finalDownloadUrl = downloadUrl;
       finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
       firebaseSuccess = true;
+
+      const thumbnailUrl = await thumbnailPromise.catch(() => '');
 
       const fileItem: FileItem = {
         id: fileId,
@@ -1807,6 +1817,8 @@ export async function uploadFileUniversally(
         if (cancelledUploads.has(fileId)) {
           throw new Error('Upload cancelled');
         }
+
+        const thumbnailUrl = await thumbnailPromise.catch(() => '');
 
         // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
         const formData = new FormData();
@@ -1980,6 +1992,8 @@ export async function uploadFileUniversally(
 
   const localBlobUrl = typeof window !== 'undefined' ? URL.createObjectURL(file) : '';
 
+  const finalThumbnailUrl = await thumbnailPromise.catch(() => '');
+
   const fileItem: FileItem = {
     id: fileId,
     name: displayName,
@@ -1988,7 +2002,7 @@ export async function uploadFileUniversally(
     type: file.type || 'application/octet-stream',
     category,
     uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-    thumbnailUrl,
+    thumbnailUrl: finalThumbnailUrl,
     downloadUrl: finalDownloadUrl,
     storagePath: finalStoragePath,
     dataUrl: undefined,
