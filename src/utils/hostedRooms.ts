@@ -1,7 +1,7 @@
 import { HostedRoomSummary, Room, FileItem } from '../types';
 import { getRandomRoomName } from './memberUtils';
 
-export const FREE_PLAN_STORAGE_LIMIT_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB (5,368,709,120 bytes)
+export const FREE_PLAN_STORAGE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB Starter Plan Limit
 const HOSTED_ROOMS_KEY = 'airshare_hosted_rooms';
 
 /**

@@ -174,7 +174,7 @@ export function getPlanStorageLimitBytes(plan: string): number {
       return 2 * 1024 * 1024 * 1024 * 1024; // 2 TB
     case 'free':
     default:
-      return 5 * 1024 * 1024 * 1024; // 5 GB
+      return 10 * 1024 * 1024 * 1024; // 10 GB (Starter)
   }
 }
 

@@ -8,7 +8,7 @@ import { motion, AnimatePresence, type Variants } from 'motion/react';
 import { Folder, Loader2, HelpCircle } from 'lucide-react';
 import { FileItem, Room, RoomMember, ToastMessage, HostedRoomSummary, CustomBranding } from './types';
 import { safeFetchJson, isStaticDeployment } from './utils/apiUtils';
-import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFiles } from './utils/fileUtils';
+import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFiles, formatFileSize } from './utils/fileUtils';
 import {
   getHostedRooms,
   saveHostedRoom,
@@ -50,6 +50,7 @@ import {
   upsertUserProfile,
   updateUserProfileDoc,
   syncCurrentUserToServer,
+  getPlanStorageLimitBytes,
 } from './services/firebase';
 import { P2PTransferManager, P2PStatus } from './services/p2pTransfer';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -3746,20 +3747,23 @@ export default function App() {
     const fileList = await processUploadedFiles(rawList);
     if (fileList.length === 0) return;
 
-    // Global 5 GB storage quota check across ALL active rooms for this host
+    // Active plan storage quota check across ALL active rooms for this host
+    const activePlan = userProfile?.plan || (typeof window !== 'undefined' ? localStorage.getItem('airshare_plan') : null) || 'free';
+    const activeLimitBytes = userProfile?.storageLimitBytes || getPlanStorageLimitBytes(activePlan);
+
     const newFilesSize = fileList.reduce((sum, f) => sum + f.size, 0);
     const quota = evaluateStorageQuota(
       newFilesSize,
       hostedRooms,
       activeRoom.code,
       activeRoom.files,
-      FREE_PLAN_STORAGE_LIMIT_BYTES
+      activeLimitBytes
     );
 
-    if (!isAuthenticated && quota.exceeded) {
+    if (quota.exceeded) {
       addToast(
-        '5 GB Storage Limit Exceeded',
-        `Overall 5 GB free plan storage quota reached across all your active rooms. Please delete files or upgrade to Pro.`,
+        'Storage Quota Exceeded',
+        `Your ${activePlan.toUpperCase()} plan storage limit (${formatFileSize(activeLimitBytes)}) has been reached across all active rooms. Please delete files or upgrade your plan.`,
         'error'
       );
       setShowPricingModal(true);
@@ -4702,9 +4706,9 @@ export default function App() {
           <header 
             className="shrink-0 sticky top-0 z-30 pt-2 pb-0 px-3 sm:px-6 w-full max-w-full box-border backdrop-blur-xl relative transition-colors duration-700"
             style={{
-              backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.25)',
-              borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.12)'}`,
-              boxShadow: aiHeaderTheme?.glassGlow || '0 8px 32px rgba(0, 0, 0, 0.2)'
+              backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(255, 255, 255, 0.85)',
+              borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(226, 232, 240, 0.8)'}`,
+              boxShadow: aiHeaderTheme?.glassGlow || '0 4px 20px rgba(0, 0, 0, 0.04)'
             }}
           >
             <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2 pb-2">
@@ -4728,17 +4732,17 @@ export default function App() {
                   <button
                     id="btn-nav-user-account"
                     onClick={navigateToDashboard}
-                    className="text-[11px] font-bold text-white hover:text-sky-300 transition-all flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 shadow-sm backdrop-blur-md cursor-pointer group"
+                    className="text-[11px] font-bold text-slate-800 hover:text-cyan-700 transition-all flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 shadow-xs cursor-pointer group"
                     title="Open Account & Storage Dashboard"
                   >
                     {userProfile?.photoURL || currentUser.photoURL ? (
                       <img
                         src={userProfile?.photoURL || currentUser.photoURL || ''}
                         alt="User"
-                        className="w-4 h-4 rounded-full object-cover border border-sky-400/50"
+                        className="w-4 h-4 rounded-full object-cover border border-cyan-500/40"
                       />
                     ) : (
-                      <div className="w-4 h-4 rounded-full bg-sky-500 text-slate-950 flex items-center justify-center text-[9px] font-black">
+                      <div className="w-4 h-4 rounded-full bg-cyan-600 text-white flex items-center justify-center text-[9px] font-black">
                         {((userProfile?.displayName || currentUser.displayName || currentUser.email || 'U')[0]).toUpperCase()}
                       </div>
                     )}
@@ -4746,7 +4750,7 @@ export default function App() {
                       {userProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0]}
                     </span>
                     {userProfile?.plan && userProfile.plan !== 'free' && (
-                      <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                      <Crown className="w-3 h-3 text-amber-500 shrink-0" />
                     )}
                   </button>
                 )}
@@ -4758,10 +4762,10 @@ export default function App() {
                     window.history.pushState(null, '', '/how-it-works');
                     setViewMode('content');
                   }}
-                  className="text-[11px] font-semibold text-white/90 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/35 hover:bg-black/50 border border-white/20 shadow-sm backdrop-blur-sm cursor-pointer"
+                  className="text-[11px] font-semibold text-slate-800 hover:text-cyan-700 transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 shadow-xs cursor-pointer"
                   title="How ShareInAir Works (Guide)"
                 >
-                  <HelpCircle className="w-3.5 h-3.5 text-sky-400" />
+                  <HelpCircle className="w-3.5 h-3.5 text-cyan-600" />
                   <span className="hidden sm:inline">Guide</span>
                 </button>
               </div>
@@ -4924,7 +4928,7 @@ export default function App() {
                   isReceiver={userRole === 'receiver'}
                   currentMember={currentMember}
                   totalStorageUsed={calculateTotalStorageUsed(hostedRooms)}
-                  maxStorageLimit={FREE_PLAN_STORAGE_LIMIT_BYTES}
+                  maxStorageLimit={getPlanStorageLimitBytes(userProfile?.plan || (typeof window !== 'undefined' ? localStorage.getItem('airshare_plan') : null) || 'free')}
                   hostedRoomsCount={hostedRooms.length}
                   onShowToast={addToast}
                   onToggleMemberUpload={handleToggleSingleMemberUpload}

@@ -141,7 +141,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   isReceiver = false,
   currentMember,
   totalStorageUsed,
-  maxStorageLimit = 5 * 1024 * 1024 * 1024,
+  maxStorageLimit = 10 * 1024 * 1024 * 1024,
   hostedRoomsCount = 1,
   onShowToast,
   onToggleMemberUpload,
@@ -835,7 +835,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
               </span>
               {!isReceiver && totalStorageUsed !== undefined && (
                 <span className="text-[10px] text-slate-400 font-mono border-l border-white/15 pl-1.5">
-                  Total: {formatFileSize(totalStorageUsed)} / 5 GB
+                  Total: {formatFileSize(totalStorageUsed)} / {formatFileSize(maxStorageLimit)}
                 </span>
               )}
             </span>
@@ -1547,14 +1547,14 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                         exit={{ opacity: 0, scale: 0.98 }}
                         transition={{ duration: 0.15 }}
                         onClick={() => setActiveSubFolder(subFolder.name)}
-                        className="group flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-slate-950/45 hover:bg-slate-900/65 backdrop-blur-2xl border border-white/15 hover:border-sky-400/60 text-white transition-all cursor-pointer shadow-sm"
+                        className="group flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-900 transition-all cursor-pointer shadow-xs"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0">
-                            <Folder className="w-3.5 h-3.5 text-amber-400 fill-amber-400/30" />
+                          <div className="w-7 h-7 rounded-lg bg-amber-500/10 border border-amber-400/30 flex items-center justify-center shrink-0">
+                            <Folder className="w-3.5 h-3.5 text-amber-600 fill-amber-500/20" />
                           </div>
-                          <span className="text-xs font-bold text-white truncate">{subFolder.name}</span>
-                          <span className="text-[10px] text-slate-400 font-mono">({subFolder.count} items, {formatFileSize(subFolder.size)})</span>
+                          <span className="text-xs font-bold text-slate-900 truncate">{subFolder.name}</span>
+                          <span className="text-[10px] text-slate-500 font-mono">({subFolder.count} items, {formatFileSize(subFolder.size)})</span>
                         </div>
                         <div className="flex items-center gap-2">
                           {isReceiver && room.allowMemberUploads && selectedMemberFilter === currentMember?.id && (
@@ -1564,13 +1564,13 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                                 e.stopPropagation();
                                 setDeleteTarget({ type: 'subfolder', id: subFolder.name, name: subFolder.name });
                               }}
-                              className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors cursor-pointer"
+                              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                               title="Delete Folder"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-white transition-colors" />
+                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 transition-colors" />
                         </div>
                       </motion.div>
                     ))}
@@ -1587,7 +1587,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                         <div
                           key={file.id || `${file.name}_${file.size}`}
                           id={`file-row-${file.id}`}
-                          className="group flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-white/10 hover:bg-white/15 backdrop-blur-2xl border border-white/20 hover:border-white/40 text-white transition-all shadow-md"
+                          className="group flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-900 transition-all shadow-xs"
                         >
                           {/* Left: Mini icon + File name + Uploader tag */}
                           <div
@@ -1601,11 +1601,11 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
                               <Icon className={`w-3.5 h-3.5 ${meta.color}`} />
                             </div>
 
-                            <span className="text-xs font-semibold text-white truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl group-hover:text-sky-300 transition-colors">
+                            <span className="text-xs font-semibold text-slate-900 truncate max-w-xs sm:max-w-md md:max-w-lg lg:max-w-xl group-hover:text-cyan-600 transition-colors">
                               {file.name}
                             </span>
 
-                            <span className="text-[10px] font-mono font-bold uppercase text-slate-400 px-1 py-0.2 rounded bg-black/40 border border-white/5 shrink-0 hidden sm:inline">
+                            <span className="text-[10px] font-mono font-bold uppercase text-slate-500 px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 shrink-0 hidden sm:inline">
                               .{ext.slice(0, 4)}
                             </span>
 

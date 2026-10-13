@@ -259,7 +259,7 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
       id="shareinair-background-container"
       data-wallpaper-backdrop="true"
       onClick={handleDirectWallpaperClick}
-      className="relative min-h-screen min-h-[100dvh] w-full bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 sm:bg-slate-950 flex flex-col select-none cursor-default text-white"
+      className="relative min-h-screen min-h-[100dvh] w-full bg-gradient-to-br from-slate-50 via-sky-50/20 to-slate-100 flex flex-col select-none cursor-default text-slate-900"
     >
       {/* Top Ambient Picture Duration Indicator */}
       <div
