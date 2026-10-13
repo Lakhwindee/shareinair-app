@@ -22,6 +22,7 @@ export interface CreateOrderParams {
   customerEmail?: string;
   customerPhone?: string;
   notes?: Record<string, string>;
+  environment?: 'sandbox' | 'production';
 }
 
 export interface CreateOrderResponse {

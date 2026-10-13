@@ -103,7 +103,7 @@ export const PLAN_PRICING: Record<string, { name: string; storageBytes: number; 
   },
 };
 
-export function getCashfreeConfig() {
+export function getCashfreeConfig(overrideEnv?: string) {
   const clean = (val?: string) => (val || '').trim().replace(/^["']|["']$/g, '').trim();
   let appId = clean(
     process.env.CASHFREE_APP_ID ||
@@ -120,6 +120,7 @@ export function getCashfreeConfig() {
     secretKey
   );
   let envRaw = clean(
+    overrideEnv ||
     process.env.CASHFREE_ENV ||
     process.env.CASHFREE_ENVIRONMENT
   ).toLowerCase();
@@ -169,7 +170,11 @@ export function getCashfreeConfig() {
 
   // Environment switch: defaults to 'production' if using production key, else sandbox
   let isProduction = false;
-  if (envRaw === 'production' || envRaw === 'prod' || envRaw === 'live') {
+  if (overrideEnv === 'sandbox') {
+    isProduction = false;
+  } else if (overrideEnv === 'production') {
+    isProduction = true;
+  } else if (envRaw === 'production' || envRaw === 'prod' || envRaw === 'live') {
     isProduction = true;
   } else if (envRaw === 'sandbox' || envRaw === 'test' || envRaw === 'dev') {
     isProduction = false;
@@ -319,7 +324,8 @@ export function createCashfreeRouter(): Router {
   // 2. POST /create-order - Create real Cashfree payment order on Cashfree PG API
   router.post('/create-order', async (req: Request, res: Response) => {
     try {
-      const config = getCashfreeConfig();
+      const requestedEnv = req.body.environment ? String(req.body.environment).toLowerCase().trim() : undefined;
+      const config = getCashfreeConfig(requestedEnv);
 
       if (!config.hasKeys) {
         return res.status(400).json({
@@ -514,7 +520,7 @@ export function createCashfreeRouter(): Router {
       }
 
       let order = storedOrders.get(orderId);
-      const config = getCashfreeConfig();
+      const config = getCashfreeConfig(order?.environment || req.body.environment);
 
       let isPaid = false;
       let cfPaymentId = order?.cfPaymentId || '';
