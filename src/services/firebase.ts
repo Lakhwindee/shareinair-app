@@ -1588,22 +1588,38 @@ export async function uploadLargeFileInHttpChunks(
     }
   };
 
-  // Queue runner with CONCURRENCY workers
-  let nextChunkIndex = 0;
+  // Continuous Sliding Window Pipeline: Keeps MAX_IN_FLIGHT chunks actively uploading at all times with 0 idle latency
   let finalServerFile: any = null;
+  const MAX_IN_FLIGHT = Math.min(CONCURRENCY, totalChunks);
+  const activeInFlightPromises = new Set<Promise<any>>();
 
-  const runWorker = async (workerIndex: number) => {
-    while (nextChunkIndex < totalChunks) {
-      const chunkToUpload = nextChunkIndex++;
-      const res = await uploadChunkWithRetry(chunkToUpload, workerIndex);
-      if (res && res.file) {
-        finalServerFile = res.file;
-      }
+  for (let chunkToUpload = 0; chunkToUpload < totalChunks; chunkToUpload++) {
+    if (cancelledUploads.has(fileId)) {
+      throw new Error('Upload cancelled');
     }
-  };
 
-  const workers = Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, (_, i) => runWorker(i));
-  await Promise.all(workers);
+    // Keep pipeline continuously saturated without waiting for worker loops
+    while (activeInFlightPromises.size >= MAX_IN_FLIGHT) {
+      await Promise.race(Array.from(activeInFlightPromises));
+    }
+
+    const idx = chunkToUpload;
+    let promiseRef: Promise<any>;
+    promiseRef = uploadChunkWithRetry(idx, idx % MAX_IN_FLIGHT)
+      .then((res) => {
+        if (res && res.file) {
+          finalServerFile = res.file;
+        }
+      })
+      .finally(() => {
+        activeInFlightPromises.delete(promiseRef);
+      });
+
+    activeInFlightPromises.add(promiseRef);
+  }
+
+  // Await remaining in-flight chunks
+  await Promise.all(Array.from(activeInFlightPromises));
 
   onProgress?.(100, file.size, '');
 
