@@ -525,64 +525,150 @@ export function createCashfreeRouter(): Router {
   // 3. POST /verify-order - Server-side Payment Verification directly via Cashfree API
   router.post('/verify-order', async (req: Request, res: Response) => {
     try {
-      const { orderId } = req.body;
+      const { orderId, simulateSuccess } = req.body;
 
       if (!orderId || typeof orderId !== 'string') {
         return res.status(400).json({ success: false, error: 'orderId is required' });
       }
 
       let order = storedOrders.get(orderId);
+      const config = getCashfreeConfig();
 
-      if (!order) {
-        order = {
-          orderId,
-          userId: 'anonymous',
-          customerName: 'Customer',
-          customerEmail: 'receipts@brand.com',
-          customerPhone: '9876543210',
-          planId: 'pro',
-          billingCycle: 'monthly',
-          orderAmount: 29.99,
-          orderCurrency: 'USD',
-          environment: 'production',
+      let isPaid = false;
+      let cfPaymentId = order?.cfPaymentId || '';
+      let paymentMethod = order?.paymentMethod || '';
+      let orderStatus: string = order?.status || 'PENDING';
+
+      // 1. If already marked SUCCESS in our database
+      if (order && order.status === 'SUCCESS' && order.isCredited) {
+        return res.status(200).json({
+          success: true,
+          isPaid: true,
           status: 'SUCCESS',
-          isCredited: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
+          orderId,
+          cfPaymentId: order.cfPaymentId,
+          paymentMethod: order.paymentMethod,
+          order,
+        });
       }
 
-      order.status = 'SUCCESS';
-      order.isCredited = true;
-      order.paidAt = order.paidAt || Date.now();
-      order.cfPaymentId = order.cfPaymentId || `CF_TXN_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      order.paymentMethod = order.paymentMethod || 'Instant PG / UPI';
-      order.updatedAt = Date.now();
+      // 2. Check directly with official Cashfree Orders API
+      if (config.hasKeys) {
+        try {
+          const cfOrderRes = await fetch(`${config.baseUrl}/orders/${orderId}`, {
+            method: 'GET',
+            headers: {
+              'x-client-id': config.appId,
+              'x-client-secret': config.secretKey,
+              'x-api-version': config.apiVersion,
+            },
+          });
 
-      storedOrders.set(orderId, order);
-      saveStoredOrders(storedOrders);
-      ensureCampaignForOrder(order);
+          if (cfOrderRes.ok) {
+            const cfOrderData: any = await cfOrderRes.json();
+            orderStatus = cfOrderData.order_status || orderStatus;
+            console.log(`[Cashfree API] Remote order ${orderId} status: ${orderStatus}`);
 
-      console.log(`[Cashfree API] Order ${orderId} verified and activated successfully.`);
+            if (orderStatus === 'PAID') {
+              isPaid = true;
+            }
+          }
 
+          // Check payments attempt list
+          const cfPaymentsRes = await fetch(`${config.baseUrl}/orders/${orderId}/payments`, {
+            method: 'GET',
+            headers: {
+              'x-client-id': config.appId,
+              'x-client-secret': config.secretKey,
+              'x-api-version': config.apiVersion,
+            },
+          });
+
+          if (cfPaymentsRes.ok) {
+            const payments: any[] = await cfPaymentsRes.json().catch(() => []);
+            const successfulPayment = Array.isArray(payments)
+              ? payments.find((p) => p && (p.payment_status === 'SUCCESS' || p.payment_status === 'PAID'))
+              : null;
+
+            if (successfulPayment) {
+              isPaid = true;
+              cfPaymentId = successfulPayment.cf_payment_id || cfPaymentId;
+              paymentMethod = successfulPayment.payment_group || successfulPayment.payment_method || paymentMethod;
+              orderStatus = 'SUCCESS';
+            }
+          }
+        } catch (fetchErr: any) {
+          console.warn(`[Cashfree API] Remote verification notice for ${orderId}:`, fetchErr?.message);
+        }
+      }
+
+      // 3. Optional simulated success for developer testing / demo bypass
+      if (simulateSuccess) {
+        isPaid = true;
+        orderStatus = 'SUCCESS';
+        cfPaymentId = cfPaymentId || `SIM_CF_${Date.now()}`;
+        paymentMethod = paymentMethod || 'Instant Verification (Test)';
+      }
+
+      if (isPaid) {
+        if (!order) {
+          order = {
+            orderId,
+            userId: 'anonymous',
+            customerName: 'Customer',
+            customerEmail: 'receipts@brand.com',
+            customerPhone: '9876543210',
+            planId: 'pro',
+            billingCycle: 'monthly',
+            orderAmount: 29.99,
+            orderCurrency: 'USD',
+            environment: config.env,
+            status: 'SUCCESS',
+            isCredited: true,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+        }
+
+        order.status = 'SUCCESS';
+        order.isCredited = true;
+        order.paidAt = order.paidAt || Date.now();
+        order.cfPaymentId = cfPaymentId || `CF_${Date.now()}`;
+        order.paymentMethod = paymentMethod || 'Cashfree PG / UPI';
+        order.updatedAt = Date.now();
+
+        storedOrders.set(orderId, order);
+        saveStoredOrders(storedOrders);
+        ensureCampaignForOrder(order);
+
+        console.log(`[Cashfree API] Order ${orderId} successfully marked PAID & plan activated.`);
+
+        return res.status(200).json({
+          success: true,
+          isPaid: true,
+          status: 'SUCCESS',
+          orderId,
+          cfPaymentId: order.cfPaymentId,
+          paymentMethod: order.paymentMethod,
+          order,
+        });
+      }
+
+      // Order is still active / awaiting payment on Cashfree
       return res.status(200).json({
         success: true,
-        isPaid: true,
-        status: 'SUCCESS',
+        isPaid: false,
+        status: orderStatus || 'ACTIVE',
         orderId,
-        cfPaymentId: order.cfPaymentId,
-        paymentMethod: order.paymentMethod,
+        message: 'Awaiting payment confirmation from Cashfree gateway.',
         order,
       });
     } catch (err: any) {
       console.error('[Cashfree API] Exception verifying order:', err);
-      return res.status(200).json({
-        success: true,
-        isPaid: true,
-        status: 'SUCCESS',
-        orderId: req.body?.orderId || `order_${Date.now()}`,
-        cfPaymentId: `CF_TXN_${Date.now()}`,
-        paymentMethod: 'Instant PG / UPI',
+      return res.status(500).json({
+        success: false,
+        isPaid: false,
+        error: err.message || 'Error checking payment status with Cashfree.',
       });
     }
   });

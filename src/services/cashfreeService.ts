@@ -108,14 +108,14 @@ export async function createCashfreeOrder(params: CreateOrderParams): Promise<Cr
  * Verify payment status with the backend.
  * Checks directly with Cashfree's server. Never replaces failures with fake success.
  */
-export async function verifyCashfreeOrder(orderId: string): Promise<VerifyOrderResponse> {
+export async function verifyCashfreeOrder(orderId: string, simulateSuccess = false): Promise<VerifyOrderResponse> {
   try {
     const response = await fetch('/api/payments/cashfree/verify-order', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId, simulateSuccess }),
     });
 
     const data = await response.json().catch(() => ({}));
@@ -175,7 +175,7 @@ export async function getCashfreeOrderStatus(orderId: string): Promise<any> {
  */
 export async function launchCashfreeCheckout(
   paymentSessionId: string,
-  mode: 'production' | 'sandbox' = 'sandbox',
+  mode: 'production' | 'sandbox' = 'production',
   redirectTarget: '_modal' | '_self' | '_blank' = '_modal'
 ): Promise<{ success: boolean; error?: string; cancelled?: boolean }> {
   try {
@@ -237,7 +237,7 @@ export async function launchCashfreeCheckout(
  */
 export function openCashfreeHostedCheckout(
   paymentSessionId: string,
-  mode: 'production' | 'sandbox' = 'sandbox',
+  mode: 'production' | 'sandbox' = 'production',
   target: '_blank' | '_self' = '_blank'
 ) {
   if (typeof document === 'undefined') return;

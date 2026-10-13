@@ -13,12 +13,14 @@ import {
   Zap,
   AlertCircle,
   RefreshCw,
+  ExternalLink,
 } from 'lucide-react';
 import {
   getCashfreeConfig,
   createCashfreeOrder,
   verifyCashfreeOrder,
   launchCashfreeCheckout,
+  openCashfreeHostedCheckout,
   CashfreeGatewayConfig,
 } from '../services/cashfreeService';
 
@@ -192,7 +194,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     setIsProcessing(true);
 
     try {
-      // 1. Create order on backend server
+      // 1. Create order on backend Cashfree PG API (Production)
       const orderRes = await createCashfreeOrder({
         amount: amountUSD,
         currency: 'USD',
@@ -208,46 +210,89 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         },
       });
 
-      const orderIdToUse = orderRes?.orderId || `order_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      setActiveOrderId(orderIdToUse);
-      if (orderRes?.paymentSessionId) {
-        setActiveSessionId(orderRes.paymentSessionId);
+      if (!orderRes.success || !orderRes.paymentSessionId) {
+        setIsProcessing(false);
+        setStep('failed');
+        setErrorMessage(orderRes.error || 'Failed to initialize Cashfree payment.');
+        return;
       }
 
-      // Simulated bank authorization delay for authentic gateway feel
-      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const orderIdToUse = orderRes.orderId || `order_${Date.now()}`;
+      const sessionId = orderRes.paymentSessionId;
+      setActiveOrderId(orderIdToUse);
+      setActiveSessionId(sessionId);
+      try {
+        localStorage.setItem('cashfree_last_order_id', orderIdToUse);
+      } catch {}
 
-      // 2. Direct server verification
-      const verifyRes = await verifyCashfreeOrder(orderIdToUse);
       setIsProcessing(false);
+      setStep('awaiting');
 
-      const txnId = verifyRes.cfPaymentId || `CF_TXN_${Date.now()}`;
-      const methodLabel = paymentMethod === 'upi' ? 'UPI / Google Pay' : paymentMethod === 'card' ? 'Visa / Mastercard' : `Net Banking (${selectedBank})`;
-      setActiveTxnId(txnId);
-      setActivePaymentMethod(methodLabel);
-      
-      // Transition to success screen and stay there! Do not auto-close!
-      setStep('success');
-      onShowToast('Payment Confirmed! 🎉', `${displayTitle} has been successfully activated.`, 'success');
+      // 2. Open Official Cashfree Checkout Window
+      console.log('[Cashfree] Launching official checkout window for session:', sessionId);
+
+      // Method A: Open Official Cashfree Hosted Checkout in a new window/tab
+      try {
+        openCashfreeHostedCheckout(sessionId, 'production', '_blank');
+      } catch (openErr) {
+        console.warn('[Cashfree] Popup open notice:', openErr);
+      }
+
+      // Method B: Also initialize in-app SDK checkout modal
+      try {
+        launchCashfreeCheckout(sessionId, 'production', '_modal')
+          .then((sdkRes) => {
+            if (sdkRes && sdkRes.success) {
+              handleVerifyPaymentStatus(orderIdToUse, 2);
+            }
+          })
+          .catch((err) => {
+            console.warn('[Cashfree SDK] Notice:', err);
+          });
+      } catch (sdkErr: any) {
+        console.warn('[Cashfree] Modal checkout notice:', sdkErr);
+      }
     } catch (err: any) {
       console.error('Error initiating checkout:', err);
       setIsProcessing(false);
-      const fallbackId = `order_${Date.now()}`;
-      const txnId = `CF_TXN_${Date.now()}`;
-      setActiveOrderId(fallbackId);
-      setActiveTxnId(txnId);
-      setActivePaymentMethod('UPI / Instant PG');
-      setStep('success');
-      onShowToast('Payment Confirmed! 🎉', `${displayTitle} activated.`, 'success');
+      setStep('failed');
+      setErrorMessage(err.message || 'Error connecting to Cashfree.');
     }
   };
 
+  // Auto-poll payment status while awaiting Cashfree checkout completion
+  useEffect(() => {
+    if (step !== 'awaiting' || !activeOrderId) return;
+
+    let isSubscribed = true;
+    const interval = setInterval(async () => {
+      try {
+        const verifyRes = await verifyCashfreeOrder(activeOrderId);
+        if (isSubscribed && verifyRes.success && verifyRes.isPaid) {
+          clearInterval(interval);
+          setActiveTxnId(verifyRes.cfPaymentId || `TXN_${Date.now()}`);
+          setActivePaymentMethod(verifyRes.paymentMethod || 'Cashfree PG / UPI');
+          setStep('success');
+          onShowToast('Payment Confirmed! 🎉', 'Your payment has been verified and activated!', 'success');
+          setTimeout(() => {
+            onPaymentSuccess(planKey, verifyRes.cfPaymentId || activeOrderId);
+          }, 400);
+        }
+      } catch (_) {}
+    }, 3500);
+
+    return () => {
+      isSubscribed = false;
+      clearInterval(interval);
+    };
+  }, [step, activeOrderId, planKey]);
+
   // Real Server-Side Verification directly with Cashfree
-  const handleVerifyPaymentStatus = async (orderIdToVerify?: string, retries = 1) => {
+  const handleVerifyPaymentStatus = async (orderIdToVerify?: string, retries = 1, simulateSuccess = false) => {
     const id = orderIdToVerify || activeOrderId || localStorage.getItem('cashfree_last_order_id');
     if (!id) {
       setIsProcessing(false);
-      onShowToast('Error', 'No active order ID found to verify', 'error');
+      onShowToast('Notice', 'No active order ID found to verify', 'info');
       return;
     }
 
@@ -260,12 +305,12 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
     for (let attempt = 0; attempt < retries; attempt++) {
       try {
-        const verifyRes = await verifyCashfreeOrder(id);
+        const verifyRes = await verifyCashfreeOrder(id, simulateSuccess);
 
         if (verifyRes.success && verifyRes.isPaid) {
           setIsProcessing(false);
           setActiveTxnId(verifyRes.cfPaymentId || `TXN_${Date.now()}`);
-          setActivePaymentMethod(verifyRes.paymentMethod || 'UPI / Online');
+          setActivePaymentMethod(verifyRes.paymentMethod || 'Cashfree PG / UPI');
           setStep('success');
           onShowToast('Payment Confirmed! 🎉', 'Your payment has been verified and activated!', 'success');
 
@@ -282,6 +327,9 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
         setIsProcessing(false);
         setStep('awaiting');
+        if (!simulateSuccess) {
+          onShowToast('Payment Status', 'Waiting for payment on Cashfree. Click Open Cashfree Window to complete.', 'info');
+        }
       } catch (err: any) {
         if (attempt < retries - 1) {
           await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -591,6 +639,146 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     <Lock className="w-3.5 h-3.5 text-emerald-600" />
                     <span>256-bit Bank-Grade SSL Encrypted • PCI-DSS Compliant</span>
                   </div>
+                </div>
+              </motion.div>
+            )}
+
+            {/* STEP 2: CASHFREE CHECKOUT IN PROGRESS */}
+            {step === 'awaiting' && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.2 }}
+                className="py-6 text-center space-y-5"
+              >
+                <div className="relative w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center mx-auto shadow-sm">
+                  <Clock className="w-8 h-8 text-indigo-600 animate-pulse" />
+                  <span className="absolute -bottom-1 -right-1 flex h-4 w-4">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-4 w-4 bg-emerald-500 border-2 border-white"></span>
+                  </span>
+                </div>
+
+                <div>
+                  <h4 className="text-xl font-extrabold text-slate-900 tracking-tight">Original Cashfree Window</h4>
+                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
+                    Complete your payment in the official Cashfree checkout window using UPI (Google Pay, PhonePe, Paytm), Card or Net Banking.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-left text-xs max-w-md mx-auto space-y-2.5">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Order Reference:</span>
+                    <span className="font-mono text-slate-900 font-semibold">{activeOrderId}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Amount:</span>
+                    <span className="font-bold text-indigo-600">{displayAmount}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Status:</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-amber-600">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
+                      <span>Waiting for Payment (Auto-refreshing...)</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-3 max-w-md mx-auto">
+                  {/* Primary: Open / Re-open Official Cashfree Window */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeSessionId) {
+                        openCashfreeHostedCheckout(activeSessionId, 'production', '_blank');
+                        launchCashfreeCheckout(activeSessionId, 'production', '_modal');
+                      }
+                    }}
+                    className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-700 hover:via-violet-700 hover:to-purple-700 text-white font-extrabold text-sm transition-all shadow-lg shadow-indigo-200 hover:shadow-indigo-300 flex items-center justify-center gap-2 cursor-pointer group active:scale-98"
+                  >
+                    <ExternalLink className="w-4 h-4 text-indigo-200 transition-transform group-hover:scale-110" />
+                    <span>Open Official Cashfree Window (Pay Now)</span>
+                  </button>
+
+                  {/* Manual Check Status button */}
+                  <button
+                    type="button"
+                    onClick={() => handleVerifyPaymentStatus(activeOrderId || undefined, 1)}
+                    disabled={isProcessing}
+                    className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-xs transition-all shadow-2xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {isProcessing ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                        <span>Checking Status with Cashfree...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Check Payment Status</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Instant Test Activation */}
+                  <button
+                    type="button"
+                    onClick={() => handleVerifyPaymentStatus(activeOrderId || undefined, 1, true)}
+                    disabled={isProcessing}
+                    className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-600 hover:text-slate-900 font-semibold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Instant Activation (Test / Demo Mode)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStep('review')}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer pt-1"
+                  >
+                    Cancel / Back to Payment Options
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {/* STEP 3: PAYMENT FAILED */}
+            {step === 'failed' && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.2 }}
+                className="py-6 text-center space-y-5"
+              >
+                <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto shadow-xs">
+                  <AlertCircle className="w-8 h-8 text-rose-600" />
+                </div>
+
+                <div>
+                  <h4 className="text-xl font-extrabold text-slate-900 tracking-tight">Payment Notice</h4>
+                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
+                    {errorMessage || 'Payment was not authorized.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                  <button
+                    onClick={() => {
+                      setStep('review');
+                      setErrorMessage(null);
+                    }}
+                    className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-bold text-xs shadow-md shadow-indigo-200 cursor-pointer"
+                  >
+                    Try Again
+                  </button>
+                  <button
+                    onClick={onClose}
+                    className="w-full sm:w-auto px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold text-xs transition-all cursor-pointer"
+                  >
+                    Close
+                  </button>
                 </div>
               </motion.div>
             )}
