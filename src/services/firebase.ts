@@ -1285,11 +1285,11 @@ export async function uploadToFirebaseStorageDirect(
 
     const resetInactivityTimer = () => {
       if (inactivityTimer) clearTimeout(inactivityTimer);
-      // Allow 2.5 seconds max for direct Firebase Storage handshake; failover quickly to ultra-fast server chunks if inactive
+      // Allow 30 seconds for Google Cloud Storage preflight and edge CDN resumable stream session
       inactivityTimer = setTimeout(() => {
         try { uploadTask.cancel(); } catch {}
         reject(new Error('Firebase Storage upload connection stalled'));
-      }, 2500);
+      }, 30000);
     };
 
     resetInactivityTimer();
@@ -1718,88 +1718,91 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
-  if (file.size > CHUNK_UPLOAD_THRESHOLD) {
-    try {
-      const httpFile = await uploadLargeFileInHttpChunks(
-        cleanCode,
-        file,
-        fileId,
-        (pct, loaded, speed) => {
-          onProgress?.(pct, loaded, speed);
-        },
-        { ...uploaderInfo, folderName }
-      );
-      finalDownloadUrl = httpFile.downloadUrl || '';
-      finalStoragePath = httpFile.storagePath || '';
-    } catch (httpErr: any) {
-      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-        throw new Error('Upload cancelled');
-      }
-      throw httpErr;
+  // Priority 1: Direct Google Cloud Storage Edge CDN upload (50-100 MB/s WeTransfer-grade direct speed on live domains like shareinair.com)
+  let firebaseSuccess = false;
+  try {
+    if (cancelledUploads.has(fileId)) {
+      throw new Error('Upload cancelled');
     }
-  } else {
-    let firebaseSuccess = false;
-    try {
-      if (cancelledUploads.has(fileId)) {
-        throw new Error('Upload cancelled');
-      }
 
-      const downloadUrl = await uploadToFirebaseStorageDirect(
-        cleanCode,
-        file,
-        fileId,
-        (pct, loaded, speed) => {
-          onProgress?.(pct, loaded, speed);
+    const downloadUrl = await uploadToFirebaseStorageDirect(
+      cleanCode,
+      file,
+      fileId,
+      (pct, loaded, speed) => {
+        onProgress?.(pct, loaded, speed);
+      }
+    );
+    if (downloadUrl) {
+      finalDownloadUrl = downloadUrl;
+      finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
+      firebaseSuccess = true;
+
+      const fileItem: FileItem = {
+        id: fileId,
+        name: file.name,
+        size: file.size,
+        type: file.type || 'application/octet-stream',
+        category: getFileCategory(file.name, file.type || ''),
+        uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+        downloadUrl: finalDownloadUrl,
+        storagePath: finalStoragePath,
+        thumbnailUrl: thumbnailUrl || '',
+        folderName: folderName || undefined,
+        uploaderId: uploaderInfo?.id || '',
+        uploaderName: uploaderInfo?.name || '',
+        uploaderColor: uploaderInfo?.color || '',
+      };
+
+      // Sync metadata to server / Firestore
+      await fetch(`/api/rooms/${cleanCode}/files`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
+        body: JSON.stringify({ files: [fileItem] }),
+      }).catch(() => {});
+
+      await createOrUpdateRoomInFirestore({
+        code: cleanCode,
+        roomName: `Room #${cleanCode}`,
+        files: [fileItem],
+        members: [],
+        isPaused: false,
+        isEnded: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }).catch(() => {});
+
+      return fileItem;
+    }
+  } catch (fbErr: any) {
+    if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
+      throw new Error('Upload cancelled');
+    }
+    console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
+  }
+
+  // Priority 2: Fallback to HTTP parallel chunking or multipart server upload if direct storage is unavailable
+  if (!firebaseSuccess) {
+    const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
+    if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+      try {
+        const httpFile = await uploadLargeFileInHttpChunks(
+          cleanCode,
+          file,
+          fileId,
+          (pct, loaded, speed) => {
+            onProgress?.(pct, loaded, speed);
+          },
+          { ...uploaderInfo, folderName }
+        );
+        return httpFile;
+      } catch (httpErr: any) {
+        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+          throw new Error('Upload cancelled');
         }
-      );
-      if (downloadUrl) {
-        finalDownloadUrl = downloadUrl;
-        finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
-        firebaseSuccess = true;
-
-        const fileItem = {
-          id: fileId,
-          name: file.name,
-          size: file.size,
-          type: file.type || 'application/octet-stream',
-          category: getFileCategory(file.name, file.type || ''),
-          uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-          downloadUrl: finalDownloadUrl,
-          storagePath: finalStoragePath,
-          thumbnailUrl: thumbnailUrl || '',
-          folderName: folderName || undefined,
-          uploaderId: uploaderInfo?.id || '',
-          uploaderName: uploaderInfo?.name || '',
-          uploaderColor: uploaderInfo?.color || '',
-        };
-
-        // Sync to server/Firestore
-        await fetch(`/api/rooms/${cleanCode}/files`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
-          body: JSON.stringify({ files: [fileItem] }),
-        }).catch(() => {});
-
-        await createOrUpdateRoomInFirestore({
-          code: cleanCode,
-          roomName: `Room #${cleanCode}`,
-          files: [fileItem],
-          members: [],
-          isPaused: false,
-          isEnded: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        }).catch(() => {});
+        throw httpErr;
       }
-    } catch (fbErr: any) {
-      if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
-        throw new Error('Upload cancelled');
-      }
-      console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
-    }
-
-    if (!firebaseSuccess) {
+    } else {
       try {
         if (cancelledUploads.has(fileId)) {
           throw new Error('Upload cancelled');
