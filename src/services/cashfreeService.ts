@@ -31,6 +31,7 @@ export interface CreateOrderResponse {
   orderAmount?: number;
   orderCurrency?: string;
   environment?: 'sandbox' | 'production';
+  isLocalMode?: boolean;
   error?: string;
   code?: string;
   type?: string;

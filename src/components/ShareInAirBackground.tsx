@@ -259,7 +259,7 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
       id="shareinair-background-container"
       data-wallpaper-backdrop="true"
       onClick={handleDirectWallpaperClick}
-      className="relative min-h-screen min-h-[100dvh] w-full bg-gradient-to-br from-slate-50 via-sky-50/20 to-slate-100 flex flex-col select-none cursor-default text-slate-900"
+      className="relative min-h-screen min-h-[100dvh] w-full bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 sm:bg-slate-950 flex flex-col select-none cursor-default text-white"
     >
       {/* Top Ambient Picture Duration Indicator */}
       <div
@@ -313,32 +313,32 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
         >
           <div className="max-w-7xl mx-auto flex items-center justify-center">
             {/* DESKTOP UI ONLY: Clean User Actions Pill (Promote on left, Upgrade in middle, Sign In on right) */}
-            <div className="hidden sm:flex items-center px-4 py-1.5 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100/50 gap-4">
+            <div className="hidden sm:flex items-center px-4 py-1.5 rounded-full bg-slate-950/50 backdrop-blur-xl shadow-xl border border-white/20 gap-4">
               <button
                 onClick={(e) => handleOpenStudio(e)}
-                className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+                className="text-xs font-bold text-slate-200 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
               >
                 <span>Promote / Advertise</span>
               </button>
-              <span className="text-slate-300">&bull;</span>
+              <span className="text-white/30">&bull;</span>
               <button
                 onClick={() => setShowPricing(true)}
-                className="text-xs font-bold text-amber-600 hover:text-amber-700 transition-colors whitespace-nowrap cursor-pointer"
+                className="text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <span>Upgrade Plan</span>
               </button>
-              <span className="text-slate-300">&bull;</span>
+              <span className="text-white/30">&bull;</span>
               {currentUser ? (
                 <button
                   onClick={onOpenDashboard}
-                  className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer"
+                  className="text-xs font-bold text-sky-400 hover:text-sky-300 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <span>My Account</span>
                 </button>
               ) : (
                 <button
                   onClick={onOpenAuth}
-                  className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+                  className="text-xs font-bold text-slate-200 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <span>Sign In / Sign Up</span>
                 </button>

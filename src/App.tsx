@@ -4706,9 +4706,9 @@ export default function App() {
           <header 
             className="shrink-0 sticky top-0 z-30 pt-2 pb-0 px-3 sm:px-6 w-full max-w-full box-border backdrop-blur-xl relative transition-colors duration-700"
             style={{
-              backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(255, 255, 255, 0.85)',
-              borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(226, 232, 240, 0.8)'}`,
-              boxShadow: aiHeaderTheme?.glassGlow || '0 4px 20px rgba(0, 0, 0, 0.04)'
+              backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.35)',
+              borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.15)'}`,
+              boxShadow: aiHeaderTheme?.glassGlow || '0 4px 24px rgba(0, 0, 0, 0.25)'
             }}
           >
             <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2 pb-2">
@@ -4732,17 +4732,17 @@ export default function App() {
                   <button
                     id="btn-nav-user-account"
                     onClick={navigateToDashboard}
-                    className="text-[11px] font-bold text-slate-800 hover:text-cyan-700 transition-all flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 shadow-xs cursor-pointer group"
+                    className="text-[11px] font-bold text-white hover:text-cyan-300 transition-all flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/20 shadow-sm backdrop-blur-md cursor-pointer group"
                     title="Open Account & Storage Dashboard"
                   >
                     {userProfile?.photoURL || currentUser.photoURL ? (
                       <img
                         src={userProfile?.photoURL || currentUser.photoURL || ''}
                         alt="User"
-                        className="w-4 h-4 rounded-full object-cover border border-cyan-500/40"
+                        className="w-4 h-4 rounded-full object-cover border border-cyan-400/50"
                       />
                     ) : (
-                      <div className="w-4 h-4 rounded-full bg-cyan-600 text-white flex items-center justify-center text-[9px] font-black">
+                      <div className="w-4 h-4 rounded-full bg-cyan-500 text-slate-950 flex items-center justify-center text-[9px] font-black">
                         {((userProfile?.displayName || currentUser.displayName || currentUser.email || 'U')[0]).toUpperCase()}
                       </div>
                     )}
@@ -4750,7 +4750,7 @@ export default function App() {
                       {userProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0]}
                     </span>
                     {userProfile?.plan && userProfile.plan !== 'free' && (
-                      <Crown className="w-3 h-3 text-amber-500 shrink-0" />
+                      <Crown className="w-3 h-3 text-amber-400 shrink-0" />
                     )}
                   </button>
                 )}
@@ -4762,10 +4762,10 @@ export default function App() {
                     window.history.pushState(null, '', '/how-it-works');
                     setViewMode('content');
                   }}
-                  className="text-[11px] font-semibold text-slate-800 hover:text-cyan-700 transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 shadow-xs cursor-pointer"
+                  className="text-[11px] font-semibold text-white/90 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/20 shadow-sm backdrop-blur-md cursor-pointer"
                   title="How ShareInAir Works (Guide)"
                 >
-                  <HelpCircle className="w-3.5 h-3.5 text-cyan-600" />
+                  <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
                   <span className="hidden sm:inline">Guide</span>
                 </button>
               </div>

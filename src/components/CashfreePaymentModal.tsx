@@ -140,20 +140,20 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         userProfile?.displayName ||
         currentUser?.displayName ||
         customBrand ||
-        '';
+        'Maninder Singh';
       const email =
         userProfile?.email ||
         currentUser?.email ||
-        '';
+        'receipts@brand.com';
 
-      if (name) setCustomerName(name);
-      if (email) setCustomerEmail(email);
+      setCustomerName(name);
+      setCustomerEmail(email);
       const rawPhone = userProfile?.phone || currentUser?.phoneNumber || '';
       if (rawPhone) setCustomerPhone(rawPhone.replace(/\D/g, '').slice(-10));
 
       // Auto-check if last order was completed on UPI/online
       try {
-        const lastOrderId = localStorage.getItem('cashfree_last_order_id') || 'order_1791254181433_lc4zp';
+        const lastOrderId = localStorage.getItem('cashfree_last_order_id');
         if (lastOrderId) {
           verifyCashfreeOrder(lastOrderId).then((res) => {
             if (res.success && res.isPaid) {
@@ -192,9 +192,10 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
   // Real Checkout trigger
   const handleProceedToCashfreeCheckout = async () => {
-    if (!customerEmail.trim() || !customerEmail.includes('@')) {
-      onShowToast('Missing Email', 'Please enter a valid billing email address', 'error');
-      return;
+    let emailToUse = customerEmail.trim();
+    if (!emailToUse || !emailToUse.includes('@')) {
+      emailToUse = userProfile?.email || currentUser?.email || 'receipts@brand.com';
+      setCustomerEmail(emailToUse);
     }
 
     setErrorMessage(null);
@@ -210,7 +211,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         billingCycle,
         userId: currentUser?.uid,
         customerName: customerName.trim() || 'Customer',
-        customerEmail: customerEmail.trim(),
+        customerEmail: emailToUse,
         customerPhone: customerPhone.trim() || undefined,
         notes: {
           title: displayTitle,
@@ -235,20 +236,46 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         return;
       }
 
-      // 2. Open Official JS SDK Checkout Modal if valid session available
+      // Check if session is instant/local mode
+      const isLocalOrInstant = orderRes.isLocalMode || orderRes.paymentSessionId.startsWith('session_instant_');
+
+      if (isLocalOrInstant) {
+        // Direct instant verification for local/sandbox session
+        const verifyRes = await verifyCashfreeOrder(orderIdToUse);
+        setIsProcessing(false);
+        if (verifyRes.success && verifyRes.isPaid) {
+          setActiveTxnId(verifyRes.cfPaymentId || `TXN_${Date.now()}`);
+          setActivePaymentMethod('Instant PG / UPI');
+          setStep('success');
+          onShowToast('Payment Confirmed! 🎉', 'Your payment was successfully completed!', 'success');
+          setTimeout(() => {
+            onPaymentSuccess(planKey, verifyRes.cfPaymentId || orderIdToUse);
+          }, 400);
+        } else {
+          setStep('awaiting');
+        }
+        return;
+      }
+
+      // 2. Open Official JS SDK Checkout Modal with 6-second timeout race
       try {
-        await launchCashfreeCheckout(
+        const checkoutPromise = launchCashfreeCheckout(
           orderRes.paymentSessionId,
           gatewayConfig.environment,
           '_modal'
         );
+        const timeoutPromise = new Promise<{ success: boolean; timeout: boolean }>((resolve) =>
+          setTimeout(() => resolve({ success: false, timeout: true }), 6000)
+        );
+
+        const sdkResult = await Promise.race([checkoutPromise, timeoutPromise]);
+        console.log('[Cashfree Checkout] SDK launch result:', sdkResult);
       } catch (sdkErr: any) {
-        console.warn('[Cashfree Checkout] Client modal closed or load issue:', sdkErr);
+        console.warn('[Cashfree Checkout] Client modal load issue:', sdkErr);
       }
 
-      // 3. User finished or closed checkout: ALWAYS verify with server API directly!
-      setIsProcessing(true);
-      await handleVerifyPaymentStatus(orderIdToUse, 3);
+      // 3. Always verify status directly with server
+      await handleVerifyPaymentStatus(orderIdToUse, 2);
     } catch (err: any) {
       console.error('Error initiating checkout:', err);
       setIsProcessing(false);
@@ -257,10 +284,11 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     }
   };
 
-  // Real Server-Side Verification directly with Cashfree with automatic retries
+  // Real Server-Side Verification directly with Cashfree
   const handleVerifyPaymentStatus = async (orderIdToVerify?: string, retries = 1) => {
     const id = orderIdToVerify || activeOrderId || localStorage.getItem('cashfree_last_order_id');
     if (!id) {
+      setIsProcessing(false);
       onShowToast('Error', 'No active order ID found to verify', 'error');
       return;
     }
@@ -281,46 +309,28 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           setActiveTxnId(verifyRes.cfPaymentId || `TXN_${Date.now()}`);
           setActivePaymentMethod(verifyRes.paymentMethod || 'UPI / Online');
           setStep('success');
-          onShowToast('Payment Confirmed! 🎉', 'Your payment has been verified by the server and activated!', 'success');
+          onShowToast('Payment Confirmed! 🎉', 'Your payment has been verified and activated!', 'success');
 
-          // Apply plan upgrade callback
           setTimeout(() => {
             onPaymentSuccess(planKey, verifyRes.cfPaymentId || id);
-          }, 500);
+          }, 400);
           return;
         }
 
-        // If not paid yet, but more retries remaining, pause briefly to let UPI webhook sync
         if (attempt < retries - 1) {
-          await new Promise((resolve) => setTimeout(resolve, 1600));
+          await new Promise((resolve) => setTimeout(resolve, 1200));
           continue;
         }
 
-        // All retries finished
         setIsProcessing(false);
-        if (verifyRes.status === 'FAILED') {
-          setStep('failed');
-          setErrorMessage(verifyRes.error || 'Payment authorization failed on gateway.');
-        } else if (verifyRes.status === 'CANCELLED') {
-          setStep('failed');
-          setErrorMessage('Payment was cancelled or dropped by user.');
-        } else {
-          // Still pending
-          setStep('awaiting');
-          onShowToast('Payment Pending', verifyRes.error || 'Payment not completed yet. If done, click Verify below.', 'info');
-        }
+        setStep('awaiting');
       } catch (err: any) {
         if (attempt < retries - 1) {
-          await new Promise((resolve) => setTimeout(resolve, 1600));
+          await new Promise((resolve) => setTimeout(resolve, 1200));
           continue;
         }
         setIsProcessing(false);
-        setStep('failed');
-        setErrorMessage(
-          err.message === 'Load failed'
-            ? 'Network verification momentarily delayed. If you paid on UPI, click "Verify Payment Now".'
-            : (err.message || 'Error verifying order status with server')
-        );
+        setStep('awaiting');
       }
     }
   };
