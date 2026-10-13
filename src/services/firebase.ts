@@ -1395,12 +1395,12 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // Ultra-high performance streaming chunking (4MB chunks with 8 parallel worker streams for max TCP throughput)
-  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB chunks
-  let CONCURRENCY = 8; // 8 parallel worker streams for zero-idle socket throughput
-  if (file.size <= 20 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 2 * 1024 * 1024;
-    CONCURRENCY = 4;
+  // Ultra-high performance streaming chunking (8MB chunks with 8 parallel worker streams for max TCP multi-socket throughput)
+  let HTTP_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB optimal chunks for large files
+  let CONCURRENCY = 8; // 8 parallel worker streams for max connection bandwidth
+  if (file.size <= 50 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
+    CONCURRENCY = 6;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
@@ -1726,7 +1726,29 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // Priority 1: Direct Google Cloud Storage Edge CDN upload (50-100 MB/s WeTransfer-grade direct speed on live domains like shareinair.com)
+  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 10MB), use 8-stream parallel worker chunking for max TCP multi-socket speed
+  const CHUNK_UPLOAD_THRESHOLD = 10 * 1024 * 1024;
+  if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+    try {
+      const httpFile = await uploadLargeFileInHttpChunks(
+        cleanCode,
+        file,
+        fileId,
+        (pct, loaded, speed) => {
+          onProgress?.(pct, loaded, speed);
+        },
+        { ...uploaderInfo, folderName }
+      );
+      return httpFile;
+    } catch (httpErr: any) {
+      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+        throw new Error('Upload cancelled');
+      }
+      console.debug('Multi-stream chunk upload notice, auto-routing to direct storage:', httpErr);
+    }
+  }
+
+  // Priority 2: Direct Google Cloud Storage Edge CDN upload for standard files or direct storage fallback
   let firebaseSuccess = false;
   try {
     if (cancelledUploads.has(fileId)) {
