@@ -29,7 +29,6 @@ import {
   Monitor,
   Maximize2,
   Sliders,
-  Sparkles,
   Crown,
 } from 'lucide-react';
 import { ShareInAirLogo } from '../../ShareInAirLogo';

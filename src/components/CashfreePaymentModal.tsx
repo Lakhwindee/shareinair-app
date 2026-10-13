@@ -13,7 +13,6 @@ import {
   Zap,
   AlertCircle,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import {
   getCashfreeConfig,
@@ -379,7 +378,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-indigo-100/80 text-indigo-700 text-[10.5px] font-bold uppercase tracking-wider mb-2 border border-indigo-200/60">
-                        <Sparkles className="w-3 h-3 text-indigo-600" />
                         <span>{isCustomCampaign ? 'Ad Takeover Flight' : 'Cloud Storage Subscription'}</span>
                       </div>
                       <h3 className="text-xl font-extrabold text-slate-900 tracking-tight">{displayTitle}</h3>

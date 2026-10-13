@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   LogOut,
   Lock,
+  FileText,
   Check,
   Clock,
   Calendar,
@@ -28,7 +29,6 @@ import {
   Info,
   Radio,
   RefreshCw,
-  Sparkles,
   HelpCircle,
   Crown,
   User as UserIcon,
@@ -1109,7 +1109,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                         {/* Description & Story */}
                         <div className="space-y-1">
                           <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                            <FileText className="w-3.5 h-3.5 text-stone-600" />
                             <span>Campaign Description / Story <span className="text-[10px] font-normal text-stone-500">(Optional - Left Side)</span></span>
                           </label>
                           <textarea

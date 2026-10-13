@@ -83,7 +83,7 @@ import { ShareInAirLogo } from './components/ShareInAirLogo';
 import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } from './utils/memberUtils';
 import { generateRoomCode } from './utils/codeUtils';
 import { UserProfile } from './types';
-import { Crown, Eye, ChevronRight, Megaphone, Sparkles } from 'lucide-react';
+import { Crown, Eye, ChevronRight, Megaphone } from 'lucide-react';
 import { getAllActiveCampaigns, PromotionCampaign, syncCampaignsFromServer, FALLBACK_CAMPAIGN_WALLPAPER } from './data/promotions';
 
 // Smooth step transition preset
