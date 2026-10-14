@@ -4717,10 +4717,7 @@ export default function App() {
                         const clean = code.trim().toUpperCase();
                         const isHostOnThisDevice = Boolean(
                           (generatedCode && clean === generatedCode.trim().toUpperCase()) ||
-                          sessionStorage.getItem('airshare_is_host_' + clean) === 'true' ||
-                          localStorage.getItem('airshare_is_host_' + clean) === 'true' ||
-                          localStorage.getItem('airshare_user_role_' + clean) === 'sender' ||
-                          hostedRooms.some((r) => r.code === clean)
+                          sessionStorage.getItem('airshare_is_host_' + clean) === 'true'
                         );
                         handleJoinOrCreateRoom(code, name, col, isHostOnThisDevice, allowUploads, roomName);
                       }}

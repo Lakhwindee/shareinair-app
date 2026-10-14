@@ -88,7 +88,30 @@ export const onRequest = async (context: any): Promise<Response> => {
           });
         }
 
+        const isJoin = body.isJoin === true;
         let room = roomsMap.get(code);
+
+        // If receiver is joining with a code, the room MUST already exist
+        if (isJoin) {
+          if (!room || room.isEnded) {
+            return new Response(
+              JSON.stringify({
+                error: 'Room not found. Please verify the 6-digit code or ask the host.',
+                code,
+              }),
+              {
+                status: 404,
+                headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+              }
+            );
+          }
+          return new Response(JSON.stringify({ success: true, room }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+          });
+        }
+
+        // Host creating or updating the room (isJoin is false)
         if (!room) {
           room = {
             code,
@@ -145,20 +168,13 @@ export const onRequest = async (context: any): Promise<Response> => {
     if (method === 'GET') {
       const room = roomsMap.get(code);
       if (!room || room.isEnded) {
-        // Return blank default structure rather than 404
         return new Response(
           JSON.stringify({
+            error: 'Room not found. Please verify the 6-digit code or ask the host.',
             code,
-            roomName: `Room #${code}`,
-            isPaused: false,
-            isEnded: false,
-            members: [],
-            files: [],
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
           }),
           {
-            status: 200,
+            status: 404,
             headers: { 'Content-Type': 'application/json', ...corsHeaders() },
           }
         );
