@@ -588,7 +588,7 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
     const res = await fetch(`/api/rooms/${cleanCode}`);
     if (res.ok) {
       const data = await res.json();
-      if (data && !data.isEnded) {
+      if (data && !data.error && !data.isEnded && (data.createdAt || data.hostId || (Array.isArray(data.files) && data.files.length > 0))) {
         return {
           code: data.code || cleanCode,
           roomName: data.roomName || `Room #${cleanCode}`,

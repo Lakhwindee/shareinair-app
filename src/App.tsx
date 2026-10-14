@@ -1947,13 +1947,13 @@ export default function App() {
 
       let roomToProcess: Room | null = null;
 
-      if (serverData) {
+      if (serverData && !serverData.error) {
         const data = serverData;
         roomToProcess = data.room || data;
       } else if (firestoreRoom) {
         roomToProcess = firestoreRoom;
-      } else if (!isReceiverJoin) {
-        const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
+      } else if (!isReceiverJoin && !codeToJoin) {
+        const targetCode = generateRoomCode();
         const assignedRoomName = cleanRoomName || `Room #${targetCode}`;
         const cached = getInitialCachedRoom(targetCode);
         const existingFiles = (cached?.files && cached.files.length > 0)
