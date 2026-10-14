@@ -1914,295 +1914,141 @@ export default function App() {
 
       // Handle 404 / Not Found errors from server
       if (serverData && (serverData.error || serverData.status >= 400)) {
-        if (isReceiverJoin) {
-          if (!firestoreRoom) {
-            throw new Error(serverData.error || 'Room not found. Please verify the 6-digit code or ask the host.');
-          }
-          // Fall back to firestoreRoom if present
+        if (isReceiverJoin && firestoreRoom) {
           serverData = null;
         } else {
-          serverData = null;
+          throw new Error(serverData?.error || 'Room not found. Please verify the 6-digit code or ask the host.');
         }
       }
 
-      if (!serverData) {
-        // If local server returned 404 or on static deploy, use Firestore state directly
-        if (firestoreRoom) {
-          // Check Password Protection for static Firestore deployment
-          if (isReceiverJoin && firestoreRoom.isPasswordProtected) {
-            const expectedPwd = String(firestoreRoom.roomPassword || '').trim();
-            const givenPwd = String(enteredPassword || '').trim();
+      let roomToProcess: Room | null = null;
 
-            if (expectedPwd && givenPwd !== expectedPwd) {
-              setPendingJoinData({
-                code: cleanCode || '',
-                nickname,
-                colorId,
-                asSender,
-                allowUploadsOption,
-                customRoomName,
-              });
-              setPasswordModalError(enteredPassword ? 'Incorrect room password. Please try again.' : null);
-              setShowJoinPasswordModal(true);
-              setIsLoading(false);
-              clearTimeout(safetyTimeout);
-              return;
-            }
-          }
-          const hasCompletedSetup =
-            localStorage.getItem(`airshare_folder_setup_${firestoreRoom.code}`) === 'true';
-          const isMemberUploadsOn = Boolean(firestoreRoom.allowMemberUploads);
-          const shouldAddMember = !isReceiverJoin || !isMemberUploadsOn || hasCompletedSetup;
+      if (serverData) {
+        const data = serverData;
+        roomToProcess = data.room || data;
+      } else if (firestoreRoom) {
+        roomToProcess = firestoreRoom;
+      } else if (!isReceiverJoin) {
+        const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
+        const assignedRoomName = cleanRoomName || `Room #${targetCode}`;
+        const cached = getInitialCachedRoom(targetCode);
+        const existingFiles = (cached?.files && cached.files.length > 0)
+          ? cached.files
+          : (activeRoom?.code === targetCode ? activeRoom.files : []);
 
-          const baseMembers = (firestoreRoom.members || []).filter((m) => m.id !== myMemberProfile.id);
-          const roomMembers = shouldAddMember
-            ? [
-                ...baseMembers,
-                {
-                  id: myMemberProfile.id,
-                  name: myMemberProfile.name,
-                  color: myMemberProfile.color,
-                  isHost: !isReceiverJoin,
-                  joinedAt: Date.now(),
-                },
-              ]
-            : baseMembers;
-
-          const assignedRoomName =
-            firestoreRoom.roomName || cleanRoomName || `Room #${firestoreRoom.code}`;
-
-          const roomWithMember: Room = {
-            ...firestoreRoom,
-            roomName: assignedRoomName,
-            allowMemberUploads: isReceiverJoin
-              ? (firestoreRoom.allowMemberUploads !== undefined ? Boolean(firestoreRoom.allowMemberUploads) : false)
-              : (allowUploadsOption !== undefined ? allowUploadsOption : (firestoreRoom.allowMemberUploads !== undefined ? Boolean(firestoreRoom.allowMemberUploads) : false)),
-            members: roomMembers,
-          };
-          setActiveRoom(roomWithMember);
-          setCodeError(null);
-          setStep('upload');
-
-          if (shouldAddMember) {
-            joinMemberInFirestore(roomWithMember.code, {
-              ...myMemberProfile,
-              isHost: !isReceiverJoin,
-            }).catch((e) => console.warn('Member join warning:', e));
-
-            safeFetchJson(`/api/rooms/${roomWithMember.code}/members`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ...myMemberProfile,
-                isHost: !isReceiverJoin,
-                allowMemberUploads: roomWithMember.allowMemberUploads,
-              }),
-            }).catch(() => {});
-          }
-
-          try {
-            localStorage.setItem('airshare_active_room_code', roomWithMember.code);
-            localStorage.setItem('airshare_user_role_' + roomWithMember.code, assignedRole);
-          } catch {}
-          updateUrlCode(roomWithMember.code);
-          return;
-        }
-
-        // If host is creating/entering a room on static deploy or when backend is unavailable
-        if (!isReceiverJoin) {
-          const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
-          const assignedRoomName = cleanRoomName || `Room #${targetCode}`;
-          const cached = getInitialCachedRoom(targetCode);
-          const existingFiles = (cached?.files && cached.files.length > 0)
-            ? cached.files
-            : (activeRoom?.code === targetCode ? activeRoom.files : []);
-
-          const fallbackHostRoom: Room = {
-            code: targetCode,
-            roomName: assignedRoomName,
-            isPaused: false,
-            isEnded: false,
-            createdAt: cached?.createdAt || Date.now(),
-            updatedAt: Date.now(),
-            allowMemberUploads: allowUploadsOption !== undefined ? allowUploadsOption : (cached?.allowMemberUploads || false),
-            hostId: myMemberProfile.id,
-            hostName: myMemberProfile.name,
-            members: [
-              {
-                id: myMemberProfile.id,
-                name: myMemberProfile.name,
-                color: myMemberProfile.color,
-                isHost: true,
-                joinedAt: Date.now(),
-                canUpload: true,
-              },
-            ],
-            files: existingFiles,
-          };
-          setActiveRoom(fallbackHostRoom);
-          setCodeError(null);
-          setStep('upload');
-          createOrUpdateRoomInFirestore(fallbackHostRoom).catch((e) =>
-            console.warn('Firestore room initial sync notice:', e)
-          );
-          try {
-            localStorage.setItem('airshare_active_room_code', fallbackHostRoom.code);
-            localStorage.setItem('airshare_user_role_' + fallbackHostRoom.code, 'sender');
-            localStorage.setItem('airshare_is_host_' + fallbackHostRoom.code, 'true');
-            sessionStorage.setItem('airshare_is_host_' + fallbackHostRoom.code, 'true');
-            sessionStorage.setItem('airshare_user_role_' + fallbackHostRoom.code, 'sender');
-          } catch {}
-          updateUrlCode(fallbackHostRoom.code);
-          return;
-        }
-
+        roomToProcess = {
+          code: targetCode,
+          roomName: assignedRoomName,
+          isPaused: false,
+          isEnded: false,
+          createdAt: cached?.createdAt || Date.now(),
+          updatedAt: Date.now(),
+          allowMemberUploads: allowUploadsOption !== undefined ? allowUploadsOption : (cached?.allowMemberUploads || false),
+          hostId: myMemberProfile.id,
+          hostName: myMemberProfile.name,
+          members: [
+            {
+              id: myMemberProfile.id,
+              name: myMemberProfile.name,
+              color: myMemberProfile.color,
+              isHost: true,
+              joinedAt: Date.now(),
+              canUpload: true,
+            },
+          ],
+          files: existingFiles,
+        };
+        createOrUpdateRoomInFirestore(roomToProcess).catch((e) =>
+          console.warn('Firestore room initial sync notice:', e)
+        );
+      } else {
         throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
       }
 
-      const data = serverData;
-      const room: Room = data.room || data;
+      const room: Room = roomToProcess;
 
       try {
         sessionStorage.setItem('airshare_auth_' + room.code, 'true');
         localStorage.setItem('airshare_auth_' + room.code, 'true');
       } catch {}
 
-      // Attach any cached blobUrls and combine with Firestore files if server is newly spun up
-      const rawServerFiles = Array.isArray(room.files) ? room.files : [];
-      const fsFiles = Array.isArray(firestoreRoom?.files) ? firestoreRoom.files : [];
-      const combinedFilesMap = new Map<string, FileItem>();
-      
-      // Add Firestore files first (persistent source of truth across server restarts)
-      for (const f of fsFiles) {
-        if (f && f.id) combinedFilesMap.set(f.id, f);
-      }
-      // Merge with server files
-      for (const f of rawServerFiles) {
-        if (f && f.id) {
-          const existing = combinedFilesMap.get(f.id);
-          combinedFilesMap.set(f.id, { ...existing, ...f });
+      // Check Password Protection
+      if (isReceiverJoin && room.isPasswordProtected) {
+        const expectedPwd = String(room.roomPassword || '').trim();
+        const givenPwd = String(enteredPassword || '').trim();
+
+        if (expectedPwd && givenPwd !== expectedPwd) {
+          setPendingJoinData({
+            code: cleanCode || '',
+            nickname,
+            colorId,
+            asSender,
+            allowUploadsOption,
+            customRoomName,
+          });
+          setPasswordModalError(enteredPassword ? 'Incorrect room password. Please try again.' : null);
+          setShowJoinPasswordModal(true);
+          setIsLoading(false);
+          clearTimeout(safetyTimeout);
+          return;
         }
       }
 
-      const enrichedFiles = Array.from(combinedFilesMap.values()).map((f) => ({
-        ...f,
-        blobUrl: blobUrlCacheRef.current.get(f.id) || f.blobUrl,
-      }));
+      const assignedRoomName = room.roomName || cleanRoomName || `Room #${room.code}`;
+      const baseMembers = (room.members || []).filter((m) => m.id !== myMemberProfile.id);
+      const roomMembers = [
+        ...baseMembers,
+        {
+          id: myMemberProfile.id,
+          name: myMemberProfile.name,
+          color: myMemberProfile.color,
+          isHost: !isReceiverJoin,
+          joinedAt: Date.now(),
+        },
+      ];
 
-      const hasCompletedSetup =
-        localStorage.getItem(`airshare_folder_setup_${room.code}`) === 'true';
-      const isMemberUploadsOn = Boolean(
-        firestoreRoom?.allowMemberUploads !== undefined
-          ? firestoreRoom.allowMemberUploads
-          : (room.allowMemberUploads !== undefined
-              ? room.allowMemberUploads
-              : (allowUploadsOption !== undefined ? allowUploadsOption : false))
-      );
-
-      // Clean host and deduplicated members
-      const hostFromRoom = (room.members || []).find((m) => m.isHost || m.id === 'host') || (firestoreRoom?.members || []).find((m) => m.isHost || m.id === 'host');
-      const cleanHost: RoomMember = {
-        id: isReceiverJoin ? (hostFromRoom?.id || room.hostId || firestoreRoom?.hostId || 'host') : 'host',
-        name: isReceiverJoin ? (hostFromRoom?.name || room.hostName || firestoreRoom?.hostName || 'Host') : 'Host',
-        color: 'cream',
-        isHost: true,
-        joinedAt: room.createdAt || firestoreRoom?.createdAt || Date.now(),
-        canUpload: true,
-      };
-
-      const otherMembers = (room.members || []).filter(
-        (m) => !m.isHost && m.id !== 'host' && m.id !== cleanHost.id && m.id !== myMemberProfile.id
-      );
-
-      // Only add member folder to room.members if member setup has been confirmed (or host user)
-      const shouldAddMember = !isReceiverJoin || !isMemberUploadsOn || hasCompletedSetup;
-
-      const initialMembers: RoomMember[] = shouldAddMember
-        ? (isReceiverJoin
-            ? [
-                cleanHost,
-                ...otherMembers,
-                {
-                  id: myMemberProfile.id,
-                  name: myMemberProfile.name,
-                  color: myMemberProfile.color,
-                  isHost: false,
-                  joinedAt: Date.now(),
-                  canUpload: true,
-                },
-              ]
-            : [cleanHost, ...otherMembers])
-        : [cleanHost, ...otherMembers];
-
-      const assignedRoomName =
-        room.roomName || firestoreRoom?.roomName || cleanRoomName || `Room #${room.code}`;
-
-      const finalRoom: Room = {
+      const roomWithMember: Room = {
         ...room,
         roomName: assignedRoomName,
-        hostId: isReceiverJoin ? (firestoreRoom?.hostId || room.hostId) : myMemberProfile.id,
-        hostName: isReceiverJoin ? (firestoreRoom?.hostName || room.hostName) : myMemberProfile.name,
-        hostUserId: isReceiverJoin ? (firestoreRoom?.hostUserId || room.hostUserId) : (currentUser?.uid || auth.currentUser?.uid),
-        hostEmail: isReceiverJoin ? (firestoreRoom?.hostEmail || room.hostEmail) : (currentUser?.email || auth.currentUser?.email || undefined),
-        allowMemberUploads: isMemberUploadsOn,
-        members: initialMembers,
-        files: enrichedFiles,
+        allowMemberUploads: isReceiverJoin
+          ? (room.allowMemberUploads !== undefined ? Boolean(room.allowMemberUploads) : false)
+          : (allowUploadsOption !== undefined ? allowUploadsOption : (room.allowMemberUploads !== undefined ? Boolean(room.allowMemberUploads) : false)),
+        members: roomMembers,
       };
 
-      setActiveRoom(finalRoom);
+      setActiveRoom(roomWithMember);
       setCodeError(null);
       setStep('upload');
 
-      // Sync room initialization & member join
-      if (!isReceiverJoin) {
-        createOrUpdateRoomInFirestore(finalRoom).catch((e) =>
-          console.warn('Firestore room initial sync notice:', e)
-        );
-        joinMemberInFirestore(finalRoom.code, {
+      if (isReceiverJoin) {
+        joinMemberInFirestore(roomWithMember.code, {
           ...myMemberProfile,
-          isHost: true,
-        }).catch((e) => console.warn('Member join notice:', e));
+          isHost: false,
+        }).catch((e) => console.warn('Member join warning:', e));
 
-        fetch(`/api/rooms/${finalRoom.code}/members`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...myMemberProfile,
-            isHost: true,
-          }),
-        }).catch(() => {});
-      } else if (shouldAddMember) {
-        fetch(`/api/rooms/${finalRoom.code}/members`, {
+        safeFetchJson(`/api/rooms/${roomWithMember.code}/members`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...myMemberProfile,
             isHost: false,
-            allowMemberUploads: finalRoom.allowMemberUploads === true,
+            allowMemberUploads: roomWithMember.allowMemberUploads,
           }),
-        }).catch(() => {});
-
-        joinMemberInFirestore(finalRoom.code, {
-          ...myMemberProfile,
-          isHost: false,
         }).catch(() => {});
       }
 
       try {
-        localStorage.setItem('airshare_active_room_code', finalRoom.code);
-        sessionStorage.setItem('airshare_user_role_' + finalRoom.code, assignedRole);
-        localStorage.setItem('airshare_user_role_' + finalRoom.code, assignedRole);
-        localStorage.removeItem('airshare_ended_' + finalRoom.code);
+        localStorage.setItem('airshare_active_room_code', roomWithMember.code);
+        localStorage.setItem('airshare_user_role_' + roomWithMember.code, assignedRole);
+        if (!isReceiverJoin) {
+          localStorage.setItem('airshare_is_host_' + roomWithMember.code, 'true');
+          sessionStorage.setItem('airshare_is_host_' + roomWithMember.code, 'true');
+          sessionStorage.setItem('airshare_user_role_' + roomWithMember.code, 'sender');
+        }
       } catch {}
+      updateUrlCode(roomWithMember.code);
+      return;
 
-      // Update URL search param safely outside the critical path
-      updateUrlCode(finalRoom.code);
-
-      addToast(
-        isReceiverJoin ? 'Joined Room' : 'Room Created',
-        `Connected to Room ${finalRoom.code} as ${isReceiverJoin ? 'Receiver' : 'Sender'}`,
-        'success'
-      );
     } catch (err: any) {
       console.warn('Notice connecting to room:', err?.message || err);
 
@@ -2563,13 +2409,6 @@ export default function App() {
 
             if (!newAllowance) {
               setShowFolderSetupModal(false);
-            } else if (userRoleRef.current === 'receiver') {
-              const hasCompleted =
-                typeof window !== 'undefined' &&
-                localStorage.getItem(`airshare_folder_setup_${code}`) === 'true';
-              if (!hasCompleted) {
-                setShowFolderSetupModal(true);
-              }
             }
             setActiveRoom((prev) => {
               if (!prev) return null;
@@ -2764,16 +2603,6 @@ export default function App() {
         // When member uploads is turned OFF, dismiss any open setup modal immediately
         if (firestoreRoom.allowMemberUploads === false) {
           setShowFolderSetupModal(false);
-        } else if (
-          userRoleRef.current === 'receiver' &&
-          firestoreRoom.allowMemberUploads === true
-        ) {
-          const hasCompleted =
-            typeof window !== 'undefined' &&
-            localStorage.getItem(`airshare_folder_setup_${firestoreRoom.code}`) === 'true';
-          if (!hasCompleted) {
-            setShowFolderSetupModal(true);
-          }
         }
 
         setActiveRoom((prev) => {
@@ -3108,18 +2937,6 @@ export default function App() {
           !newAllowUploads
         ) {
           setShowFolderSetupModal(false);
-        }
-
-        if (
-          userRoleRef.current === 'receiver' &&
-          newAllowUploads
-        ) {
-          const hasCompleted =
-            typeof window !== 'undefined' &&
-            localStorage.getItem(`airshare_folder_setup_${serverRoom.code}`) === 'true';
-          if (!hasCompleted) {
-            setShowFolderSetupModal(true);
-          }
         }
 
         let persistedDeletedIds = new Set<string>();
