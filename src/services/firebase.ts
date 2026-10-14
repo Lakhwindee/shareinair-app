@@ -585,7 +585,10 @@ export function subscribeToRoom(
 export async function getRoomFromServer(code: string): Promise<Room | null> {
   const cleanCode = code.trim().toUpperCase();
   try {
-    const res = await fetch(`/api/rooms/${cleanCode}`);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2000);
+    const res = await fetch(`/api/rooms/${cleanCode}`, { signal: controller.signal });
+    clearTimeout(timeout);
     if (res.ok) {
       const data = await res.json();
       if (data && !data.error && !data.isEnded && (data.code || data.roomName || data.createdAt || data.hostId)) {
@@ -640,7 +643,7 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
       }
     }
   } catch (err) {
-    console.warn('Server room fetch failed:', err);
+    console.warn('Server room fetch notice:', err);
   }
   return null;
 }
@@ -659,25 +662,27 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
     return null;
   }
 
-  const path = `rooms/${cleanCode}`;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
-      if (roomSnap.exists()) {
-        const data = roomSnap.data();
-        if (data && !data.isEnded) {
-          const fileCount = Array.isArray(data.files) ? data.files.length : 0;
-          const now = Date.now();
-          const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
-          const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
-          const lastActive = Math.max(created, updated);
+  try {
+    const roomSnap = await Promise.race([
+      getDoc(doc(db, 'rooms', cleanCode)),
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 1200))
+    ]);
 
-          if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
-            try {
-              deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
-            } catch {}
-            return null;
-          }
+    if (roomSnap && roomSnap.exists()) {
+      const data = roomSnap.data();
+      if (data && !data.isEnded) {
+        const fileCount = Array.isArray(data.files) ? data.files.length : 0;
+        const now = Date.now();
+        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
+        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
+        const lastActive = Math.max(created, updated);
+
+        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
+          try {
+            deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
+          } catch {}
+          return null;
+        }
 
           return {
             code: data.code || cleanCode,
@@ -733,12 +738,8 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
         }
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, path);
+      console.warn('Firestore getRoom notice:', error);
     }
-    if (attempt < 1) {
-      await new Promise((r) => setTimeout(r, 300));
-    }
-  }
   return null;
 }
 

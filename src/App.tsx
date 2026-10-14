@@ -1884,15 +1884,68 @@ export default function App() {
     }, 4500);
 
     try {
-      // 1. If code exists, check Firestore fully with retries
-      let firestoreRoom: Room | null = null;
-      if (codeToJoin) {
-        const cleanToJoin = codeToJoin.trim().toUpperCase();
-        firestoreRoom = await getRoomFromFirestore(cleanToJoin).catch(() => null);
+      // 1. Instant entry for host if room is cached locally on this device
+      if (!isReceiverJoin && cleanCode) {
+        const cached = getInitialCachedRoom(cleanCode);
+        if (cached && !cached.isEnded) {
+          const roomWithHost: Room = {
+            ...cached,
+            roomName: cleanRoomName || cached.roomName || `Room #${cleanCode}`,
+            allowMemberUploads: allowUploadsOption !== undefined ? allowUploadsOption : Boolean(cached.allowMemberUploads),
+            members: [
+              ...(cached.members || []).filter((m) => m.id !== 'host'),
+              {
+                id: 'host',
+                name: myMemberProfile.name || 'Host',
+                color: myMemberProfile.color || 'cream',
+                isHost: true,
+                joinedAt: Date.now(),
+                canUpload: true,
+              },
+            ],
+          };
+
+          setActiveRoom(roomWithHost);
+          setCodeError(null);
+          setStep('upload');
+          updateUrlCode(cleanCode);
+          clearTimeout(safetyTimeout);
+          setIsLoading(false);
+
+          try {
+            sessionStorage.setItem('airshare_auth_' + cleanCode, 'true');
+            localStorage.setItem('airshare_auth_' + cleanCode, 'true');
+            localStorage.setItem('airshare_active_room_code', cleanCode);
+            localStorage.setItem('airshare_user_role_' + cleanCode, 'sender');
+            sessionStorage.setItem('airshare_user_role_' + cleanCode, 'sender');
+            localStorage.setItem('airshare_is_host_' + cleanCode, 'true');
+            sessionStorage.setItem('airshare_is_host_' + cleanCode, 'true');
+          } catch {}
+
+          // Ensure backend and Firestore know host has entered
+          safeFetchJson('/api/rooms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              code: cleanCode,
+              isJoin: false,
+              roomName: roomWithHost.roomName,
+              allowMemberUploads: roomWithHost.allowMemberUploads,
+              hostId: myMemberProfile.id,
+              hostName: myMemberProfile.name,
+              hostColor: myMemberProfile.color,
+              hostUserId: currentUser?.uid || auth.currentUser?.uid,
+              hostEmail: currentUser?.email || auth.currentUser?.email || undefined,
+              files: roomWithHost.files || [],
+            }),
+          }).catch(() => {});
+
+          createOrUpdateRoomInFirestore(roomWithHost).catch(() => {});
+          return;
+        }
       }
 
-      const existingFilesToSend = firestoreRoom?.files || activeRoom?.files || [];
-
+      // 2. Query Server and Firestore for room data
       let serverData: any = null;
       if (!isStaticDeployment()) {
         try {
@@ -1910,10 +1963,17 @@ export default function App() {
               hostUserId: isReceiverJoin ? undefined : (currentUser?.uid || auth.currentUser?.uid),
               hostEmail: isReceiverJoin ? undefined : (currentUser?.email || auth.currentUser?.email || undefined),
               roomName: isReceiverJoin ? undefined : cleanRoomName,
-              files: existingFilesToSend,
             }),
           });
         } catch {}
+      }
+
+      let firestoreRoom: Room | null = null;
+      if (!serverData || serverData.error || serverData.status >= 400) {
+        if (codeToJoin) {
+          const cleanToJoin = codeToJoin.trim().toUpperCase();
+          firestoreRoom = await getRoomFromFirestore(cleanToJoin).catch(() => null);
+        }
       }
 
       if (serverData && isReceiverJoin && (serverData.status === 401 || serverData.requiresPassword || (serverData.error && serverData.error.toLowerCase().includes('password')))) {
