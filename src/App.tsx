@@ -83,7 +83,7 @@ import { ShareInAirLogo } from './components/ShareInAirLogo';
 import { getRandomNickname, getStoredMemberProfile, saveStoredMemberProfile } from './utils/memberUtils';
 import { generateRoomCode } from './utils/codeUtils';
 import { UserProfile } from './types';
-import { Crown, Eye, ChevronRight, Megaphone } from 'lucide-react';
+import { Crown, Eye, ChevronRight, Megaphone, Sparkles } from 'lucide-react';
 import { getAllActiveCampaigns, PromotionCampaign, syncCampaignsFromServer, FALLBACK_CAMPAIGN_WALLPAPER } from './data/promotions';
 
 // Smooth step transition preset
@@ -143,8 +143,7 @@ export default function App() {
   useEffect(() => {
     try {
       const urlParams = new URLSearchParams(window.location.search);
-      const paymentStatus = urlParams.get('payment');
-      if (paymentStatus === 'success') {
+      if (urlParams.get('payment') === 'success') {
         const plan = urlParams.get('plan') || 'pro';
         const orderId = urlParams.get('order_id') || '';
         handleActivatePlan(plan);
@@ -153,24 +152,10 @@ export default function App() {
           `Cashfree transaction ${orderId ? `(${orderId})` : ''} confirmed! Your ${plan.toUpperCase()} plan is now active.`,
           'success'
         );
-      } else if (paymentStatus === 'failed') {
-        const reason = urlParams.get('reason') || 'Payment was declined or failed.';
-        const orderId = urlParams.get('order_id') || '';
-        addToast('Payment Failed', `Cashfree transaction ${orderId ? `(${orderId})` : ''} was not completed: ${reason}`, 'error');
-      } else if (paymentStatus === 'cancelled') {
-        const orderId = urlParams.get('order_id') || '';
-        addToast('Payment Cancelled', `Checkout for order ${orderId ? `(${orderId})` : ''} was cancelled.`, 'info');
-      } else if (paymentStatus === 'pending') {
-        const orderId = urlParams.get('order_id') || '';
-        addToast('Payment Processing', `Order ${orderId ? `(${orderId})` : ''} is being confirmed with Cashfree.`, 'info');
-      }
-
-      if (paymentStatus) {
         const cleanUrl = new URL(window.location.href);
         cleanUrl.searchParams.delete('payment');
         cleanUrl.searchParams.delete('order_id');
         cleanUrl.searchParams.delete('plan');
-        cleanUrl.searchParams.delete('reason');
         window.history.replaceState(null, '', cleanUrl.toString());
       }
     } catch {}
@@ -4721,9 +4706,9 @@ export default function App() {
           <header 
             className="shrink-0 sticky top-0 z-30 pt-2 pb-0 px-3 sm:px-6 w-full max-w-full box-border backdrop-blur-xl relative transition-colors duration-700"
             style={{
-              backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.35)',
-              borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.15)'}`,
-              boxShadow: aiHeaderTheme?.glassGlow || '0 4px 24px rgba(0, 0, 0, 0.25)'
+              backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.25)',
+              borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.12)'}`,
+              boxShadow: aiHeaderTheme?.glassGlow || '0 8px 32px rgba(0, 0, 0, 0.2)'
             }}
           >
             <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2 pb-2">
@@ -4747,17 +4732,17 @@ export default function App() {
                   <button
                     id="btn-nav-user-account"
                     onClick={navigateToDashboard}
-                    className="text-[11px] font-bold text-white hover:text-cyan-300 transition-all flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/20 shadow-sm backdrop-blur-md cursor-pointer group"
+                    className="text-[11px] font-bold text-white hover:text-sky-300 transition-all flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 shadow-sm backdrop-blur-md cursor-pointer group"
                     title="Open Account & Storage Dashboard"
                   >
                     {userProfile?.photoURL || currentUser.photoURL ? (
                       <img
                         src={userProfile?.photoURL || currentUser.photoURL || ''}
                         alt="User"
-                        className="w-4 h-4 rounded-full object-cover border border-cyan-400/50"
+                        className="w-4 h-4 rounded-full object-cover border border-sky-400/50"
                       />
                     ) : (
-                      <div className="w-4 h-4 rounded-full bg-cyan-500 text-slate-950 flex items-center justify-center text-[9px] font-black">
+                      <div className="w-4 h-4 rounded-full bg-sky-500 text-slate-950 flex items-center justify-center text-[9px] font-black">
                         {((userProfile?.displayName || currentUser.displayName || currentUser.email || 'U')[0]).toUpperCase()}
                       </div>
                     )}
@@ -4777,10 +4762,10 @@ export default function App() {
                     window.history.pushState(null, '', '/how-it-works');
                     setViewMode('content');
                   }}
-                  className="text-[11px] font-semibold text-white/90 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/20 shadow-sm backdrop-blur-md cursor-pointer"
+                  className="text-[11px] font-semibold text-white/90 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/35 hover:bg-black/50 border border-white/20 shadow-sm backdrop-blur-sm cursor-pointer"
                   title="How ShareInAir Works (Guide)"
                 >
-                  <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
+                  <HelpCircle className="w-3.5 h-3.5 text-sky-400" />
                   <span className="hidden sm:inline">Guide</span>
                 </button>
               </div>

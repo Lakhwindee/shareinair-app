@@ -107,7 +107,7 @@ export const PlansTab: React.FC<PlansTabProps> = ({
         <div>
           <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
             <DollarSign className="w-4 h-4 text-indigo-600" />
-            <span>Storage Tiers & Room Durations ($ USD)</span>
+            <span>International Storage Tiers & Room Durations ($ USD)</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Manage global plans from 10 GB (3 days) up to 200 TB (90 days / 3 months) with live pricing.

@@ -17,7 +17,6 @@ import {
   Image as ImageIcon,
   LogOut,
   Lock,
-  FileText,
   Check,
   Clock,
   Calendar,
@@ -29,6 +28,7 @@ import {
   Info,
   Radio,
   RefreshCw,
+  Sparkles,
   HelpCircle,
   Crown,
   User as UserIcon,
@@ -155,7 +155,6 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
     return initialStoredWallpapers.length > 0 ? initialStoredWallpapers[0].id : '';
   });
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
-  const [isUploadingVisual, setIsUploadingVisual] = useState(false);
 
   // ShareInAir Flight & Budget State
   const [selectedFlightId, setSelectedFlightId] = useState<string>(initialDraft?.selectedFlightId || 'flight_7d');
@@ -307,6 +306,8 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
     setImageUrl('');
     onShowToast('Cleared Library', 'Uploaded visuals cleared', 'info');
   };
+
+  const [isUploadingVisual, setIsUploadingVisual] = useState(false);
 
   // Custom File Upload for Wallpaper with 16:9 Screen Fit Auto-Optimizer
   const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1108,7 +1109,7 @@ export const CampaignStudioModal: React.FC<CampaignStudioModalProps> = ({
                         {/* Description & Story */}
                         <div className="space-y-1">
                           <label className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                            <FileText className="w-3.5 h-3.5 text-stone-600" />
+                            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
                             <span>Campaign Description / Story <span className="text-[10px] font-normal text-stone-500">(Optional - Left Side)</span></span>
                           </label>
                           <textarea
