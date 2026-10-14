@@ -4684,8 +4684,7 @@ export default function App() {
                       }}
                       generatedCode={generatedCode}
                       onJoinWithCode={(code, name, col, allowUploads, roomName) => {
-                        const asSender = Boolean(generatedCode && code.trim().toUpperCase() === generatedCode);
-                        handleJoinOrCreateRoom(code, name, col, asSender, allowUploads, roomName);
+                        handleJoinOrCreateRoom(code, name, col, false, allowUploads, roomName);
                       }}
                       onBack={() => {
                         setCodeError(null);
