@@ -1681,12 +1681,37 @@ export default function App() {
     } catch {}
 
     const hostSummary = hostedRooms.find((r) => r.code === targetCode);
+    const cached = getInitialCachedRoom(targetCode);
     const isHostOnThisDevice =
       Boolean(currentUser && (hostSummary?.hostUserId === currentUser.uid || (currentUser.email && hostSummary?.hostEmail === currentUser.email))) ||
       sessionStorage.getItem('airshare_is_host_' + targetCode) === 'true' ||
       localStorage.getItem('airshare_user_role_' + targetCode) === 'sender' ||
       hostedRooms.some((r) => r.code === targetCode) ||
       getHostedRooms().some((r) => r.code === targetCode);
+
+    // If not hosted locally or cached, verify room existence FIRST before opening room view
+    let verifiedRoomData: Room | null = null;
+    if (!isHostOnThisDevice && !cached && !hostSummary) {
+      try {
+        const res = await fetch(`/api/rooms/${targetCode}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && !data.isEnded) {
+            verifiedRoomData = data.code ? data : (data.room || data);
+          }
+        }
+      } catch {}
+      if (!verifiedRoomData) {
+        verifiedRoomData = await getRoomFromFirestore(targetCode).catch(() => null);
+      }
+      if (!verifiedRoomData) {
+        addToast('Room Not Found', `Room #${targetCode} does not exist. Please verify the 6-digit code or ask the host.`, 'error');
+        setActiveRoom(null);
+        setStep('folder');
+        updateUrlCode();
+        return;
+      }
+    }
 
     const role: 'sender' | 'receiver' = isHostOnThisDevice ? 'sender' : (getInitialRole(targetCode) || 'receiver');
     setUserRole(role);
@@ -1702,25 +1727,24 @@ export default function App() {
       localStorage.setItem('airshare_active_room_code', targetCode);
     } catch {}
 
-    const cached = getInitialCachedRoom(targetCode);
     const fallback: Room = {
       code: targetCode,
-      roomName: hostSummary?.roomName || `Room #${targetCode}`,
+      roomName: hostSummary?.roomName || verifiedRoomData?.roomName || `Room #${targetCode}`,
       isPaused: false,
       isEnded: false,
-      allowMemberUploads: hostSummary ? true : false,
-      createdAt: hostSummary?.createdAt || Date.now(),
-      updatedAt: hostSummary?.updatedAt || Date.now(),
-      files: [],
-      hostUserId: hostSummary?.hostUserId || currentUser?.uid,
-      hostEmail: hostSummary?.hostEmail || currentUser?.email || undefined,
-      members: isHostOnThisDevice
+      allowMemberUploads: hostSummary ? true : (verifiedRoomData?.allowMemberUploads ?? false),
+      createdAt: hostSummary?.createdAt || verifiedRoomData?.createdAt || Date.now(),
+      updatedAt: hostSummary?.updatedAt || verifiedRoomData?.updatedAt || Date.now(),
+      files: verifiedRoomData?.files || [],
+      hostUserId: hostSummary?.hostUserId || verifiedRoomData?.hostUserId || currentUser?.uid,
+      hostEmail: hostSummary?.hostEmail || verifiedRoomData?.hostEmail || currentUser?.email || undefined,
+      members: verifiedRoomData?.members || (isHostOnThisDevice
         ? [{ id: currentMember.id, name: currentMember.name, color: currentMember.color, isHost: true, joinedAt: Date.now(), canUpload: true }]
-        : [{ id: 'host', name: 'Host', color: 'sky', isHost: true, joinedAt: Date.now() }],
+        : [{ id: 'host', name: 'Host', color: 'sky', isHost: true, joinedAt: Date.now() }]),
     };
 
     const initialRoom: Room = {
-      ...(cached || fallback),
+      ...(verifiedRoomData || cached || fallback),
       isEnded: false,
     };
     setActiveRoom(initialRoom);

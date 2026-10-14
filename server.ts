@@ -1516,19 +1516,15 @@ async function startServer() {
     }
 
     if (!room) {
-      // Auto-initialize active room so SSE stream connects seamlessly
-      room = {
-        code,
-        roomName: `Room #${code}`,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: [],
-      };
-      rooms.set(code, room);
-      saveRoomsToDisk();
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "close",
+        "Access-Control-Allow-Origin": "*"
+      });
+      res.write(`event: room_not_found\ndata: ${JSON.stringify({ code, error: "Room not found" })}\n\n`);
+      res.end();
+      return;
     }
 
     if (room.isEnded) {
