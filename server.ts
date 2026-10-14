@@ -1740,7 +1740,7 @@ async function startServer() {
     const hostUserId = typeof req.body.hostUserId === 'string' && req.body.hostUserId.trim() ? req.body.hostUserId.trim() : undefined;
     const hostEmail = typeof req.body.hostEmail === 'string' && req.body.hostEmail.trim() ? req.body.hostEmail.trim().toLowerCase() : undefined;
 
-    // If receiver is joining with a code, the room MUST already exist
+    // If receiver is joining with a code
     if (isJoin) {
       if (!rawCode) {
         return res.status(400).json({ error: "Room code is required to join" });
@@ -1754,7 +1754,7 @@ async function startServer() {
           code: rawCode
         });
       }
-
+      
       if (checkRoomExpiration(room)) {
         return res.status(410).json({
           error: "This room session has expired.",
@@ -1793,7 +1793,6 @@ async function startServer() {
         isNew: false,
         room: {
           code: room.code,
-          roomName: room.roomName || `Room #${room.code}`,
           isPaused: room.isPaused,
           isEnded: false,
           allowMemberUploads: room.allowMemberUploads === true,
@@ -1811,7 +1810,7 @@ async function startServer() {
       });
     }
 
-    // Sender creating or generating a room (isJoin is false)
+    // Sender creating or generating a room
     const code = rawCode || generateRoomCode();
     expiredEmptyRooms.delete(code);
     const incomingFiles: ServerFileInfo[] = Array.isArray(req.body.files) ? req.body.files : [];
@@ -1820,21 +1819,58 @@ async function startServer() {
 
     let room = getOrLoadRoom(code);
 
+    if (room && checkRoomExpiration(room)) {
+      return res.status(410).json({
+        error: "This room session has expired.",
+        isEnded: true,
+        code
+      });
+    }
+
     if (room) {
+      // If room exists, re-activate if needed and ALWAYS preserve existing files and members
       room.isEnded = false;
       room.lastHostActivityTimestamp = Date.now();
-      room.hostDisconnectedAt = undefined;
+      room.hostDisconnectedAt = undefined; // Reset 5-minute timer since host is actively in/resumed room
       expiredEmptyRooms.delete(code);
+      if (req.body.isPasswordProtected !== undefined) {
+        (room as any).isPasswordProtected = Boolean(req.body.isPasswordProtected);
+      }
+      if (req.body.roomPassword !== undefined) {
+        (room as any).roomPassword = String(req.body.roomPassword || '').trim();
+      }
+      if (req.body.customBranding !== undefined) {
+        (room as any).customBranding = req.body.customBranding;
+      }
       if (req.body.roomName && req.body.roomName.trim()) {
         room.roomName = customRoomName;
       }
       if (req.body.allowMemberUploads !== undefined) {
         room.allowMemberUploads = allowMemberUploads;
       }
+      if (req.body.sessionDurationDays !== undefined) {
+        room.sessionDurationDays = sessionDurationDays;
+      }
       if (hostUserId) room.hostUserId = hostUserId;
       if (hostEmail) room.hostEmail = hostEmail;
 
-      if (incomingFiles.length > 0) {
+      if (req.body.deletedFileIds && Array.isArray(req.body.deletedFileIds)) {
+        if (!room.deletedFileIds) room.deletedFileIds = [];
+        req.body.deletedFileIds.forEach((id: string) => {
+          if (!room.deletedFileIds!.includes(id)) room.deletedFileIds!.push(id);
+        });
+      }
+
+      if (room.deletedFileIds && room.deletedFileIds.length > 0) {
+        const deletedSet = new Set(room.deletedFileIds);
+        room.files = room.files.filter((f) => !deletedSet.has(f.id));
+      }
+
+      // Handle file synchronization or appending
+      if (req.body.replaceFiles === true) {
+        const deletedSet = new Set(room.deletedFileIds || []);
+        room.files = incomingFiles.filter((f) => !deletedSet.has(f.id));
+      } else if (incomingFiles.length > 0) {
         const deletedSet = new Set(room.deletedFileIds || []);
         const filteredIncoming = incomingFiles.filter((f) => !deletedSet.has(f.id));
         room.files = deduplicateServerFiles(room.files, filteredIncoming);
@@ -1844,27 +1880,6 @@ async function startServer() {
       room.files = cleanFileDuplicates(room.files);
       room.updatedAt = Date.now();
       saveRoomsToDisk();
-
-      broadcastToRoom(code, "sync", {
-        code: room.code,
-        roomName: room.roomName || `Room #${room.code}`,
-        isPaused: room.isPaused,
-        isEnded: room.isEnded,
-        allowMemberUploads: room.allowMemberUploads === true,
-        isPasswordProtected: Boolean((room as any).isPasswordProtected),
-        roomPassword: (room as any).roomPassword || '',
-        customBranding: (room as any).customBranding,
-        sessionDurationDays: room.sessionDurationDays || 1,
-        hostId: room.hostId,
-        hostName: room.hostName,
-        hostUserId: room.hostUserId,
-        hostEmail: room.hostEmail,
-        members: room.members || [],
-        createdAt: room.createdAt,
-        updatedAt: room.updatedAt,
-        files: room.files
-      });
-
       return res.json({
         success: true,
         isNew: false,
@@ -1872,11 +1887,12 @@ async function startServer() {
           code: room.code,
           roomName: room.roomName || `Room #${room.code}`,
           isPaused: room.isPaused,
-          isEnded: false,
+          isEnded: room.isEnded,
           allowMemberUploads: room.allowMemberUploads === true,
           isPasswordProtected: Boolean((room as any).isPasswordProtected),
           roomPassword: (room as any).roomPassword || '',
           customBranding: (room as any).customBranding,
+          sessionDurationDays: room.sessionDurationDays || 1,
           hostId: room.hostId,
           hostName: room.hostName,
           hostUserId: room.hostUserId,
@@ -2038,7 +2054,20 @@ async function startServer() {
 
     let room = getOrLoadRoom(code);
     if (!room) {
-      return res.status(404).json({ error: "Room not found", code });
+      room = {
+        code,
+        roomName: `Room #${code}`,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: req.body.allowMemberUploads === true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+        members: [],
+      };
+      ensureHostInRoom(room);
+      rooms.set(code, room);
+      saveRoomsToDisk();
     }
 
     if (room.isEnded) {
@@ -2101,7 +2130,17 @@ async function startServer() {
     let room = getOrLoadRoom(code);
 
     if (!room) {
-      return res.status(404).json({ error: "Room not found", code });
+      room = {
+        code,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: typeof req.body.allowMemberUploads === "boolean" ? req.body.allowMemberUploads : true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+        members: []
+      };
+      rooms.set(code, room);
     } else {
       if (typeof req.body.allowMemberUploads === "boolean") {
         room.allowMemberUploads = req.body.allowMemberUploads;
@@ -2583,11 +2622,17 @@ async function startServer() {
 
     let room = rooms.get(code);
     if (!room) {
-      loadRoomsFromDisk();
-      room = rooms.get(code);
-    }
-    if (!room) {
-      return res.status(404).json({ error: "Room not found", code });
+      room = {
+        code,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: allowMemberUploads !== undefined ? Boolean(allowMemberUploads) : true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+        members: []
+      };
+      rooms.set(code, room);
     } else if (allowMemberUploads === true) {
       room.allowMemberUploads = true;
     }

@@ -1936,10 +1936,7 @@ export default function App() {
         throw new Error(serverData.error || 'This room session has ended.');
       }
 
-      // Handle 404 / Not Found errors from server:
-      // If server returned error or not found, but room exists in Firestore, ignore server error and use Firestore!
-      // If neither server nor Firestore has the room and it's a receiver joining, throw Room not found error (blocking random codes).
-      // If host is creating/entering room, server error must never block host from proceeding with Firestore or local creation.
+      // Handle 404 / Not Found errors from server
       if (serverData && (serverData.error || serverData.status >= 400)) {
         if (firestoreRoom) {
           serverData = null;
