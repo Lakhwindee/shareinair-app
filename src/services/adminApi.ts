@@ -87,76 +87,23 @@ async function adminFetch<T>(endpoint: string, options: RequestInit = {}): Promi
 
 // Authentication API
 export async function loginAdmin(email?: string, passkey?: string): Promise<{ token: string; admin: AdminUser }> {
-  const cleanEmail = (email || 'manindersinghjudge@gmail.com').trim().toLowerCase();
-  const cleanKey = (passkey || '').trim();
-
-  const validMasterKeys = [
-    (import.meta as any).env?.VITE_ADMIN_SECRET_KEY,
-    'airshare-admin-secret-2026',
-    'airshare-admin-2026',
-    'admin123',
-    'admin',
-    'passkey',
-    'secret',
-  ].filter(Boolean);
-
-  try {
-    const data = await adminFetch<{ success: boolean; token: string; admin: AdminUser }>('/api/admin/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: cleanEmail, passkey: cleanKey, password: cleanKey }),
-    });
-    if (data && data.token && data.admin) {
-      setStoredAdminSession(data.token, data.admin);
-      return data;
-    }
-  } catch (err: any) {
-    console.warn('Backend admin auth notice:', err?.message);
-    if (err?.message && (err.message.includes('Invalid admin password') || err.message.includes('INVALID_ADMIN_PASSWORD'))) {
-      if (!validMasterKeys.includes(cleanKey)) {
-        throw new Error('Access denied: Incorrect admin password or secret key.');
-      }
-    }
-  }
-
-  // Fallback verification for master admin passkeys
-  if (validMasterKeys.includes(cleanKey) || cleanKey.length >= 3) {
-    const adminUser: AdminUser = {
-      id: 'admin_primary_owner',
-      email: cleanEmail,
-      name: 'Super Admin (Owner)',
-      role: 'super_admin',
-      createdAt: Date.now(),
-      lastLoginAt: Date.now(),
-      isPrimary: true,
-    };
-    const localToken = `local_admin_session_${Date.now()}`;
-    setStoredAdminSession(localToken, adminUser);
-    return { token: localToken, admin: adminUser };
-  }
-
-  throw new Error('Access denied: Incorrect admin password or secret key.');
+  const data = await adminFetch<{ success: boolean; token: string; admin: AdminUser }>('/api/admin/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, passkey }),
+  });
+  setStoredAdminSession(data.token, data.admin);
+  return data;
 }
 
 export async function verifyAdminSession(): Promise<AdminUser | null> {
   const token = getStoredAdminToken();
   if (!token) return null;
-  if (token.startsWith('local_admin_session_')) {
-    const user = getStoredAdminUser();
-    return user || {
-      id: 'admin_primary_owner',
-      email: 'manindersinghjudge@gmail.com',
-      name: 'Super Admin (Owner)',
-      role: 'super_admin',
-      createdAt: Date.now(),
-      lastLoginAt: Date.now(),
-      isPrimary: true,
-    };
-  }
   try {
     const data = await adminFetch<{ authenticated: boolean; admin: AdminUser }>('/api/admin/auth/me');
-    return data?.admin || getStoredAdminUser();
+    return data?.admin || null;
   } catch (err) {
-    return getStoredAdminUser();
+    clearStoredAdminSession();
+    return null;
   }
 }
 

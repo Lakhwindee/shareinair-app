@@ -8,7 +8,7 @@ import { motion, AnimatePresence, type Variants } from 'motion/react';
 import { Folder, Loader2, HelpCircle } from 'lucide-react';
 import { FileItem, Room, RoomMember, ToastMessage, HostedRoomSummary, CustomBranding } from './types';
 import { safeFetchJson, isStaticDeployment } from './utils/apiUtils';
-import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFiles, formatFileSize } from './utils/fileUtils';
+import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFiles } from './utils/fileUtils';
 import {
   getHostedRooms,
   saveHostedRoom,
@@ -50,7 +50,6 @@ import {
   upsertUserProfile,
   updateUserProfileDoc,
   syncCurrentUserToServer,
-  getPlanStorageLimitBytes,
 } from './services/firebase';
 import { P2PTransferManager, P2PStatus } from './services/p2pTransfer';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -3747,23 +3746,20 @@ export default function App() {
     const fileList = await processUploadedFiles(rawList);
     if (fileList.length === 0) return;
 
-    // Active plan storage quota check across ALL active rooms for this host
-    const activePlan = userProfile?.plan || (typeof window !== 'undefined' ? localStorage.getItem('airshare_plan') : null) || 'free';
-    const activeLimitBytes = userProfile?.storageLimitBytes || getPlanStorageLimitBytes(activePlan);
-
+    // Global 5 GB storage quota check across ALL active rooms for this host
     const newFilesSize = fileList.reduce((sum, f) => sum + f.size, 0);
     const quota = evaluateStorageQuota(
       newFilesSize,
       hostedRooms,
       activeRoom.code,
       activeRoom.files,
-      activeLimitBytes
+      FREE_PLAN_STORAGE_LIMIT_BYTES
     );
 
-    if (quota.exceeded) {
+    if (!isAuthenticated && quota.exceeded) {
       addToast(
-        'Storage Quota Exceeded',
-        `Your ${activePlan.toUpperCase()} plan storage limit (${formatFileSize(activeLimitBytes)}) has been reached across all active rooms. Please delete files or upgrade your plan.`,
+        '5 GB Storage Limit Exceeded',
+        `Overall 5 GB free plan storage quota reached across all your active rooms. Please delete files or upgrade to Pro.`,
         'error'
       );
       setShowPricingModal(true);
@@ -4928,7 +4924,7 @@ export default function App() {
                   isReceiver={userRole === 'receiver'}
                   currentMember={currentMember}
                   totalStorageUsed={calculateTotalStorageUsed(hostedRooms)}
-                  maxStorageLimit={getPlanStorageLimitBytes(userProfile?.plan || (typeof window !== 'undefined' ? localStorage.getItem('airshare_plan') : null) || 'free')}
+                  maxStorageLimit={FREE_PLAN_STORAGE_LIMIT_BYTES}
                   hostedRoomsCount={hostedRooms.length}
                   onShowToast={addToast}
                   onToggleMemberUpload={handleToggleSingleMemberUpload}

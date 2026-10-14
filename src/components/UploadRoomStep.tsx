@@ -141,7 +141,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
   isReceiver = false,
   currentMember,
   totalStorageUsed,
-  maxStorageLimit = 10 * 1024 * 1024 * 1024,
+  maxStorageLimit = 5 * 1024 * 1024 * 1024,
   hostedRoomsCount = 1,
   onShowToast,
   onToggleMemberUpload,
@@ -835,7 +835,7 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
               </span>
               {!isReceiver && totalStorageUsed !== undefined && (
                 <span className="text-[10px] text-slate-400 font-mono border-l border-white/15 pl-1.5">
-                  Total: {formatFileSize(totalStorageUsed)} / {formatFileSize(maxStorageLimit)}
+                  Total: {formatFileSize(totalStorageUsed)} / 5 GB
                 </span>
               )}
             </span>
