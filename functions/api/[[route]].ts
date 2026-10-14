@@ -238,11 +238,18 @@ export const onRequest = async (context: any): Promise<Response> => {
 
       // Record into room
       let room = roomsMap.get(code);
-      if (!room || room.isEnded) {
-        return new Response(JSON.stringify({ error: 'Room not found' }), {
-          status: 404,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-        });
+      if (!room) {
+        room = {
+          code,
+          roomName: `Room #${code}`,
+          isPaused: false,
+          isEnded: false,
+          members: [],
+          files: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        roomsMap.set(code, room);
       }
       room.files = [newFileItem, ...room.files.filter((f: any) => f.id !== fileId)];
       room.updatedAt = Date.now();
@@ -273,11 +280,18 @@ export const onRequest = async (context: any): Promise<Response> => {
     try {
       const body = await request.json();
       let room = roomsMap.get(code);
-      if (!room || room.isEnded) {
-        return new Response(JSON.stringify({ error: 'Room not found' }), {
-          status: 404,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-        });
+      if (!room) {
+        room = {
+          code,
+          roomName: `Room #${code}`,
+          isPaused: false,
+          isEnded: false,
+          members: [],
+          files: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        roomsMap.set(code, room);
       }
       if (body.files && Array.isArray(body.files)) {
         const existingIds = new Set(room.files.map((f: any) => f.id));
@@ -384,11 +398,18 @@ export const onRequest = async (context: any): Promise<Response> => {
         };
 
         let room = roomsMap.get(code);
-        if (!room || room.isEnded) {
-          return new Response(JSON.stringify({ error: 'Room not found' }), {
-            status: 404,
-            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-          });
+        if (!room) {
+          room = {
+            code,
+            roomName: `Room #${code}`,
+            isPaused: false,
+            isEnded: false,
+            members: [],
+            files: [],
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+          roomsMap.set(code, room);
         }
         room.files = [newFileItem, ...room.files.filter((f: any) => f.id !== fileId)];
         room.updatedAt = Date.now();
@@ -467,11 +488,19 @@ export const onRequest = async (context: any): Promise<Response> => {
   if (signalMatch) {
     const code = signalMatch[1].toUpperCase();
     let room = roomsMap.get(code);
-    if (!room || room.isEnded) {
-      return new Response(JSON.stringify({ error: 'Room not found' }), {
-        status: 404,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-      });
+    if (!room) {
+      room = {
+        code,
+        roomName: `Room #${code}`,
+        isPaused: false,
+        isEnded: false,
+        members: [],
+        files: [],
+        signals: {},
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      roomsMap.set(code, room);
     }
     if (!room.signals) room.signals = {};
 

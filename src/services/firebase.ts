@@ -510,12 +510,12 @@ export function subscribeToRoom(
 
         const fileCount = Array.isArray(data.files) ? data.files.length : 0;
         const now = Date.now();
-        const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
-        const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
+        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
+        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
         const lastActive = Math.max(created, updated);
-        if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
+        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
           deleteDoc(roomDocRef).catch(() => {});
-          onRoomEnded('This room was automatically closed because no files were uploaded within 5 minutes.');
+          onRoomEnded('This room was automatically closed because no files were uploaded within 15 minutes.');
           return;
         }
 
@@ -588,7 +588,7 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
     const res = await fetch(`/api/rooms/${cleanCode}`);
     if (res.ok) {
       const data = await res.json();
-      if (data && !data.error && !data.isEnded && (data.createdAt || data.hostId || (Array.isArray(data.files) && data.files.length > 0))) {
+      if (data && !data.error && !data.isEnded && (data.code || data.roomName || data.createdAt || data.hostId)) {
         return {
           code: data.code || cleanCode,
           roomName: data.roomName || `Room #${cleanCode}`,
@@ -668,11 +668,11 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
         if (data && !data.isEnded) {
           const fileCount = Array.isArray(data.files) ? data.files.length : 0;
           const now = Date.now();
-          const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
-          const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
+          const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
+          const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
           const lastActive = Math.max(created, updated);
 
-          if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
+          if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
             try {
               deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
             } catch {}

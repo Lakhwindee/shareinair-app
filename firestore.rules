@@ -31,8 +31,8 @@ service cloud.firestore {
     // 2. Transfer Rooms
     // Rooms are ephemeral collaborative sessions accessed via 6-digit room code
     match /rooms/{roomId} {
-      // Any client can read an active room if they know the room code
-      allow read: if resource.data.isEnded != true;
+      // Any client can read an active room if they know the room code (or check existence)
+      allow read: if resource == null || resource.data.isEnded != true;
 
       // Allow room creation with valid properties
       allow create: if request.resource.data.code is string

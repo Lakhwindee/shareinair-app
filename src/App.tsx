@@ -1936,12 +1936,17 @@ export default function App() {
         throw new Error(serverData.error || 'This room session has ended.');
       }
 
-      // Handle 404 / Not Found errors from server
+      // Handle 404 / Not Found errors from server:
+      // If server returned error or not found, but room exists in Firestore, ignore server error and use Firestore!
+      // If neither server nor Firestore has the room and it's a receiver joining, throw Room not found error (blocking random codes).
+      // If host is creating/entering room, server error must never block host from proceeding with Firestore or local creation.
       if (serverData && (serverData.error || serverData.status >= 400)) {
-        if (isReceiverJoin && firestoreRoom) {
+        if (firestoreRoom) {
           serverData = null;
-        } else {
+        } else if (isReceiverJoin) {
           throw new Error(serverData?.error || 'Room not found. Please verify the 6-digit code or ask the host.');
+        } else {
+          serverData = null;
         }
       }
 
@@ -1949,10 +1954,16 @@ export default function App() {
 
       if (serverData && !serverData.error) {
         const data = serverData;
-        roomToProcess = data.room || data;
-      } else if (firestoreRoom) {
+        roomToProcess = data.room || (data.code ? data : null);
+      }
+      if (!roomToProcess && firestoreRoom) {
         roomToProcess = firestoreRoom;
-      } else if (!isReceiverJoin) {
+      }
+
+      if (!roomToProcess) {
+        if (isReceiverJoin) {
+          throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
+        }
         const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
         const assignedRoomName = cleanRoomName || `Room #${targetCode}`;
         const cached = getInitialCachedRoom(targetCode);
@@ -4708,8 +4719,15 @@ export default function App() {
                       }}
                       generatedCode={generatedCode}
                       onJoinWithCode={(code, name, col, allowUploads, roomName) => {
-                        const isHostEnteringOwnCode = Boolean(generatedCode && code.trim().toUpperCase() === generatedCode.trim().toUpperCase());
-                        handleJoinOrCreateRoom(code, name, col, isHostEnteringOwnCode, allowUploads, roomName);
+                        const clean = code.trim().toUpperCase();
+                        const isHostOnThisDevice = Boolean(
+                          (generatedCode && clean === generatedCode.trim().toUpperCase()) ||
+                          sessionStorage.getItem('airshare_is_host_' + clean) === 'true' ||
+                          localStorage.getItem('airshare_is_host_' + clean) === 'true' ||
+                          localStorage.getItem('airshare_user_role_' + clean) === 'sender' ||
+                          hostedRooms.some((r) => r.code === clean)
+                        );
+                        handleJoinOrCreateRoom(code, name, col, isHostOnThisDevice, allowUploads, roomName);
                       }}
                       onBack={() => {
                         setCodeError(null);
