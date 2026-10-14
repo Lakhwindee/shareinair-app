@@ -1996,8 +1996,6 @@ export default function App() {
         createOrUpdateRoomInFirestore(roomToProcess).catch((e) =>
           console.warn('Firestore room initial sync notice:', e)
         );
-      } else {
-        throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
       }
 
       const room: Room = roomToProcess;
