@@ -88,8 +88,45 @@ export const onRequest = async (context: any): Promise<Response> => {
           });
         }
 
+async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | null> {
+  const projectId = 'gen-lang-client-0314158911';
+  const databaseId = 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82';
+  const apiKey = 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${code}?key=${apiKey}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const doc = await res.json();
+    if (!doc || !doc.fields) return null;
+    const fields = doc.fields;
+    const isEnded = fields.isEnded?.booleanValue ?? false;
+    if (isEnded) return null;
+    return {
+      code,
+      roomName: fields.roomName?.stringValue || `Room #${code}`,
+      isPaused: fields.isPaused?.booleanValue ?? false,
+      isEnded: false,
+      allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
+      isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
+      roomPassword: fields.roomPassword?.stringValue || '',
+      hostId: fields.hostId?.stringValue || 'host',
+      hostName: fields.hostName?.stringValue || 'Host',
+      members: [],
+      files: [],
+      createdAt: Number(fields.createdAt?.integerValue || Date.now()),
+      updatedAt: Number(fields.updatedAt?.integerValue || Date.now()),
+    };
+  } catch {
+    return null;
+  }
+}
+
         const isJoin = body.isJoin === true;
         let room = roomsMap.get(code);
+        if (!room) {
+          room = await fetchRoomFromFirestoreRest(code);
+          if (room) roomsMap.set(code, room);
+        }
 
         // If receiver is joining with a code, the room MUST already exist
         if (isJoin) {
@@ -166,7 +203,11 @@ export const onRequest = async (context: any): Promise<Response> => {
   if (roomMatch) {
     const code = roomMatch[1].toUpperCase();
     if (method === 'GET') {
-      const room = roomsMap.get(code);
+      let room = roomsMap.get(code);
+      if (!room) {
+        room = await fetchRoomFromFirestoreRest(code);
+        if (room) roomsMap.set(code, room);
+      }
       if (!room || room.isEnded) {
         return new Response(
           JSON.stringify({

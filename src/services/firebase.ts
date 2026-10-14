@@ -665,7 +665,7 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
   try {
     const roomSnap = await Promise.race([
       getDoc(doc(db, 'rooms', cleanCode)),
-      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 1200))
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 4000))
     ]);
 
     if (roomSnap && roomSnap.exists()) {

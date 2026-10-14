@@ -355,14 +355,14 @@ function broadcastToRoom(code: string, eventType: string, payload: any): void {
   }
 }
 
-// 5 minutes timeout for abandoned empty rooms (room created with 0 files, host left and did not return within 5 minutes)
-const EMPTY_ROOM_INACTIVITY_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
+// 24 hours timeout for abandoned empty rooms so host and receivers have plenty of time to connect
+const EMPTY_ROOM_INACTIVITY_LIMIT_MS = 24 * 60 * 60 * 1000;
 
 // Track expired/deleted room codes to return immediate 410 Gone
 const expiredEmptyRooms = new Set<string>();
 
 /**
- * Checks if a room has 0 files uploaded and the host has left and not returned for 5 continuous minutes.
+ * Checks if a room has 0 files uploaded and has been completely abandoned for > 24 hours.
  */
 function isRoomAbandonedEmpty(room: ServerRoom): boolean {
   if (!room || room.isEnded) return false;
@@ -375,7 +375,7 @@ function isRoomAbandonedEmpty(room: ServerRoom): boolean {
     return false;
   }
 
-  // Check if there are active connected SSE clients (e.g. host is viewing room)
+  // Check if there are active connected SSE clients (e.g. host or peer viewing room)
   const clients = roomClients.get(room.code);
   const activeClientsCount = clients ? clients.size : 0;
   if (activeClientsCount > 0) {
@@ -384,10 +384,9 @@ function isRoomAbandonedEmpty(room: ServerRoom): boolean {
     return false;
   }
 
-  // If host disconnected timestamp is not set, initialize it
   const now = Date.now();
   if (!room.hostDisconnectedAt) {
-    room.hostDisconnectedAt = room.lastHostActivityTimestamp || room.updatedAt || room.createdAt || now;
+    return false;
   }
 
   const elapsed = now - room.hostDisconnectedAt;
@@ -395,14 +394,14 @@ function isRoomAbandonedEmpty(room: ServerRoom): boolean {
 }
 
 /**
- * Expires an abandoned empty room after 5 continuous minutes of host absence.
+ * Expires an abandoned empty room after extended inactivity.
  */
 function expireAbandonedEmptyRoom(code: string): void {
   const normCode = (code || "").trim().toUpperCase();
   const room = rooms.get(normCode);
   if (!room) return;
 
-  console.log(`[Auto-Removal] Empty room #${normCode} had 0 files and host did not return within 5 minutes. Expiring room.`);
+  console.log(`[Auto-Removal] Empty room #${normCode} had 0 files and was inactive. Expiring room.`);
 
   room.isEnded = true;
   expiredEmptyRooms.add(normCode);
@@ -421,30 +420,29 @@ function expireAbandonedEmptyRoom(code: string): void {
     code: normCode,
     isEnded: true,
     reason: "empty_room_timeout",
-    message: "This room was automatically closed because no files were uploaded and the host did not return within 5 minutes."
+    message: "This room session has expired."
   });
 }
 
 /**
- * Checks room expiration: both session duration and 5-minute empty room abandonment.
+ * Checks room expiration based on session duration.
  * Returns true if room is ended/expired.
  */
 function checkRoomExpiration(room: ServerRoom): boolean {
   if (!room || room.isEnded) return true;
   if (room.code === "AIR888") return false; // Preserve demo room
 
-  // 1. Check if empty room was abandoned for > 5 minutes without host
-  if (isRoomAbandonedEmpty(room)) {
-    expireAbandonedEmptyRoom(room.code);
-    return true;
-  }
-
-  // 2. Check sessionDurationDays expiration
+  // Check session duration days
   const now = Date.now();
   const durationDays = room.sessionDurationDays && room.sessionDurationDays > 0 ? room.sessionDurationDays : 1;
   const durationMs = durationDays * 24 * 60 * 60 * 1000;
   if (now - (room.createdAt || now) > durationMs) {
     room.isEnded = true;
+    return true;
+  }
+
+  if (isRoomAbandonedEmpty(room)) {
+    expireAbandonedEmptyRoom(room.code);
     return true;
   }
 
@@ -1793,11 +1791,14 @@ async function startServer() {
         isNew: false,
         room: {
           code: room.code,
+          roomName: room.roomName || `Room #${room.code}`,
           isPaused: room.isPaused,
           isEnded: false,
           allowMemberUploads: room.allowMemberUploads === true,
           isPasswordProtected: isPassProtected,
           roomPassword: expectedPassword,
+          customBranding: (room as any).customBranding,
+          sessionDurationDays: room.sessionDurationDays || 1,
           hostId: room.hostId,
           hostName: room.hostName,
           hostUserId: room.hostUserId,

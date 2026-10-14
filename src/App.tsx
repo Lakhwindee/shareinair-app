@@ -889,8 +889,8 @@ export default function App() {
           setActiveRoom(null);
           setStep('folder');
           addToast(
-            'Empty Room Expired',
-            serverVal.error || `Room #${code} was closed because no files were uploaded within 5 minutes.`,
+            'Room Session Expired',
+            serverVal.error || `Room #${code} session has expired.`,
             'info'
           );
           return;
@@ -1945,36 +1945,31 @@ export default function App() {
         }
       }
 
-      // 2. Query Server and Firestore for room data
-      let serverData: any = null;
-      if (!isStaticDeployment()) {
-        try {
-          serverData = await safeFetchJson<any>('/api/rooms', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              code: codeToJoin ? codeToJoin.trim().toUpperCase() : undefined,
-              isJoin: isReceiverJoin,
-              password: enteredPassword,
-              allowMemberUploads: isReceiverJoin ? undefined : (allowUploadsOption !== undefined ? allowUploadsOption : false),
-              hostId: isReceiverJoin ? undefined : myMemberProfile.id,
-              hostName: isReceiverJoin ? undefined : myMemberProfile.name,
-              hostColor: isReceiverJoin ? undefined : myMemberProfile.color,
-              hostUserId: isReceiverJoin ? undefined : (currentUser?.uid || auth.currentUser?.uid),
-              hostEmail: isReceiverJoin ? undefined : (currentUser?.email || auth.currentUser?.email || undefined),
-              roomName: isReceiverJoin ? undefined : cleanRoomName,
-            }),
-          });
-        } catch {}
-      }
+      // 2. Query Server and Firestore in parallel for robust cross-device sync
+      const [serverResult, firestoreResult] = await Promise.allSettled([
+        !isStaticDeployment() && cleanCode
+          ? safeFetchJson<any>('/api/rooms', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                code: cleanCode,
+                isJoin: isReceiverJoin,
+                password: enteredPassword,
+                allowMemberUploads: isReceiverJoin ? undefined : (allowUploadsOption !== undefined ? allowUploadsOption : false),
+                hostId: isReceiverJoin ? undefined : myMemberProfile.id,
+                hostName: isReceiverJoin ? undefined : myMemberProfile.name,
+                hostColor: isReceiverJoin ? undefined : myMemberProfile.color,
+                hostUserId: isReceiverJoin ? undefined : (currentUser?.uid || auth.currentUser?.uid),
+                hostEmail: isReceiverJoin ? undefined : (currentUser?.email || auth.currentUser?.email || undefined),
+                roomName: isReceiverJoin ? undefined : cleanRoomName,
+              }),
+            })
+          : Promise.resolve(null),
+        cleanCode ? getRoomFromFirestore(cleanCode).catch(() => null) : Promise.resolve(null),
+      ]);
 
-      let firestoreRoom: Room | null = null;
-      if (!serverData || serverData.error || serverData.status >= 400) {
-        if (codeToJoin) {
-          const cleanToJoin = codeToJoin.trim().toUpperCase();
-          firestoreRoom = await getRoomFromFirestore(cleanToJoin).catch(() => null);
-        }
-      }
+      let serverData = serverResult.status === 'fulfilled' ? serverResult.value : null;
+      let firestoreRoom = firestoreResult.status === 'fulfilled' ? firestoreResult.value : null;
 
       if (serverData && isReceiverJoin && (serverData.status === 401 || serverData.requiresPassword || (serverData.error && serverData.error.toLowerCase().includes('password')))) {
         setPendingJoinData({
@@ -1996,24 +1991,13 @@ export default function App() {
         throw new Error(serverData.error || 'This room session has ended.');
       }
 
-      // Handle 404 / Not Found errors from server
-      if (serverData && (serverData.error || serverData.status >= 400)) {
-        if (firestoreRoom) {
-          serverData = null;
-        } else if (isReceiverJoin) {
-          throw new Error(serverData?.error || 'Room not found. Please verify the 6-digit code or ask the host.');
-        } else {
-          serverData = null;
-        }
-      }
-
       let roomToProcess: Room | null = null;
 
-      if (serverData && !serverData.error) {
+      if (serverData && !serverData.error && (serverData.room || serverData.code)) {
         const data = serverData;
         roomToProcess = data.room || (data.code ? data : null);
       }
-      if (!roomToProcess && firestoreRoom) {
+      if (!roomToProcess && firestoreRoom && !firestoreRoom.isEnded) {
         roomToProcess = firestoreRoom;
       }
 
