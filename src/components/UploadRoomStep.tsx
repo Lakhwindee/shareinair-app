@@ -262,19 +262,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     }
   }, [isUploading, isReceiver, currentMember?.id]);
 
-  const prevFilesCountRef = useRef(room.files.length);
-  useEffect(() => {
-    if (room.files.length > prevFilesCountRef.current) {
-      if (room.allowMemberUploads) {
-        if (isReceiver && currentMember?.id) {
-          setSelectedMemberFilter(currentMember.id);
-        } else {
-          setViewAllFilesFlat(true);
-        }
-      }
-    }
-    prevFilesCountRef.current = room.files.length;
-  }, [room.files.length, room.allowMemberUploads, isReceiver, currentMember?.id]);
   const [deleteTarget, setDeleteTarget] = useState<{
     type: 'file' | 'subfolder' | 'allFiles';
     id: string;
