@@ -1880,6 +1880,25 @@ async function startServer() {
       room.files = cleanFileDuplicates(room.files);
       room.updatedAt = Date.now();
       saveRoomsToDisk();
+      broadcastToRoom(code, "sync", {
+        code: room.code,
+        roomName: room.roomName || `Room #${room.code}`,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        isPasswordProtected: Boolean((room as any).isPasswordProtected),
+        roomPassword: (room as any).roomPassword || '',
+        customBranding: (room as any).customBranding,
+        sessionDurationDays: room.sessionDurationDays || 1,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        hostUserId: room.hostUserId,
+        hostEmail: room.hostEmail,
+        members: room.members || [],
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        files: room.files
+      });
       return res.json({
         success: true,
         isNew: false,
@@ -2054,20 +2073,7 @@ async function startServer() {
 
     let room = getOrLoadRoom(code);
     if (!room) {
-      room = {
-        code,
-        roomName: `Room #${code}`,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: req.body.allowMemberUploads === true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: [],
-        members: [],
-      };
-      ensureHostInRoom(room);
-      rooms.set(code, room);
-      saveRoomsToDisk();
+      return res.status(404).json({ error: "Room not found", code });
     }
 
     if (room.isEnded) {
@@ -2130,17 +2136,7 @@ async function startServer() {
     let room = getOrLoadRoom(code);
 
     if (!room) {
-      room = {
-        code,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: typeof req.body.allowMemberUploads === "boolean" ? req.body.allowMemberUploads : true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: [],
-        members: []
-      };
-      rooms.set(code, room);
+      return res.status(404).json({ error: "Room not found", code });
     } else {
       if (typeof req.body.allowMemberUploads === "boolean") {
         room.allowMemberUploads = req.body.allowMemberUploads;
@@ -2622,17 +2618,11 @@ async function startServer() {
 
     let room = rooms.get(code);
     if (!room) {
-      room = {
-        code,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: allowMemberUploads !== undefined ? Boolean(allowMemberUploads) : true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: [],
-        members: []
-      };
-      rooms.set(code, room);
+      loadRoomsFromDisk();
+      room = rooms.get(code);
+    }
+    if (!room) {
+      return res.status(404).json({ error: "Room not found", code });
     } else if (allowMemberUploads === true) {
       room.allowMemberUploads = true;
     }
