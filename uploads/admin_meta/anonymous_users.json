@@ -134,5 +134,22 @@
     "abuseFlags": [],
     "ipAddress": "127.0.0.1",
     "userAgent": "node"
+  },
+  {
+    "anonymousUserId": "anon_9abd2ca68b10463d",
+    "createdAt": 1791949449527,
+    "lastActiveAt": 1791949449528,
+    "storageUsedBytes": 19,
+    "storageQuotaBytes": 10737418240,
+    "fileCount": 1,
+    "folderCount": 0,
+    "uploadCount": 1,
+    "downloadCount": 0,
+    "shareCount": 0,
+    "status": "active",
+    "riskScore": 0,
+    "abuseFlags": [],
+    "ipAddress": "127.0.0.1",
+    "userAgent": "curl/7.88.1"
   }
 ]
