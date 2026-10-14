@@ -3,8 +3,8 @@
     "code": "AIR888",
     "isPaused": false,
     "isEnded": false,
-    "createdAt": 1791984951999,
-    "updatedAt": 1791984951999,
+    "createdAt": 1791725115408,
+    "updatedAt": 1791725115408,
     "files": [
       {
         "id": "demo-doc-1",
@@ -31,9 +31,9 @@
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1791984951999,
+        "joinedAt": 1791725115408,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582605
       }
     ],
     "hostId": "host",
@@ -58,12 +58,37 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582605
       }
     ],
     "hostId": "host",
     "hostName": "Host",
     "lastHostActivityTimestamp": 1789592065802
+  },
+  {
+    "code": "TEST99",
+    "roomName": "Room #TEST99",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "createdAt": 1790854670452,
+    "updatedAt": 1790854681972,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1790854670452,
+        "canUpload": true,
+        "lastSeen": 1791725582605
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host",
+    "lastHostActivityTimestamp": 1790854678360
   },
   {
     "code": "EMPTY1",
@@ -84,7 +109,7 @@
         "isHost": true,
         "joinedAt": 1790855278829,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582605
       }
     ],
     "hostId": "host",
@@ -110,7 +135,7 @@
         "isHost": true,
         "joinedAt": 1791444768141,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582606
       }
     ],
     "hostId": "host",
@@ -136,7 +161,7 @@
         "isHost": true,
         "joinedAt": 1791585054869,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582606
       }
     ],
     "hostId": "host",
@@ -165,7 +190,7 @@
         "isHost": true,
         "joinedAt": 1791586014287,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582606
       }
     ],
     "hostId": "host",
@@ -194,7 +219,7 @@
         "isHost": true,
         "joinedAt": 1791624086591,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582606
       }
     ],
     "hostId": "m_mv26w61j_hu7it1h",
@@ -220,7 +245,7 @@
         "isHost": true,
         "joinedAt": 1791625334294,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582606
       }
     ],
     "hostId": "host",
@@ -232,119 +257,221 @@
     "hostDisconnectedAt": 1791625462293
   },
   {
-    "code": "TESTUP",
+    "code": "053913",
+    "roomName": "Room #053913",
     "isPaused": false,
     "isEnded": false,
-    "allowMemberUploads": false,
-    "createdAt": 1791934418810,
-    "updatedAt": 1791934418810,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "createdAt": 1791629614793,
+    "updatedAt": 1791629641513,
+    "lastHostActivityTimestamp": 1791629641513,
     "files": [
       {
-        "id": "test_file_1791934418748",
-        "name": "test_speed.txt",
-        "size": 1048576,
-        "type": "text/plain",
-        "category": "document",
-        "uploadedAt": 1791934418810,
-        "downloadUrl": "/uploads/1791934418792-928173849-test_speed.txt",
-        "storagePath": "/app/applet/uploads/1791934418792-928173849-test_speed.txt",
-        "thumbnailUrl": "",
-        "uploaderId": "",
-        "uploaderName": "",
-        "uploaderColor": ""
-      }
-    ],
-    "lastHostActivityTimestamp": 1791934418810,
-    "members": [
-      {
-        "id": "host",
-        "name": "Host",
-        "color": "sky",
-        "isHost": true,
-        "joinedAt": 1791934418810,
-        "canUpload": true,
-        "lastSeen": 1791986075268
-      }
-    ],
-    "hostId": "host",
-    "hostName": "Host"
-  },
-  {
-    "code": "TEST1",
-    "isPaused": false,
-    "isEnded": false,
-    "allowMemberUploads": false,
-    "createdAt": 1791949449527,
-    "updatedAt": 1791949548793,
-    "files": [
-      {
-        "id": "file_test_123",
-        "name": "testfile.txt",
-        "size": 19,
-        "type": "text/plain",
-        "category": "document",
-        "uploadedAt": 1791949449527,
-        "downloadUrl": "/uploads/1791949449522-537929131-testfile.txt",
-        "storagePath": "/app/applet/uploads/1791949449522-537929131-testfile.txt",
+        "id": "testfile123",
+        "name": "test_5mb.dat",
+        "size": 5242880,
+        "type": "application/octet-stream",
+        "category": "other",
+        "uploadedAt": 1791629628138,
+        "downloadUrl": "/uploads/1791629628112-594943633-test_5mb.dat",
+        "storagePath": "/app/applet/uploads/1791629628112-594943633-test_5mb.dat",
         "thumbnailUrl": "",
         "uploaderId": "",
         "uploaderName": "",
         "uploaderColor": ""
       },
       {
-        "id": "file_chunk_test",
-        "name": "chunktest.txt",
-        "size": 24,
-        "type": "text/plain",
-        "category": "document",
-        "uploadedAt": 1791949548793,
-        "downloadUrl": "/uploads/1791949548793-file_chunk_test-chunktest.txt",
-        "storagePath": "/app/applet/uploads/1791949548793-file_chunk_test-chunktest.txt",
+        "id": "testchunk1",
+        "name": "chunktest.dat",
+        "size": 32,
+        "type": "application/octet-stream",
+        "category": "other",
+        "uploadedAt": 1791629641512,
+        "downloadUrl": "/uploads/1791629641512-testchunk1-chunktest.dat",
+        "storagePath": "/app/applet/uploads/1791629641512-testchunk1-chunktest.dat",
         "uploaderId": "",
         "uploaderName": "",
         "uploaderColor": ""
       }
     ],
-    "lastHostActivityTimestamp": 1791949548793,
     "members": [
       {
         "id": "host",
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1791949449527,
+        "joinedAt": 1791629614793,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791725582606
       }
     ],
     "hostId": "host",
     "hostName": "Host"
   },
   {
-    "code": "445566",
-    "roomName": "Room #445566",
+    "code": "040260",
+    "roomName": "Room #040260",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "createdAt": 1791630189592,
+    "updatedAt": 1791630189658,
+    "lastHostActivityTimestamp": 1791630196514,
+    "files": [
+      {
+        "id": "testfile01",
+        "name": "test_doc.pdf",
+        "size": 2097152,
+        "type": "application/pdf",
+        "category": "document",
+        "uploadedAt": 1791630189642,
+        "downloadUrl": "/uploads/1791630189619-603770858-test_doc.pdf",
+        "storagePath": "/app/applet/uploads/1791630189619-603770858-test_doc.pdf",
+        "thumbnailUrl": "",
+        "uploaderId": "",
+        "uploaderName": "",
+        "uploaderColor": ""
+      },
+      {
+        "id": "chunkfile02",
+        "name": "large_test.mp4",
+        "size": 102400,
+        "type": "application/octet-stream",
+        "category": "video",
+        "uploadedAt": 1791630189658,
+        "downloadUrl": "/uploads/1791630189658-chunkfile02-large_test.mp4",
+        "storagePath": "/app/applet/uploads/1791630189658-chunkfile02-large_test.mp4",
+        "uploaderId": "",
+        "uploaderName": "",
+        "uploaderColor": ""
+      }
+    ],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791630189592,
+        "canUpload": true,
+        "lastSeen": 1791725582606
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "TEST",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "createdAt": 1791725044886,
+    "updatedAt": 1791726530328,
+    "files": [
+      {
+        "id": "file_1791726530328_d1ocqr1",
+        "name": "package.json",
+        "size": 1305,
+        "type": "application/octet-stream",
+        "category": "code",
+        "uploadedAt": 1791725044887,
+        "downloadUrl": "/uploads/1791726530323-206443928-package.json",
+        "storagePath": "/app/applet/uploads/1791726530323-206443928-package.json",
+        "thumbnailUrl": "",
+        "uploaderId": "",
+        "uploaderName": "",
+        "uploaderColor": ""
+      }
+    ],
+    "lastHostActivityTimestamp": 1791726530328,
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791725044886,
+        "canUpload": true,
+        "lastSeen": 1791725582606
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "252650",
+    "roomName": "Test Room",
     "isPaused": false,
     "isEnded": false,
     "allowMemberUploads": false,
     "sessionDurationDays": 1,
     "isPasswordProtected": false,
     "roomPassword": "",
-    "createdAt": 1791986075268,
-    "updatedAt": 1791986075268,
-    "lastHostActivityTimestamp": 1791986075268,
+    "createdAt": 1791725551462,
+    "updatedAt": 1791725554778,
+    "lastHostActivityTimestamp": 1791725554778,
+    "files": [
+      {
+        "id": "file_1791725554777_n42hzjl",
+        "name": "package.json",
+        "size": 1305,
+        "type": "application/octet-stream",
+        "category": "code",
+        "uploadedAt": 1791725554778,
+        "downloadUrl": "/uploads/1791725554776-43194354-package.json",
+        "storagePath": "/app/applet/uploads/1791725554776-43194354-package.json",
+        "thumbnailUrl": "",
+        "uploaderId": "",
+        "uploaderName": "",
+        "uploaderColor": ""
+      }
+    ],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1791725551462,
+        "canUpload": true,
+        "lastSeen": 1791725582606
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "834493",
+    "roomName": "Room #834493",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "createdAt": 1791725582606,
+    "updatedAt": 1791725587334,
+    "lastHostActivityTimestamp": 1791726565152,
     "files": [],
     "members": [
       {
         "id": "host",
         "name": "Host",
-        "color": "cream",
+        "color": "sky",
         "isHost": true,
-        "joinedAt": 1791986075268,
+        "joinedAt": 1791725582606,
         "canUpload": true,
-        "lastSeen": 1791986075268
+        "lastSeen": 1791726561139
       }
     ],
     "hostId": "host",
-    "hostName": "Host"
+    "hostName": "Host",
+    "deletedFileIds": []
   }
 ]

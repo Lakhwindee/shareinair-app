@@ -229,7 +229,12 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   return (
     <header
       id="active-room-header"
-      className="shrink-0 sticky top-0 z-50 backdrop-blur-xl pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative overflow-visible bg-slate-950/45 border-b border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.35)]"
+      className="shrink-0 sticky top-0 z-50 backdrop-blur-xl pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative transition-colors duration-700 overflow-visible"
+      style={{
+        backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(255, 255, 255, 0.85)',
+        borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(226, 232, 240, 0.8)'}`,
+        boxShadow: aiHeaderTheme?.glassGlow || '0 4px 20px rgba(0, 0, 0, 0.04)'
+      }}
     >
       {/* DESKTOP HEADER (md & up) - Clean flex layout preventing overlap */}
       <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full pb-2 overflow-visible">
@@ -239,7 +244,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
           <button
             id="btn-back-home"
             onClick={onBack}
-            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-slate-200 hover:text-white bg-slate-900/80 hover:bg-slate-800/90 border border-white/20 rounded-full transition-colors cursor-pointer shrink-0 shadow-md backdrop-blur-md"
+            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-full transition-colors cursor-pointer shrink-0 shadow-xs"
             title="Dashboard"
           >
             <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -256,7 +261,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
 
           {/* Room Name & Code Badge Pill */}
           <div className="relative shrink-0" ref={roomsDropdownRef}>
-            <div className="bg-slate-900/80 border border-white/20 px-3 py-1.5 rounded-full shadow-md backdrop-blur-md flex items-center gap-1.5">
+            <div className="bg-white border border-slate-200 px-3 py-1.5 rounded-full shadow-xs flex items-center gap-1.5">
               {isEditingName ? (
                 <form onSubmit={handleSaveName} className="inline-flex items-center gap-1">
                   <input

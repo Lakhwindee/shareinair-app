@@ -355,14 +355,14 @@ function broadcastToRoom(code: string, eventType: string, payload: any): void {
   }
 }
 
-// 24 hours timeout for abandoned empty rooms so host and receivers have plenty of time to connect
-const EMPTY_ROOM_INACTIVITY_LIMIT_MS = 24 * 60 * 60 * 1000;
+// 5 minutes timeout for abandoned empty rooms (room created with 0 files, host left and did not return within 5 minutes)
+const EMPTY_ROOM_INACTIVITY_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
 
 // Track expired/deleted room codes to return immediate 410 Gone
 const expiredEmptyRooms = new Set<string>();
 
 /**
- * Checks if a room has 0 files uploaded and has been completely abandoned for > 24 hours.
+ * Checks if a room has 0 files uploaded and the host has left and not returned for 5 continuous minutes.
  */
 function isRoomAbandonedEmpty(room: ServerRoom): boolean {
   if (!room || room.isEnded) return false;
@@ -375,7 +375,7 @@ function isRoomAbandonedEmpty(room: ServerRoom): boolean {
     return false;
   }
 
-  // Check if there are active connected SSE clients (e.g. host or peer viewing room)
+  // Check if there are active connected SSE clients (e.g. host is viewing room)
   const clients = roomClients.get(room.code);
   const activeClientsCount = clients ? clients.size : 0;
   if (activeClientsCount > 0) {
@@ -384,9 +384,10 @@ function isRoomAbandonedEmpty(room: ServerRoom): boolean {
     return false;
   }
 
+  // If host disconnected timestamp is not set, initialize it
   const now = Date.now();
   if (!room.hostDisconnectedAt) {
-    return false;
+    room.hostDisconnectedAt = room.lastHostActivityTimestamp || room.updatedAt || room.createdAt || now;
   }
 
   const elapsed = now - room.hostDisconnectedAt;
@@ -394,14 +395,14 @@ function isRoomAbandonedEmpty(room: ServerRoom): boolean {
 }
 
 /**
- * Expires an abandoned empty room after extended inactivity.
+ * Expires an abandoned empty room after 5 continuous minutes of host absence.
  */
 function expireAbandonedEmptyRoom(code: string): void {
   const normCode = (code || "").trim().toUpperCase();
   const room = rooms.get(normCode);
   if (!room) return;
 
-  console.log(`[Auto-Removal] Empty room #${normCode} had 0 files and was inactive. Expiring room.`);
+  console.log(`[Auto-Removal] Empty room #${normCode} had 0 files and host did not return within 5 minutes. Expiring room.`);
 
   room.isEnded = true;
   expiredEmptyRooms.add(normCode);
@@ -420,29 +421,30 @@ function expireAbandonedEmptyRoom(code: string): void {
     code: normCode,
     isEnded: true,
     reason: "empty_room_timeout",
-    message: "This room session has expired."
+    message: "This room was automatically closed because no files were uploaded and the host did not return within 5 minutes."
   });
 }
 
 /**
- * Checks room expiration based on session duration.
+ * Checks room expiration: both session duration and 5-minute empty room abandonment.
  * Returns true if room is ended/expired.
  */
 function checkRoomExpiration(room: ServerRoom): boolean {
   if (!room || room.isEnded) return true;
   if (room.code === "AIR888") return false; // Preserve demo room
 
-  // Check session duration days
+  // 1. Check if empty room was abandoned for > 5 minutes without host
+  if (isRoomAbandonedEmpty(room)) {
+    expireAbandonedEmptyRoom(room.code);
+    return true;
+  }
+
+  // 2. Check sessionDurationDays expiration
   const now = Date.now();
   const durationDays = room.sessionDurationDays && room.sessionDurationDays > 0 ? room.sessionDurationDays : 1;
   const durationMs = durationDays * 24 * 60 * 60 * 1000;
   if (now - (room.createdAt || now) > durationMs) {
     room.isEnded = true;
-    return true;
-  }
-
-  if (isRoomAbandonedEmpty(room)) {
-    expireAbandonedEmptyRoom(room.code);
     return true;
   }
 
@@ -552,10 +554,7 @@ if (existingDemo) {
 
 async function startServer() {
   const app = express();
-  const args = process.argv.slice(2);
-  const portIndex = args.indexOf('--port');
-  const portArg = portIndex !== -1 && args[portIndex + 1] ? Number(args[portIndex + 1]) : null;
-  const PORT = portArg || (process.env.NODE_ENV === 'development' ? 3000 : (Number(process.env.PORT) || 3000));
+  const PORT = Number(process.env.PORT) || 3000;
 
   const ai = new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
@@ -1514,15 +1513,19 @@ async function startServer() {
     }
 
     if (!room) {
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache, no-transform",
-        "Connection": "close",
-        "Access-Control-Allow-Origin": "*"
-      });
-      res.write(`event: room_not_found\ndata: ${JSON.stringify({ code, error: "Room not found" })}\n\n`);
-      res.end();
-      return;
+      // Auto-initialize active room so SSE stream connects seamlessly
+      room = {
+        code,
+        roomName: `Room #${code}`,
+        isPaused: false,
+        isEnded: false,
+        allowMemberUploads: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        files: [],
+      };
+      rooms.set(code, room);
+      saveRoomsToDisk();
     }
 
     if (room.isEnded) {
@@ -1791,14 +1794,11 @@ async function startServer() {
         isNew: false,
         room: {
           code: room.code,
-          roomName: room.roomName || `Room #${room.code}`,
           isPaused: room.isPaused,
           isEnded: false,
           allowMemberUploads: room.allowMemberUploads === true,
           isPasswordProtected: isPassProtected,
           roomPassword: expectedPassword,
-          customBranding: (room as any).customBranding,
-          sessionDurationDays: room.sessionDurationDays || 1,
           hostId: room.hostId,
           hostName: room.hostName,
           hostUserId: room.hostUserId,

@@ -510,12 +510,12 @@ export function subscribeToRoom(
 
         const fileCount = Array.isArray(data.files) ? data.files.length : 0;
         const now = Date.now();
-        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
-        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
+        const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
+        const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
         const lastActive = Math.max(created, updated);
-        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
+        if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
           deleteDoc(roomDocRef).catch(() => {});
-          onRoomEnded('This room was automatically closed because no files were uploaded within 15 minutes.');
+          onRoomEnded('This room was automatically closed because no files were uploaded within 5 minutes.');
           return;
         }
 
@@ -585,13 +585,10 @@ export function subscribeToRoom(
 export async function getRoomFromServer(code: string): Promise<Room | null> {
   const cleanCode = code.trim().toUpperCase();
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
-    const res = await fetch(`/api/rooms/${cleanCode}`, { signal: controller.signal });
-    clearTimeout(timeout);
+    const res = await fetch(`/api/rooms/${cleanCode}`);
     if (res.ok) {
       const data = await res.json();
-      if (data && !data.error && !data.isEnded && (data.code || data.roomName || data.createdAt || data.hostId)) {
+      if (data && !data.isEnded) {
         return {
           code: data.code || cleanCode,
           roomName: data.roomName || `Room #${cleanCode}`,
@@ -643,7 +640,7 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
       }
     }
   } catch (err) {
-    console.warn('Server room fetch notice:', err);
+    console.warn('Server room fetch failed:', err);
   }
   return null;
 }
@@ -662,27 +659,25 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
     return null;
   }
 
-  try {
-    const roomSnap = await Promise.race([
-      getDoc(doc(db, 'rooms', cleanCode)),
-      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 4000))
-    ]);
+  const path = `rooms/${cleanCode}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
+      if (roomSnap.exists()) {
+        const data = roomSnap.data();
+        if (data && !data.isEnded) {
+          const fileCount = Array.isArray(data.files) ? data.files.length : 0;
+          const now = Date.now();
+          const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
+          const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
+          const lastActive = Math.max(created, updated);
 
-    if (roomSnap && roomSnap.exists()) {
-      const data = roomSnap.data();
-      if (data && !data.isEnded) {
-        const fileCount = Array.isArray(data.files) ? data.files.length : 0;
-        const now = Date.now();
-        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
-        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
-        const lastActive = Math.max(created, updated);
-
-        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
-          try {
-            deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
-          } catch {}
-          return null;
-        }
+          if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
+            try {
+              deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
+            } catch {}
+            return null;
+          }
 
           return {
             code: data.code || cleanCode,
@@ -738,8 +733,12 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
         }
       }
     } catch (error) {
-      console.warn('Firestore getRoom notice:', error);
+      handleFirestoreError(error, OperationType.GET, path);
     }
+    if (attempt < 1) {
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
   return null;
 }
 
@@ -1396,12 +1395,12 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // Optimized high-throughput streaming chunking (4MB chunks with 4 parallel worker streams for maximum steady TCP throughput)
-  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB standard optimal chunks
-  let CONCURRENCY = 4; // 4 parallel streams (well within browser 6-socket limit, avoids socket starvation and packet loss)
-  if (file.size > 200 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 8 * 1024 * 1024;
-    CONCURRENCY = 4;
+  // Ultra-high performance streaming chunking (8MB chunks with 8 parallel worker streams for max TCP multi-socket throughput)
+  let HTTP_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB optimal chunks for large files
+  let CONCURRENCY = 8; // 8 parallel worker streams for max connection bandwidth
+  if (file.size <= 50 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 4 * 1024 * 1024;
+    CONCURRENCY = 6;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
@@ -1727,8 +1726,8 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 30MB), use multi-stream parallel chunking for max speed
-  const CHUNK_UPLOAD_THRESHOLD = 30 * 1024 * 1024;
+  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 10MB), use 8-stream parallel worker chunking for max TCP multi-socket speed
+  const CHUNK_UPLOAD_THRESHOLD = 10 * 1024 * 1024;
   if (file.size > CHUNK_UPLOAD_THRESHOLD) {
     try {
       const httpFile = await uploadLargeFileInHttpChunks(
@@ -1745,11 +1744,97 @@ export async function uploadFileUniversally(
       if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.debug('Multi-stream chunk upload notice, falling back to direct stream:', httpErr);
+      console.debug('Multi-stream chunk upload notice, auto-routing to direct storage:', httpErr);
     }
   }
 
-  // PRIMARY ROUTE for standard files (<= 30MB): Instant direct multipart upload via high-speed Express endpoint
+  // Priority 2: Direct Google Cloud Storage Edge CDN upload for standard files or direct storage fallback
+  let firebaseSuccess = false;
+  try {
+    if (cancelledUploads.has(fileId)) {
+      throw new Error('Upload cancelled');
+    }
+
+    const downloadUrl = await uploadToFirebaseStorageDirect(
+      cleanCode,
+      file,
+      fileId,
+      (pct, loaded, speed) => {
+        onProgress?.(pct, loaded, speed);
+      }
+    );
+    if (downloadUrl) {
+      finalDownloadUrl = downloadUrl;
+      finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
+      firebaseSuccess = true;
+
+      const thumbnailUrl = await thumbnailPromise.catch(() => '');
+
+      const fileItem: FileItem = {
+        id: fileId,
+        name: file.name,
+        size: file.size,
+        type: file.type || 'application/octet-stream',
+        category: getFileCategory(file.name, file.type || ''),
+        uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+        downloadUrl: finalDownloadUrl,
+        storagePath: finalStoragePath,
+        thumbnailUrl: thumbnailUrl || '',
+        folderName: folderName || undefined,
+        uploaderId: uploaderInfo?.id || '',
+        uploaderName: uploaderInfo?.name || '',
+        uploaderColor: uploaderInfo?.color || '',
+      };
+
+      // Sync metadata to server / Firestore
+      await fetch(`/api/rooms/${cleanCode}/files`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
+        body: JSON.stringify({ files: [fileItem] }),
+      }).catch(() => {});
+
+      await createOrUpdateRoomInFirestore({
+        code: cleanCode,
+        roomName: `Room #${cleanCode}`,
+        files: [fileItem],
+        members: [],
+        isPaused: false,
+        isEnded: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }).catch(() => {});
+
+      return fileItem;
+    }
+  } catch (fbErr: any) {
+    if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
+      throw new Error('Upload cancelled');
+    }
+    console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
+  }
+
+  // Priority 2: Fallback to HTTP parallel chunking or multipart server upload if direct storage is unavailable
+  if (!firebaseSuccess) {
+    const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
+    if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+      try {
+        const httpFile = await uploadLargeFileInHttpChunks(
+          cleanCode,
+          file,
+          fileId,
+          (pct, loaded, speed) => {
+            onProgress?.(pct, loaded, speed);
+          },
+          { ...uploaderInfo, folderName }
+        );
+        return httpFile;
+      } catch (httpErr: any) {
+        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+          throw new Error('Upload cancelled');
+        }
+        throw httpErr;
+      }
+    } else {
       try {
         if (cancelledUploads.has(fileId)) {
           throw new Error('Upload cancelled');
@@ -1913,6 +1998,8 @@ export async function uploadFileUniversally(
           throw new Error(httpErr?.message || errMsg || 'Upload failed');
         }
       }
+    }
+  }
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');

@@ -14,7 +14,13 @@ export function isStaticDeployment(): boolean {
 
   // Explicit static-only SPA hosts with zero backend
   if (
+    hostname.includes('pages.dev') ||
+    hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
+    hostname.includes('netlify.app') ||
+    hostname.includes('vercel.app') ||
+    hostname.includes('firebaseapp.com') ||
+    hostname.includes('web.app') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;
@@ -38,7 +44,13 @@ export async function checkBackendAvailability(): Promise<boolean> {
 
   const hostname = window.location.hostname.toLowerCase();
   if (
+    hostname.includes('pages.dev') ||
+    hostname.includes('workers.dev') ||
     hostname.includes('github.io') ||
+    hostname.includes('netlify.app') ||
+    hostname.includes('vercel.app') ||
+    hostname.includes('firebaseapp.com') ||
+    hostname.includes('web.app') ||
     Boolean((window as any).__IS_STATIC_DEPLOY__)
   ) {
     _isStaticDetected = true;

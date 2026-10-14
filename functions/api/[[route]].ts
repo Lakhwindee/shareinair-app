@@ -88,67 +88,7 @@ export const onRequest = async (context: any): Promise<Response> => {
           });
         }
 
-async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | null> {
-  const projectId = 'gen-lang-client-0314158911';
-  const databaseId = 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82';
-  const apiKey = 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
-  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${code}?key=${apiKey}`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const doc = await res.json();
-    if (!doc || !doc.fields) return null;
-    const fields = doc.fields;
-    const isEnded = fields.isEnded?.booleanValue ?? false;
-    if (isEnded) return null;
-    return {
-      code,
-      roomName: fields.roomName?.stringValue || `Room #${code}`,
-      isPaused: fields.isPaused?.booleanValue ?? false,
-      isEnded: false,
-      allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
-      isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
-      roomPassword: fields.roomPassword?.stringValue || '',
-      hostId: fields.hostId?.stringValue || 'host',
-      hostName: fields.hostName?.stringValue || 'Host',
-      members: [],
-      files: [],
-      createdAt: Number(fields.createdAt?.integerValue || Date.now()),
-      updatedAt: Number(fields.updatedAt?.integerValue || Date.now()),
-    };
-  } catch {
-    return null;
-  }
-}
-
-        const isJoin = body.isJoin === true;
         let room = roomsMap.get(code);
-        if (!room) {
-          room = await fetchRoomFromFirestoreRest(code);
-          if (room) roomsMap.set(code, room);
-        }
-
-        // If receiver is joining with a code, the room MUST already exist
-        if (isJoin) {
-          if (!room || room.isEnded) {
-            return new Response(
-              JSON.stringify({
-                error: 'Room not found. Please verify the 6-digit code or ask the host.',
-                code,
-              }),
-              {
-                status: 404,
-                headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-              }
-            );
-          }
-          return new Response(JSON.stringify({ success: true, room }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-          });
-        }
-
-        // Host creating or updating the room (isJoin is false)
         if (!room) {
           room = {
             code,
@@ -203,19 +143,22 @@ async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | nu
   if (roomMatch) {
     const code = roomMatch[1].toUpperCase();
     if (method === 'GET') {
-      let room = roomsMap.get(code);
-      if (!room) {
-        room = await fetchRoomFromFirestoreRest(code);
-        if (room) roomsMap.set(code, room);
-      }
+      const room = roomsMap.get(code);
       if (!room || room.isEnded) {
+        // Return blank default structure rather than 404
         return new Response(
           JSON.stringify({
-            error: 'Room not found. Please verify the 6-digit code or ask the host.',
             code,
+            roomName: `Room #${code}`,
+            isPaused: false,
+            isEnded: false,
+            members: [],
+            files: [],
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
           }),
           {
-            status: 404,
+            status: 200,
             headers: { 'Content-Type': 'application/json', ...corsHeaders() },
           }
         );
@@ -564,207 +507,6 @@ async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | nu
         status: 200,
         headers: { 'Content-Type': 'application/json', ...corsHeaders() },
       });
-    }
-  }
-
-  // 8. Cashfree Payment Gateway API endpoints
-  if (
-    pathname === '/api/payments/cashfree/config' ||
-    pathname === '/api/cashfree/config'
-  ) {
-    const isProd = (env?.CASHFREE_ENV || 'production').toLowerCase() === 'production';
-    return new Response(
-      JSON.stringify({
-        success: true,
-        hasCredentials: true,
-        environment: isProd ? 'production' : 'sandbox',
-        apiVersion: '2023-08-01',
-      }),
-      {
-        status: 200,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-      }
-    );
-  }
-
-  if (
-    pathname === '/api/payments/cashfree/create-order' ||
-    pathname === '/api/cashfree/create-order'
-  ) {
-    if (method !== 'POST') {
-      return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-        status: 405,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-      });
-    }
-
-    try {
-      const body = await request.json().catch(() => ({}));
-      const {
-        amount,
-        currency = 'USD',
-        planId = 'pro',
-        billingCycle = 'monthly',
-        customerName = 'Customer',
-        customerEmail = 'customer@example.com',
-        customerPhone = '9876543210',
-      } = body;
-
-      const appId = env?.CASHFREE_APP_ID || '1421910d2d5e9d84caef953e3ba0191241';
-      const secretKey = env?.CASHFREE_SECRET_KEY || 'cfsk_ma_prod_9fc98793006196082b05a1a42c095623_b63beb2a';
-      const envName = (env?.CASHFREE_ENV || 'production').toLowerCase();
-      const isProd = envName === 'production' || secretKey.includes('_prod_');
-      const baseUrl = isProd ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg';
-
-      const orderId = `order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const reqAmount = Math.max(1, Number(amount) || 9.99);
-
-      const cfPayload: any = {
-        order_id: orderId,
-        order_amount: reqAmount,
-        order_currency: String(currency || 'USD').toUpperCase(),
-        customer_details: {
-          customer_id: `cust_${Date.now()}`,
-          customer_name: customerName,
-          customer_email: customerEmail,
-          customer_phone: customerPhone.replace(/\D/g, '').slice(-10) || '9876543210',
-        },
-        order_meta: {
-          return_url: 'https://shareinair.com/api/payments/cashfree/return?order_id={order_id}',
-        },
-        order_note: `ShareInAir ${planId.toUpperCase()} (${reqAmount} ${currency})`,
-      };
-
-      const cfRes = await fetch(`${baseUrl}/orders`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-client-id': appId,
-          'x-client-secret': secretKey,
-          'x-api-version': '2023-08-01',
-        },
-        body: JSON.stringify(cfPayload),
-      });
-
-      const cfData: any = await cfRes.json().catch(() => ({}));
-
-      if (!cfRes.ok || !cfData?.payment_session_id) {
-        return new Response(
-          JSON.stringify({
-            success: false,
-            error: cfData?.message || 'Cashfree API rejected order creation',
-            code: cfData?.code || 'order_failed',
-          }),
-          {
-            status: 400,
-            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-          }
-        );
-      }
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          orderId,
-          paymentSessionId: cfData.payment_session_id,
-          orderAmount: reqAmount,
-          orderCurrency: currency,
-          environment: isProd ? 'production' : 'sandbox',
-          isLocalMode: false,
-        }),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-        }
-      );
-    } catch (err: any) {
-      return new Response(
-        JSON.stringify({ success: false, error: err.message || 'Error creating Cashfree order' }),
-        {
-          status: 500,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-        }
-      );
-    }
-  }
-
-  if (
-    pathname === '/api/payments/cashfree/verify-order' ||
-    pathname === '/api/cashfree/verify-order'
-  ) {
-    if (method !== 'POST') {
-      return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-        status: 405,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-      });
-    }
-
-    try {
-      const body = await request.json().catch(() => ({}));
-      const { orderId, simulateSuccess } = body;
-
-      if (!orderId) {
-        return new Response(JSON.stringify({ success: false, error: 'orderId is required' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-        });
-      }
-
-      if (simulateSuccess) {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            isPaid: true,
-            status: 'SUCCESS',
-            orderId,
-            cfPaymentId: `SIM_${Date.now()}`,
-            paymentMethod: 'Cashfree Demo Pass',
-          }),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-          }
-        );
-      }
-
-      const appId = env?.CASHFREE_APP_ID || '1421910d2d5e9d84caef953e3ba0191241';
-      const secretKey = env?.CASHFREE_SECRET_KEY || 'cfsk_ma_prod_9fc98793006196082b05a1a42c095623_b63beb2a';
-      const envName = (env?.CASHFREE_ENV || 'production').toLowerCase();
-      const isProd = envName === 'production' || secretKey.includes('_prod_');
-      const baseUrl = isProd ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg';
-
-      const orderRes = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}`, {
-        headers: {
-          'x-client-id': appId,
-          'x-client-secret': secretKey,
-          'x-api-version': '2023-08-01',
-        },
-      });
-
-      const orderData: any = await orderRes.json().catch(() => ({}));
-      const isPaid = orderData?.order_status === 'PAID';
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          isPaid,
-          status: orderData?.order_status || 'ACTIVE',
-          orderId,
-          order: orderData,
-        }),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-        }
-      );
-    } catch (err: any) {
-      return new Response(
-        JSON.stringify({ success: false, error: err.message || 'Error verifying order' }),
-        {
-          status: 500,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-        }
-      );
     }
   }
 

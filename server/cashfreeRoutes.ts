@@ -103,7 +103,7 @@ export const PLAN_PRICING: Record<string, { name: string; storageBytes: number; 
   },
 };
 
-export function getCashfreeConfig(overrideEnv?: string) {
+export function getCashfreeConfig() {
   const clean = (val?: string) => (val || '').trim().replace(/^["']|["']$/g, '').trim();
   let appId = clean(
     process.env.CASHFREE_APP_ID ||
@@ -120,7 +120,6 @@ export function getCashfreeConfig(overrideEnv?: string) {
     secretKey
   );
   let envRaw = clean(
-    overrideEnv ||
     process.env.CASHFREE_ENV ||
     process.env.CASHFREE_ENVIRONMENT
   ).toLowerCase();
@@ -170,11 +169,7 @@ export function getCashfreeConfig(overrideEnv?: string) {
 
   // Environment switch: defaults to 'production' if using production key, else sandbox
   let isProduction = false;
-  if (overrideEnv === 'sandbox') {
-    isProduction = false;
-  } else if (overrideEnv === 'production') {
-    isProduction = true;
-  } else if (envRaw === 'production' || envRaw === 'prod' || envRaw === 'live') {
+  if (envRaw === 'production' || envRaw === 'prod' || envRaw === 'live') {
     isProduction = true;
   } else if (envRaw === 'sandbox' || envRaw === 'test' || envRaw === 'dev') {
     isProduction = false;
@@ -324,8 +319,7 @@ export function createCashfreeRouter(): Router {
   // 2. POST /create-order - Create real Cashfree payment order on Cashfree PG API
   router.post('/create-order', async (req: Request, res: Response) => {
     try {
-      const requestedEnv = req.body.environment ? String(req.body.environment).toLowerCase().trim() : undefined;
-      const config = getCashfreeConfig(requestedEnv);
+      const config = getCashfreeConfig();
 
       if (!config.hasKeys) {
         return res.status(400).json({
@@ -385,19 +379,9 @@ export function createCashfreeRouter(): Router {
       const returnUrl = `${hostUrl}/api/payments/cashfree/return?order_id={order_id}`;
       const notifyUrl = undefined;
 
-      // Cashfree accounts in India process payments strictly in INR (UPI, RuPay, Cards, NetBanking).
-      // Map plans to their exact INR pricing, or convert USD using standard rate (1 USD = ₹86.5 INR)
-      let cfAmount = 799;
-      if (planId && PLAN_PRICING[planId]) {
-        const planInfo = PLAN_PRICING[planId];
-        cfAmount = billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly;
-      } else if (requestedCurrency === 'INR') {
-        cfAmount = Math.max(1, Math.round(finalAmount * 100) / 100);
-      } else {
-        cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
-      }
-
-      const cfCurrency = 'INR';
+      // Try initial currency requested (e.g. USD)
+      let cfCurrency = requestedCurrency;
+      let cfAmount = finalAmount;
 
       let cfPayload: any = {
         order_id: orderId,
@@ -412,7 +396,7 @@ export function createCashfreeRouter(): Router {
         order_meta: {
           return_url: returnUrl,
         },
-        order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Order'} (₹${cfAmount} / $${finalAmount})`,
+        order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Order'} (${finalAmount} ${requestedCurrency})`,
       };
 
       console.log(`[Cashfree API] Creating order ${orderId} (${cfAmount} ${cfCurrency}) on ${config.baseUrl}/orders in ${config.env} mode...`);
@@ -435,6 +419,34 @@ export function createCashfreeRouter(): Router {
       let cfData: any = null;
       if (cfResponse) {
         cfData = await cfResponse.json().catch(() => ({}));
+      }
+
+      // If merchant account does not have international currency enabled or returned error, retry with INR
+      if (
+        (!cfResponse || !cfResponse.ok) &&
+        cfCurrency !== 'INR'
+      ) {
+        console.warn(`[Cashfree API] Direct ${cfCurrency} charge notice (${cfResponse?.status}). Retrying as INR gateway charge...`);
+        const USD_TO_INR_RATE = 86.5;
+        cfCurrency = 'INR';
+        cfAmount = Math.max(1, Math.round(finalAmount * USD_TO_INR_RATE * 100) / 100);
+        cfPayload.order_currency = 'INR';
+        cfPayload.order_amount = cfAmount;
+
+        cfResponse = await fetch(`${config.baseUrl}/orders`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-client-id': config.appId,
+            'x-client-secret': config.secretKey,
+            'x-api-version': config.apiVersion,
+          },
+          body: JSON.stringify(cfPayload),
+        }).catch(() => null);
+
+        if (cfResponse) {
+          cfData = await cfResponse.json().catch(() => ({}));
+        }
       }
 
       if (!cfData?.payment_session_id) {
@@ -502,7 +514,7 @@ export function createCashfreeRouter(): Router {
       }
 
       let order = storedOrders.get(orderId);
-      const config = getCashfreeConfig(order?.environment || req.body.environment);
+      const config = getCashfreeConfig();
 
       let isPaid = false;
       let cfPaymentId = order?.cfPaymentId || '';
