@@ -91,9 +91,9 @@ export const onRequest = async (context: any): Promise<Response> => {
 
         let room = roomsMap.get(code);
 
-        // If joining or if room does not exist, do not auto-create
-        if (!room || room.isEnded) {
-          if (isJoin || body.isJoin !== false || code) {
+        // If receiver is joining with a code, the room MUST already exist
+        if (isJoin) {
+          if (!room || room.isEnded) {
             return new Response(
               JSON.stringify({
                 error: 'Room not found. Please verify the 6-digit code or ask the host.',
@@ -105,6 +105,14 @@ export const onRequest = async (context: any): Promise<Response> => {
               }
             );
           }
+          return new Response(JSON.stringify({ success: true, room }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+          });
+        }
+
+        // Host creating or updating the room (isJoin is false)
+        if (!room) {
           room = {
             code,
             roomName: body.roomName || `Room #${code}`,

@@ -1952,8 +1952,8 @@ export default function App() {
         roomToProcess = data.room || data;
       } else if (firestoreRoom) {
         roomToProcess = firestoreRoom;
-      } else if (!isReceiverJoin && !codeToJoin) {
-        const targetCode = generateRoomCode();
+      } else if (!isReceiverJoin) {
+        const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
         const assignedRoomName = cleanRoomName || `Room #${targetCode}`;
         const cached = getInitialCachedRoom(targetCode);
         const existingFiles = (cached?.files && cached.files.length > 0)
@@ -4708,7 +4708,8 @@ export default function App() {
                       }}
                       generatedCode={generatedCode}
                       onJoinWithCode={(code, name, col, allowUploads, roomName) => {
-                        handleJoinOrCreateRoom(code, name, col, false, allowUploads, roomName);
+                        const isHostEnteringOwnCode = Boolean(generatedCode && code.trim().toUpperCase() === generatedCode.trim().toUpperCase());
+                        handleJoinOrCreateRoom(code, name, col, isHostEnteringOwnCode, allowUploads, roomName);
                       }}
                       onBack={() => {
                         setCodeError(null);

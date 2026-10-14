@@ -1740,8 +1740,12 @@ async function startServer() {
     const hostUserId = typeof req.body.hostUserId === 'string' && req.body.hostUserId.trim() ? req.body.hostUserId.trim() : undefined;
     const hostEmail = typeof req.body.hostEmail === 'string' && req.body.hostEmail.trim() ? req.body.hostEmail.trim().toLowerCase() : undefined;
 
-    // If a specific code is requested/provided, it MUST exist. We never auto-create a room on a user-supplied code.
-    if (rawCode) {
+    // If receiver is joining with a code, the room MUST already exist
+    if (isJoin) {
+      if (!rawCode) {
+        return res.status(400).json({ error: "Room code is required to join" });
+      }
+
       let room = getOrLoadRoom(rawCode);
 
       if (!room) {
@@ -1764,7 +1768,7 @@ async function startServer() {
       const expectedPassword = String((room as any).roomPassword || "").trim();
       const providedPassword = String(req.body.password || req.body.roomPassword || "").trim();
 
-      if (isPassProtected && expectedPassword && isJoin) {
+      if (isPassProtected && expectedPassword) {
         if (!providedPassword || providedPassword !== expectedPassword) {
           return res.status(401).json({
             error: "Password required to enter this room",
@@ -1781,46 +1785,8 @@ async function startServer() {
       room.hostDisconnectedAt = undefined;
       expiredEmptyRooms.delete(rawCode);
 
-      const incomingFiles: ServerFileInfo[] = Array.isArray(req.body.files) ? req.body.files : [];
-      if (req.body.roomName && req.body.roomName.trim()) {
-        room.roomName = req.body.roomName.trim().slice(0, 60);
-      }
-      if (req.body.allowMemberUploads !== undefined) {
-        room.allowMemberUploads = allowMemberUploads;
-      }
-      if (hostUserId) room.hostUserId = hostUserId;
-      if (hostEmail) room.hostEmail = hostEmail;
-
-      if (incomingFiles.length > 0) {
-        const deletedSet = new Set(room.deletedFileIds || []);
-        const filteredIncoming = incomingFiles.filter((f) => !deletedSet.has(f.id));
-        room.files = deduplicateServerFiles(room.files, filteredIncoming);
-      }
-
-      ensureHostInRoom(room, req.body.hostId, req.body.hostName, req.body.hostColor);
+      ensureHostInRoom(room);
       room.files = cleanFileDuplicates(room.files);
-      room.updatedAt = Date.now();
-      saveRoomsToDisk();
-
-      broadcastToRoom(rawCode, "sync", {
-        code: room.code,
-        roomName: room.roomName || `Room #${room.code}`,
-        isPaused: room.isPaused,
-        isEnded: room.isEnded,
-        allowMemberUploads: room.allowMemberUploads === true,
-        isPasswordProtected: isPassProtected,
-        roomPassword: expectedPassword,
-        customBranding: (room as any).customBranding,
-        sessionDurationDays: room.sessionDurationDays || 1,
-        hostId: room.hostId,
-        hostName: room.hostName,
-        hostUserId: room.hostUserId,
-        hostEmail: room.hostEmail,
-        members: room.members || [],
-        createdAt: room.createdAt,
-        updatedAt: room.updatedAt,
-        files: room.files
-      });
 
       return res.json({
         success: true,
@@ -1845,14 +1811,86 @@ async function startServer() {
       });
     }
 
-    // Sender creating a brand new room with auto-generated code
-    const code = generateRoomCode();
+    // Sender creating or generating a room (isJoin is false)
+    const code = rawCode || generateRoomCode();
     expiredEmptyRooms.delete(code);
     const incomingFiles: ServerFileInfo[] = Array.isArray(req.body.files) ? req.body.files : [];
     const sessionDurationDays = typeof req.body.sessionDurationDays === 'number' && req.body.sessionDurationDays > 0 ? req.body.sessionDurationDays : 1;
     const customRoomName = typeof req.body.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim().slice(0, 60) : `Room #${code}`;
 
-    let room: ServerRoom = {
+    let room = getOrLoadRoom(code);
+
+    if (room) {
+      room.isEnded = false;
+      room.lastHostActivityTimestamp = Date.now();
+      room.hostDisconnectedAt = undefined;
+      expiredEmptyRooms.delete(code);
+      if (req.body.roomName && req.body.roomName.trim()) {
+        room.roomName = customRoomName;
+      }
+      if (req.body.allowMemberUploads !== undefined) {
+        room.allowMemberUploads = allowMemberUploads;
+      }
+      if (hostUserId) room.hostUserId = hostUserId;
+      if (hostEmail) room.hostEmail = hostEmail;
+
+      if (incomingFiles.length > 0) {
+        const deletedSet = new Set(room.deletedFileIds || []);
+        const filteredIncoming = incomingFiles.filter((f) => !deletedSet.has(f.id));
+        room.files = deduplicateServerFiles(room.files, filteredIncoming);
+      }
+
+      ensureHostInRoom(room, req.body.hostId, req.body.hostName, req.body.hostColor);
+      room.files = cleanFileDuplicates(room.files);
+      room.updatedAt = Date.now();
+      saveRoomsToDisk();
+
+      broadcastToRoom(code, "sync", {
+        code: room.code,
+        roomName: room.roomName || `Room #${room.code}`,
+        isPaused: room.isPaused,
+        isEnded: room.isEnded,
+        allowMemberUploads: room.allowMemberUploads === true,
+        isPasswordProtected: Boolean((room as any).isPasswordProtected),
+        roomPassword: (room as any).roomPassword || '',
+        customBranding: (room as any).customBranding,
+        sessionDurationDays: room.sessionDurationDays || 1,
+        hostId: room.hostId,
+        hostName: room.hostName,
+        hostUserId: room.hostUserId,
+        hostEmail: room.hostEmail,
+        members: room.members || [],
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+        files: room.files
+      });
+
+      return res.json({
+        success: true,
+        isNew: false,
+        room: {
+          code: room.code,
+          roomName: room.roomName || `Room #${room.code}`,
+          isPaused: room.isPaused,
+          isEnded: false,
+          allowMemberUploads: room.allowMemberUploads === true,
+          isPasswordProtected: Boolean((room as any).isPasswordProtected),
+          roomPassword: (room as any).roomPassword || '',
+          customBranding: (room as any).customBranding,
+          hostId: room.hostId,
+          hostName: room.hostName,
+          hostUserId: room.hostUserId,
+          hostEmail: room.hostEmail,
+          members: room.members || [],
+          createdAt: room.createdAt,
+          updatedAt: room.updatedAt,
+          files: room.files
+        }
+      });
+    }
+
+    // Create brand new room
+    room = {
       code,
       roomName: customRoomName,
       isPaused: false,
