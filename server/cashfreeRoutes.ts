@@ -385,9 +385,19 @@ export function createCashfreeRouter(): Router {
       const returnUrl = `${hostUrl}/api/payments/cashfree/return?order_id={order_id}`;
       const notifyUrl = undefined;
 
-      // Try initial currency requested (e.g. USD)
-      let cfCurrency = requestedCurrency;
-      let cfAmount = finalAmount;
+      // Cashfree accounts in India process payments strictly in INR (UPI, RuPay, Cards, NetBanking).
+      // Map plans to their exact INR pricing, or convert USD using standard rate (1 USD = ₹86.5 INR)
+      let cfAmount = 799;
+      if (planId && PLAN_PRICING[planId]) {
+        const planInfo = PLAN_PRICING[planId];
+        cfAmount = billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly;
+      } else if (requestedCurrency === 'INR') {
+        cfAmount = Math.max(1, Math.round(finalAmount * 100) / 100);
+      } else {
+        cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
+      }
+
+      const cfCurrency = 'INR';
 
       let cfPayload: any = {
         order_id: orderId,
@@ -402,7 +412,7 @@ export function createCashfreeRouter(): Router {
         order_meta: {
           return_url: returnUrl,
         },
-        order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Order'} (${finalAmount} ${requestedCurrency})`,
+        order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Order'} (₹${cfAmount} / $${finalAmount})`,
       };
 
       console.log(`[Cashfree API] Creating order ${orderId} (${cfAmount} ${cfCurrency}) on ${config.baseUrl}/orders in ${config.env} mode...`);
@@ -425,34 +435,6 @@ export function createCashfreeRouter(): Router {
       let cfData: any = null;
       if (cfResponse) {
         cfData = await cfResponse.json().catch(() => ({}));
-      }
-
-      // If merchant account does not have international currency enabled or returned error, retry with INR
-      if (
-        (!cfResponse || !cfResponse.ok) &&
-        cfCurrency !== 'INR'
-      ) {
-        console.warn(`[Cashfree API] Direct ${cfCurrency} charge notice (${cfResponse?.status}). Retrying as INR gateway charge...`);
-        const USD_TO_INR_RATE = 86.5;
-        cfCurrency = 'INR';
-        cfAmount = Math.max(1, Math.round(finalAmount * USD_TO_INR_RATE * 100) / 100);
-        cfPayload.order_currency = 'INR';
-        cfPayload.order_amount = cfAmount;
-
-        cfResponse = await fetch(`${config.baseUrl}/orders`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-client-id': config.appId,
-            'x-client-secret': config.secretKey,
-            'x-api-version': config.apiVersion,
-          },
-          body: JSON.stringify(cfPayload),
-        }).catch(() => null);
-
-        if (cfResponse) {
-          cfData = await cfResponse.json().catch(() => ({}));
-        }
       }
 
       if (!cfData?.payment_session_id) {
