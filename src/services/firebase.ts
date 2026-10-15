@@ -1277,23 +1277,19 @@ export async function uploadToFirebaseStorageDirect(
   const fileRef = storageRef(storage, path);
   const uploadTask = uploadBytesResumable(fileRef, file);
 
-  // Instantly report initial zero-delay connection state to UI so progress bar responds immediately (0ms)
-  onProgress?.(0, 0, 'Starting transfer...');
-
   const startTime = Date.now();
-  // Seed initial sample at time 0 so speed and ETA calculate immediately on first progress event
-  const speedSamples: Array<{ time: number; bytes: number }> = [{ time: startTime, bytes: 0 }];
+  const speedSamples: Array<{ time: number; bytes: number }> = [];
 
   return new Promise((resolve, reject) => {
     let inactivityTimer: any = null;
 
     const resetInactivityTimer = () => {
       if (inactivityTimer) clearTimeout(inactivityTimer);
-      // Allow 30 seconds for Google Cloud Storage preflight and edge CDN resumable stream session
+      // Allow 2.5 seconds max for direct Firebase Storage handshake; failover quickly to ultra-fast server chunks if inactive
       inactivityTimer = setTimeout(() => {
         try { uploadTask.cancel(); } catch {}
         reject(new Error('Firebase Storage upload connection stalled'));
-      }, 30000);
+      }, 2500);
     };
 
     resetInactivityTimer();
@@ -1313,13 +1309,13 @@ export async function uploadToFirebaseStorageDirect(
         }
 
         let speedStr = '';
-        if (speedSamples.length >= 1) {
+        if (speedSamples.length >= 2) {
           const oldest = speedSamples[0];
-          const timeSpanSec = Math.max(0.1, (now - oldest.time) / 1000);
+          const timeSpanSec = (now - oldest.time) / 1000;
           const bytesSpan = loaded - oldest.bytes;
-          if (bytesSpan >= 0) {
+          if (timeSpanSec > 0.1 && bytesSpan >= 0) {
             const instSpeed = bytesSpan / timeSpanSec;
-            const cumSpeed = loaded / Math.max(0.2, (now - startTime) / 1000);
+            const cumSpeed = loaded / Math.max(0.5, (now - startTime) / 1000);
             const effSpeed = Math.max(instSpeed, cumSpeed);
 
             const speedFormatted =
@@ -1343,7 +1339,7 @@ export async function uploadToFirebaseStorageDirect(
           }
         }
 
-        onProgress?.(pct, loaded, speedStr || 'Uploading...');
+        onProgress?.(pct, loaded, speedStr);
       },
       (error) => {
         if (inactivityTimer) clearTimeout(inactivityTimer);
@@ -1404,9 +1400,6 @@ export async function uploadLargeFileInHttpChunks(
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
 
-  // Fire instant 0ms progress notification so UI responds immediately without waiting at 0B
-  onProgress?.(0, 0, 'Starting transfer...');
-
   cancelledUploads.delete(fileId);
   if (!activeUploadXhrs.has(fileId)) {
     activeUploadXhrs.set(fileId, new Set());
@@ -1440,8 +1433,7 @@ export async function uploadLargeFileInHttpChunks(
   const uploadStartTime = Date.now();
   let currentSpeedStr = '';
   let highestPercentReported = 0;
-  // Seed initial sample at start time so speed calculation starts on first progress event
-  const speedSamples: Array<{ time: number; bytes: number }> = [{ time: uploadStartTime, bytes: 0 }];
+  const speedSamples: Array<{ time: number; bytes: number }> = [];
 
   const reportProgress = () => {
     const now = Date.now();
@@ -1462,11 +1454,11 @@ export async function uploadLargeFileInHttpChunks(
       speedSamples.shift();
     }
 
-    if (speedSamples.length >= 1) {
+    if (speedSamples.length >= 2) {
       const oldestSample = speedSamples[0];
-      const timeSpanSec = Math.max(0.1, (now - oldestSample.time) / 1000);
+      const timeSpanSec = (now - oldestSample.time) / 1000;
       const bytesSpan = totalLoaded - oldestSample.bytes;
-      if (bytesSpan >= 0) {
+      if (timeSpanSec > 0.1 && bytesSpan >= 0) {
         const instantSpeed = bytesSpan / timeSpanSec;
         const totalElapsedSec = (now - uploadStartTime) / 1000;
         const cumulativeSpeed = totalLoaded / Math.max(0.5, totalElapsedSec);
@@ -1596,38 +1588,22 @@ export async function uploadLargeFileInHttpChunks(
     }
   };
 
-  // Continuous Sliding Window Pipeline: Keeps MAX_IN_FLIGHT chunks actively uploading at all times with 0 idle latency
+  // Queue runner with CONCURRENCY workers
+  let nextChunkIndex = 0;
   let finalServerFile: any = null;
-  const MAX_IN_FLIGHT = Math.min(CONCURRENCY, totalChunks);
-  const activeInFlightPromises = new Set<Promise<any>>();
 
-  for (let chunkToUpload = 0; chunkToUpload < totalChunks; chunkToUpload++) {
-    if (cancelledUploads.has(fileId)) {
-      throw new Error('Upload cancelled');
+  const runWorker = async (workerIndex: number) => {
+    while (nextChunkIndex < totalChunks) {
+      const chunkToUpload = nextChunkIndex++;
+      const res = await uploadChunkWithRetry(chunkToUpload, workerIndex);
+      if (res && res.file) {
+        finalServerFile = res.file;
+      }
     }
+  };
 
-    // Keep pipeline continuously saturated without waiting for worker loops
-    while (activeInFlightPromises.size >= MAX_IN_FLIGHT) {
-      await Promise.race(Array.from(activeInFlightPromises));
-    }
-
-    const idx = chunkToUpload;
-    let promiseRef: Promise<any>;
-    promiseRef = uploadChunkWithRetry(idx, idx % MAX_IN_FLIGHT)
-      .then((res) => {
-        if (res && res.file) {
-          finalServerFile = res.file;
-        }
-      })
-      .finally(() => {
-        activeInFlightPromises.delete(promiseRef);
-      });
-
-    activeInFlightPromises.add(promiseRef);
-  }
-
-  // Await remaining in-flight chunks
-  await Promise.all(Array.from(activeInFlightPromises));
+  const workers = Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, (_, i) => runWorker(i));
+  await Promise.all(workers);
 
   onProgress?.(100, file.size, '');
 
@@ -1687,11 +1663,11 @@ export async function uploadFileUniversally(
   }
   const category = getFileCategory(displayName, file.type);
 
-  // Fire instant 0ms progress notification so UI updates immediately
-  onProgress?.(0, 0, 'Starting transfer...');
-
-  // Start thumbnail generation asynchronously in background without blocking upload initiation
-  const thumbnailPromise = category === 'image' ? createFastImageThumbnail(file) : Promise.resolve('');
+  // 1. Generate thumbnail if image
+  let thumbnailUrl = '';
+  if (category === 'image') {
+    thumbnailUrl = await createFastImageThumbnail(file);
+  }
 
   // Register in-progress file state immediately in Firestore so all devices/receivers see real-time progress animation
   syncInProgressFileToFirestore(cleanCode, {
@@ -1726,99 +1702,92 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  // Priority 1: Direct Google Cloud Storage Edge CDN upload (50-100 MB/s WeTransfer-grade direct speed on live domains like shareinair.com)
-  let firebaseSuccess = false;
-  try {
-    if (cancelledUploads.has(fileId)) {
-      throw new Error('Upload cancelled');
-    }
-
-    const downloadUrl = await uploadToFirebaseStorageDirect(
-      cleanCode,
-      file,
-      fileId,
-      (pct, loaded, speed) => {
-        onProgress?.(pct, loaded, speed);
+  const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
+  if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+    try {
+      const httpFile = await uploadLargeFileInHttpChunks(
+        cleanCode,
+        file,
+        fileId,
+        (pct, loaded, speed) => {
+          onProgress?.(pct, loaded, speed);
+        },
+        { ...uploaderInfo, folderName }
+      );
+      finalDownloadUrl = httpFile.downloadUrl || '';
+      finalStoragePath = httpFile.storagePath || '';
+    } catch (httpErr: any) {
+      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+        throw new Error('Upload cancelled');
       }
-    );
-    if (downloadUrl) {
-      finalDownloadUrl = downloadUrl;
-      finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
-      firebaseSuccess = true;
-
-      const thumbnailUrl = await thumbnailPromise.catch(() => '');
-
-      const fileItem: FileItem = {
-        id: fileId,
-        name: file.name,
-        size: file.size,
-        type: file.type || 'application/octet-stream',
-        category: getFileCategory(file.name, file.type || ''),
-        uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-        downloadUrl: finalDownloadUrl,
-        storagePath: finalStoragePath,
-        thumbnailUrl: thumbnailUrl || '',
-        folderName: folderName || undefined,
-        uploaderId: uploaderInfo?.id || '',
-        uploaderName: uploaderInfo?.name || '',
-        uploaderColor: uploaderInfo?.color || '',
-      };
-
-      // Sync metadata to server / Firestore
-      await fetch(`/api/rooms/${cleanCode}/files`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
-        body: JSON.stringify({ files: [fileItem] }),
-      }).catch(() => {});
-
-      await createOrUpdateRoomInFirestore({
-        code: cleanCode,
-        roomName: `Room #${cleanCode}`,
-        files: [fileItem],
-        members: [],
-        isPaused: false,
-        isEnded: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      }).catch(() => {});
-
-      return fileItem;
+      throw httpErr;
     }
-  } catch (fbErr: any) {
-    if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
-      throw new Error('Upload cancelled');
-    }
-    console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
-  }
+  } else {
+    let firebaseSuccess = false;
+    try {
+      if (cancelledUploads.has(fileId)) {
+        throw new Error('Upload cancelled');
+      }
 
-  // Priority 2: Fallback to HTTP parallel chunking or multipart server upload if direct storage is unavailable
-  if (!firebaseSuccess) {
-    const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
-    if (file.size > CHUNK_UPLOAD_THRESHOLD) {
-      try {
-        const httpFile = await uploadLargeFileInHttpChunks(
-          cleanCode,
-          file,
-          fileId,
-          (pct, loaded, speed) => {
-            onProgress?.(pct, loaded, speed);
-          },
-          { ...uploaderInfo, folderName }
-        );
-        return httpFile;
-      } catch (httpErr: any) {
-        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-          throw new Error('Upload cancelled');
+      const downloadUrl = await uploadToFirebaseStorageDirect(
+        cleanCode,
+        file,
+        fileId,
+        (pct, loaded, speed) => {
+          onProgress?.(pct, loaded, speed);
         }
-        throw httpErr;
+      );
+      if (downloadUrl) {
+        finalDownloadUrl = downloadUrl;
+        finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
+        firebaseSuccess = true;
+
+        const fileItem = {
+          id: fileId,
+          name: file.name,
+          size: file.size,
+          type: file.type || 'application/octet-stream',
+          category: getFileCategory(file.name, file.type || ''),
+          uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
+          downloadUrl: finalDownloadUrl,
+          storagePath: finalStoragePath,
+          thumbnailUrl: thumbnailUrl || '',
+          folderName: folderName || undefined,
+          uploaderId: uploaderInfo?.id || '',
+          uploaderName: uploaderInfo?.name || '',
+          uploaderColor: uploaderInfo?.color || '',
+        };
+
+        // Sync to server/Firestore
+        await fetch(`/api/rooms/${cleanCode}/files`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
+          body: JSON.stringify({ files: [fileItem] }),
+        }).catch(() => {});
+
+        await createOrUpdateRoomInFirestore({
+          code: cleanCode,
+          roomName: `Room #${cleanCode}`,
+          files: [fileItem],
+          members: [],
+          isPaused: false,
+          isEnded: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        }).catch(() => {});
       }
-    } else {
+    } catch (fbErr: any) {
+      if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
+        throw new Error('Upload cancelled');
+      }
+      console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
+    }
+
+    if (!firebaseSuccess) {
       try {
         if (cancelledUploads.has(fileId)) {
           throw new Error('Upload cancelled');
         }
-
-        const thumbnailUrl = await thumbnailPromise.catch(() => '');
 
         // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
         const formData = new FormData();
@@ -1992,8 +1961,6 @@ export async function uploadFileUniversally(
 
   const localBlobUrl = typeof window !== 'undefined' ? URL.createObjectURL(file) : '';
 
-  const finalThumbnailUrl = await thumbnailPromise.catch(() => '');
-
   const fileItem: FileItem = {
     id: fileId,
     name: displayName,
@@ -2002,7 +1969,7 @@ export async function uploadFileUniversally(
     type: file.type || 'application/octet-stream',
     category,
     uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-    thumbnailUrl: finalThumbnailUrl,
+    thumbnailUrl,
     downloadUrl: finalDownloadUrl,
     storagePath: finalStoragePath,
     dataUrl: undefined,
