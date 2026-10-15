@@ -652,6 +652,7 @@ export default function App() {
 
       // 3. Save local storage state and set generated code AFTER persistence
       try {
+        localStorage.setItem('airshare_active_room_code', newCode);
         localStorage.setItem('airshare_is_host_' + newCode, 'true');
         sessionStorage.setItem('airshare_is_host_' + newCode, 'true');
         sessionStorage.setItem('airshare_user_role_' + newCode, 'sender');
@@ -663,13 +664,49 @@ export default function App() {
       clearTimeout(safetyTimeout);
       setGeneratedCode(newCode);
       setIsGeneratingCode(false);
-      addToast('Code Generated', `New room: ${assignedName} (Code: ${newCode})`, 'success');
+
+      // Instantly enter room so host can immediately view room and upload files
+      setActiveRoom(room);
+      activeRoomRef.current = room;
+      setUserRole('sender');
+      setStep('upload');
+      updateUrlCode(newCode);
+      addToast('Room Ready', `Room #${newCode} created. Share code with friends!`, 'success');
     } catch (err: any) {
       clearTimeout(safetyTimeout);
       setIsGeneratingCode(false);
       const fallbackCode = generateRoomCode();
+      const profile = getStoredMemberProfile();
+      const fallbackRoom: Room = {
+        code: fallbackCode,
+        roomName: customRoomName?.trim() || `Room #${fallbackCode}`,
+        files: [],
+        isPaused: false,
+        isEnded: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        sessionDurationDays: durationDays,
+        storageLimitGb: storageGb,
+        allowMemberUploads: allowUploads,
+        hostId: profile.id,
+        hostName: profile.name,
+        members: [{ id: profile.id, name: profile.name, color: profile.color, isHost: true, joinedAt: Date.now(), canUpload: true }],
+      };
+      try {
+        localStorage.setItem('airshare_active_room_code', fallbackCode);
+        localStorage.setItem('airshare_is_host_' + fallbackCode, 'true');
+        sessionStorage.setItem('airshare_is_host_' + fallbackCode, 'true');
+        sessionStorage.setItem('airshare_user_role_' + fallbackCode, 'sender');
+        localStorage.setItem('airshare_user_role_' + fallbackCode, 'sender');
+        localStorage.setItem('airshare_cached_room_' + fallbackCode, JSON.stringify(fallbackRoom));
+      } catch {}
       setGeneratedCode(fallbackCode);
-      addToast('Code Generated', `Room created successfully: ${fallbackCode}`, 'success');
+      setActiveRoom(fallbackRoom);
+      activeRoomRef.current = fallbackRoom;
+      setUserRole('sender');
+      setStep('upload');
+      updateUrlCode(fallbackCode);
+      addToast('Room Ready', `Room created: ${fallbackCode}`, 'success');
     }
   };
 
@@ -683,22 +720,6 @@ export default function App() {
       if (!savedCode) return null;
       // If this session was ended explicitly by host, do not restore
       if (localStorage.getItem('airshare_ended_' + savedCode)) return null;
-
-      // Check if local cached room was empty and older than 5 minutes
-      const raw = localStorage.getItem('airshare_cached_room_' + savedCode);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const fileCount = Array.isArray(parsed?.files) ? parsed.files.length : 0;
-        const now = Date.now();
-        const lastActive = parsed?.updatedAt || parsed?.createdAt || now;
-        if (fileCount === 0 && savedCode !== 'AIR888' && now - lastActive >= 5 * 60 * 1000) {
-          localStorage.removeItem('airshare_active_room_code');
-          localStorage.removeItem('airshare_cached_room_' + savedCode);
-          localStorage.removeItem('airshare_is_host_' + savedCode);
-          localStorage.setItem('airshare_ended_' + savedCode, 'true');
-          return null;
-        }
-      }
 
       return savedCode;
     } catch {

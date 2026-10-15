@@ -86,16 +86,42 @@ export const db = (() => {
   }
 })();
 
-let _quotaExhausted = true;
+let _quotaExhausted = false;
 
 export function isFirestoreQuotaExhausted(): boolean {
-  return true;
+  if (typeof window === 'undefined') return _quotaExhausted;
+  try {
+    const rawTime = localStorage.getItem('airshare_quota_exhausted_time');
+    if (rawTime) {
+      const setAt = Number(rawTime);
+      // Auto-expire quota lockout after 30 minutes so operations resume smoothly
+      if (Date.now() - setAt > 30 * 60 * 1000) {
+        localStorage.removeItem('airshare_quota_exhausted');
+        localStorage.removeItem('airshare_quota_exhausted_time');
+        _quotaExhausted = false;
+        return false;
+      }
+    }
+    if (localStorage.getItem('airshare_quota_exhausted') === 'true') {
+      _quotaExhausted = true;
+      return true;
+    }
+  } catch {}
+  return _quotaExhausted;
 }
 
 export function setFirestoreQuotaExhausted(val: boolean): void {
-  _quotaExhausted = true;
+  _quotaExhausted = val;
   if (typeof window !== 'undefined') {
-    localStorage.setItem('airshare_quota_exhausted', 'true');
+    try {
+      if (val) {
+        localStorage.setItem('airshare_quota_exhausted', 'true');
+        localStorage.setItem('airshare_quota_exhausted_time', Date.now().toString());
+      } else {
+        localStorage.removeItem('airshare_quota_exhausted');
+        localStorage.removeItem('airshare_quota_exhausted_time');
+      }
+    } catch {}
   }
 }
 
@@ -507,15 +533,6 @@ export function subscribeToRoom(
         }
 
         const fileCount = Array.isArray(data.files) ? data.files.length : 0;
-        const now = Date.now();
-        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
-        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
-        const lastActive = Math.max(created, updated);
-        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
-          deleteDoc(roomDocRef).catch(() => {});
-          onRoomEnded('This room was automatically closed because no files were uploaded within 15 minutes.');
-          return;
-        }
 
         const roomData: Room = {
           code: data.code || cleanCode,
@@ -670,17 +687,6 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
       const data = roomSnap.data();
       if (data && !data.isEnded) {
         const fileCount = Array.isArray(data.files) ? data.files.length : 0;
-        const now = Date.now();
-        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
-        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
-        const lastActive = Math.max(created, updated);
-
-        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
-          try {
-            deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
-          } catch {}
-          return null;
-        }
 
           return {
             code: data.code || cleanCode,
