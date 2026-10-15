@@ -664,49 +664,13 @@ export default function App() {
       clearTimeout(safetyTimeout);
       setGeneratedCode(newCode);
       setIsGeneratingCode(false);
-
-      // Instantly enter room so host can immediately view room and upload files
-      setActiveRoom(room);
-      activeRoomRef.current = room;
-      setUserRole('sender');
-      setStep('upload');
-      updateUrlCode(newCode);
-      addToast('Room Ready', `Room #${newCode} created. Share code with friends!`, 'success');
+      addToast('Code Generated', `Room #${newCode} created. Enter code or share with friends!`, 'success');
     } catch (err: any) {
       clearTimeout(safetyTimeout);
       setIsGeneratingCode(false);
       const fallbackCode = generateRoomCode();
-      const profile = getStoredMemberProfile();
-      const fallbackRoom: Room = {
-        code: fallbackCode,
-        roomName: customRoomName?.trim() || `Room #${fallbackCode}`,
-        files: [],
-        isPaused: false,
-        isEnded: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        sessionDurationDays: durationDays,
-        storageLimitGb: storageGb,
-        allowMemberUploads: allowUploads,
-        hostId: profile.id,
-        hostName: profile.name,
-        members: [{ id: profile.id, name: profile.name, color: profile.color, isHost: true, joinedAt: Date.now(), canUpload: true }],
-      };
-      try {
-        localStorage.setItem('airshare_active_room_code', fallbackCode);
-        localStorage.setItem('airshare_is_host_' + fallbackCode, 'true');
-        sessionStorage.setItem('airshare_is_host_' + fallbackCode, 'true');
-        sessionStorage.setItem('airshare_user_role_' + fallbackCode, 'sender');
-        localStorage.setItem('airshare_user_role_' + fallbackCode, 'sender');
-        localStorage.setItem('airshare_cached_room_' + fallbackCode, JSON.stringify(fallbackRoom));
-      } catch {}
       setGeneratedCode(fallbackCode);
-      setActiveRoom(fallbackRoom);
-      activeRoomRef.current = fallbackRoom;
-      setUserRole('sender');
-      setStep('upload');
-      updateUrlCode(fallbackCode);
-      addToast('Room Ready', `Room created: ${fallbackCode}`, 'success');
+      addToast('Code Generated', `Room created successfully: ${fallbackCode}`, 'success');
     }
   };
 
