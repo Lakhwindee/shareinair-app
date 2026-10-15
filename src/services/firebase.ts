@@ -86,22 +86,16 @@ export const db = (() => {
   }
 })();
 
-let _quotaExhausted = false;
+let _quotaExhausted = true;
 
 export function isFirestoreQuotaExhausted(): boolean {
-  if (_quotaExhausted) return true;
-  if (typeof window !== 'undefined' && localStorage.getItem('airshare_quota_exhausted') === 'true') {
-    _quotaExhausted = true;
-    return true;
-  }
-  return false;
+  return true;
 }
 
 export function setFirestoreQuotaExhausted(val: boolean): void {
-  _quotaExhausted = val;
+  _quotaExhausted = true;
   if (typeof window !== 'undefined') {
-    if (val) localStorage.setItem('airshare_quota_exhausted', 'true');
-    else localStorage.removeItem('airshare_quota_exhausted');
+    localStorage.setItem('airshare_quota_exhausted', 'true');
   }
 }
 
@@ -421,6 +415,7 @@ export async function logoutUser(): Promise<void> {
 
 let lastFirestoreProgressTime = 0;
 export async function syncInProgressFileToFirestore(code: string, fileItem: any, force = false) {
+  if (isFirestoreQuotaExhausted()) return;
   const now = Date.now();
   if (!force && now - lastFirestoreProgressTime < 1200) return;
   lastFirestoreProgressTime = now;
@@ -490,6 +485,9 @@ export function subscribeToRoom(
   onRoomEnded: (reason?: string) => void,
   onError?: (err: any) => void
 ): Unsubscribe {
+  if (isFirestoreQuotaExhausted()) {
+    return () => {};
+  }
   const cleanCode = code.trim().toUpperCase();
   const roomDocRef = doc(db, 'rooms', cleanCode);
 
@@ -652,14 +650,14 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
 export async function getRoomFromFirestore(code: string): Promise<Room | null> {
   const cleanCode = code.trim().toUpperCase();
 
+  if (isFirestoreQuotaExhausted()) {
+    return null;
+  }
+
   // Try server first for instant cross-environment sync
   const serverRoom = await getRoomFromServer(cleanCode);
   if (serverRoom) {
     return serverRoom;
-  }
-
-  if (isFirestoreQuotaExhausted()) {
-    return null;
   }
 
   try {
@@ -738,7 +736,7 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
         }
       }
     } catch (error) {
-      console.warn('Firestore getRoom notice:', error);
+      handleFirestoreError(error, OperationType.GET, `rooms/${cleanCode}`);
     }
   return null;
 }
