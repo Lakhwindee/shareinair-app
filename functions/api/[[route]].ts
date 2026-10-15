@@ -23,6 +23,39 @@ const roomsMap = new Map<string, RoomRecord>();
 const fileChunksMap = new Map<string, Map<number, Uint8Array>>();
 const fileMetaMap = new Map<string, { name: string; size: number; type: string; bytes?: Uint8Array }>();
 
+async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | null> {
+  const projectId = 'gen-lang-client-0314158911';
+  const databaseId = 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82';
+  const apiKey = 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${code}?key=${apiKey}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const doc = await res.json();
+    if (!doc || !doc.fields) return null;
+    const fields = doc.fields;
+    const isEnded = fields.isEnded?.booleanValue ?? false;
+    if (isEnded) return null;
+    return {
+      code,
+      roomName: fields.roomName?.stringValue || `Room #${code}`,
+      isPaused: fields.isPaused?.booleanValue ?? false,
+      isEnded: false,
+      allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
+      isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
+      roomPassword: fields.roomPassword?.stringValue || '',
+      hostId: fields.hostId?.stringValue || 'host',
+      hostName: fields.hostName?.stringValue || 'Host',
+      members: [],
+      files: [],
+      createdAt: Number(fields.createdAt?.integerValue || Date.now()),
+      updatedAt: Number(fields.updatedAt?.integerValue || Date.now()),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function corsHeaders(): HeadersInit {
   return {
     'Access-Control-Allow-Origin': '*',
@@ -87,39 +120,6 @@ export const onRequest = async (context: any): Promise<Response> => {
             headers: { 'Content-Type': 'application/json', ...corsHeaders() },
           });
         }
-
-async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | null> {
-  const projectId = 'gen-lang-client-0314158911';
-  const databaseId = 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82';
-  const apiKey = 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
-  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${code}?key=${apiKey}`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const doc = await res.json();
-    if (!doc || !doc.fields) return null;
-    const fields = doc.fields;
-    const isEnded = fields.isEnded?.booleanValue ?? false;
-    if (isEnded) return null;
-    return {
-      code,
-      roomName: fields.roomName?.stringValue || `Room #${code}`,
-      isPaused: fields.isPaused?.booleanValue ?? false,
-      isEnded: false,
-      allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
-      isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
-      roomPassword: fields.roomPassword?.stringValue || '',
-      hostId: fields.hostId?.stringValue || 'host',
-      hostName: fields.hostName?.stringValue || 'Host',
-      members: [],
-      files: [],
-      createdAt: Number(fields.createdAt?.integerValue || Date.now()),
-      updatedAt: Number(fields.updatedAt?.integerValue || Date.now()),
-    };
-  } catch {
-    return null;
-  }
-}
 
         const isJoin = body.isJoin === true;
         let room = roomsMap.get(code);
