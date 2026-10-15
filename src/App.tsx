@@ -783,6 +783,7 @@ export default function App() {
     activeRoomRef.current = activeRoom;
   }, [activeRoom]);
   const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const lastMemberUploadsToggleRef = useRef<{ time: number; value: boolean } | null>(null);
   const [userRole, setUserRole] = useState<'sender' | 'receiver'>(() => initialRole);
   const userRoleRef = useRef<'sender' | 'receiver'>(userRole);
   useEffect(() => {
@@ -2197,6 +2198,7 @@ export default function App() {
   const executeSetMemberUploads = async (newAllowance: boolean, removeMemberFiles: boolean = true) => {
     const currentRoom = activeRoomRef.current || activeRoom;
     if (!currentRoom || userRole === 'receiver') return;
+    lastMemberUploadsToggleRef.current = { time: Date.now(), value: newAllowance };
     try {
       let persistedDeletedIds = new Set<string>();
       try {
@@ -2898,11 +2900,16 @@ export default function App() {
             }
           }
 
-          const finalAllowUploads = firestoreRoom.allowMemberUploads !== undefined
-            ? Boolean(firestoreRoom.allowMemberUploads)
-            : (typeof window !== 'undefined' && localStorage.getItem('airshare_explicit_disabled_' + currentCode) === 'true'
-              ? false
-              : Boolean(prev.allowMemberUploads));
+          let finalAllowUploads: boolean;
+          if (lastMemberUploadsToggleRef.current && (Date.now() - lastMemberUploadsToggleRef.current.time < 5000)) {
+            finalAllowUploads = lastMemberUploadsToggleRef.current.value;
+          } else {
+            finalAllowUploads = firestoreRoom.allowMemberUploads !== undefined
+              ? Boolean(firestoreRoom.allowMemberUploads)
+              : (typeof window !== 'undefined' && localStorage.getItem('airshare_explicit_disabled_' + currentCode) === 'true'
+                ? false
+                : Boolean(prev.allowMemberUploads));
+          }
 
           if (finalAllowUploads) {
             try {
@@ -3004,7 +3011,9 @@ export default function App() {
           localStorage.getItem('airshare_explicit_disabled_' + currentCode) === 'true';
 
         let newAllowUploads: boolean;
-        if (serverRoom.allowMemberUploads !== undefined) {
+        if (lastMemberUploadsToggleRef.current && (Date.now() - lastMemberUploadsToggleRef.current.time < 5000)) {
+          newAllowUploads = lastMemberUploadsToggleRef.current.value;
+        } else if (serverRoom.allowMemberUploads !== undefined) {
           newAllowUploads = Boolean(serverRoom.allowMemberUploads);
         } else if (serverRoom.isExplicitToggle === true) {
           newAllowUploads = Boolean(serverRoom.allowMemberUploads);

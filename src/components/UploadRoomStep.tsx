@@ -251,17 +251,6 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     };
   }, [uploadingFiles]);
 
-  // Auto switch to flat view or user's folder view when uploading starts or files are added so user immediately sees their files
-  useEffect(() => {
-    if (isUploading) {
-      if (isReceiver && currentMember?.id) {
-        setSelectedMemberFilter(currentMember.id);
-      } else {
-        setViewAllFilesFlat(true);
-      }
-    }
-  }, [isUploading, isReceiver, currentMember?.id]);
-
   const [deleteTarget, setDeleteTarget] = useState<{
     type: 'file' | 'subfolder' | 'allFiles';
     id: string;
