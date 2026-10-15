@@ -313,32 +313,42 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
         >
           <div className="max-w-7xl mx-auto flex items-center justify-center">
             {/* DESKTOP UI ONLY: Clean User Actions Pill (Promote on left, Upgrade in middle, Sign In on right) */}
-            <div className="hidden sm:flex items-center px-4 py-1.5 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100/50 gap-4">
+            <div className="hidden sm:flex items-center px-4 py-1.5 rounded-full bg-slate-950/50 backdrop-blur-xl shadow-xl border border-white/20 gap-4">
               <button
                 onClick={(e) => handleOpenStudio(e)}
-                className="text-xs font-bold text-slate-700 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+                className="text-xs font-bold text-slate-200 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
               >
                 <span>Promote / Advertise</span>
               </button>
-              <span className="text-slate-300">&bull;</span>
-              <button
-                onClick={() => setShowPricing(true)}
-                className="text-xs font-bold text-amber-600 hover:text-amber-700 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <span>Upgrade Plan</span>
-              </button>
-              <span className="text-slate-300">&bull;</span>
+              <span className="text-white/30">&bull;</span>
+              {typeof window !== 'undefined' && (localStorage.getItem('airshare_is_pro') === 'true' || localStorage.getItem('airshare_plan')) ? (
+                <button
+                  onClick={() => setShowPricing(true)}
+                  className="text-xs font-extrabold text-emerald-400 hover:text-emerald-300 transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>{(localStorage.getItem('airshare_plan') || 'Pro').toUpperCase()} Active</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => setShowPricing(true)}
+                  className="text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <span>Upgrade Plan</span>
+                </button>
+              )}
+              <span className="text-white/30">&bull;</span>
               {currentUser ? (
                 <button
                   onClick={onOpenDashboard}
-                  className="text-xs font-bold text-sky-600 hover:text-sky-700 transition-colors whitespace-nowrap cursor-pointer"
+                  className="text-xs font-bold text-sky-400 hover:text-sky-300 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <span>My Account</span>
                 </button>
               ) : (
                 <button
                   onClick={onOpenAuth}
-                  className="text-xs font-bold text-slate-800 hover:text-sky-600 transition-colors whitespace-nowrap cursor-pointer"
+                  className="text-xs font-bold text-slate-200 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <span>Sign In / Sign Up</span>
                 </button>

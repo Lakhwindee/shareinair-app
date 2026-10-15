@@ -174,7 +174,7 @@ export function getPlanStorageLimitBytes(plan: string): number {
       return 2 * 1024 * 1024 * 1024 * 1024; // 2 TB
     case 'free':
     default:
-      return 5 * 1024 * 1024 * 1024; // 5 GB
+      return 10 * 1024 * 1024 * 1024; // 10 GB (Starter)
   }
 }
 
@@ -510,12 +510,12 @@ export function subscribeToRoom(
 
         const fileCount = Array.isArray(data.files) ? data.files.length : 0;
         const now = Date.now();
-        const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
-        const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
+        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
+        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
         const lastActive = Math.max(created, updated);
-        if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
+        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
           deleteDoc(roomDocRef).catch(() => {});
-          onRoomEnded('This room was automatically closed because no files were uploaded within 5 minutes.');
+          onRoomEnded('This room was automatically closed because no files were uploaded within 15 minutes.');
           return;
         }
 
@@ -585,10 +585,13 @@ export function subscribeToRoom(
 export async function getRoomFromServer(code: string): Promise<Room | null> {
   const cleanCode = code.trim().toUpperCase();
   try {
-    const res = await fetch(`/api/rooms/${cleanCode}`);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2000);
+    const res = await fetch(`/api/rooms/${cleanCode}`, { signal: controller.signal });
+    clearTimeout(timeout);
     if (res.ok) {
       const data = await res.json();
-      if (data && !data.isEnded) {
+      if (data && !data.error && !data.isEnded && (data.code || data.roomName || data.createdAt || data.hostId)) {
         return {
           code: data.code || cleanCode,
           roomName: data.roomName || `Room #${cleanCode}`,
@@ -640,7 +643,7 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
       }
     }
   } catch (err) {
-    console.warn('Server room fetch failed:', err);
+    console.warn('Server room fetch notice:', err);
   }
   return null;
 }
@@ -659,25 +662,27 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
     return null;
   }
 
-  const path = `rooms/${cleanCode}`;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const roomSnap = await getDoc(doc(db, 'rooms', cleanCode));
-      if (roomSnap.exists()) {
-        const data = roomSnap.data();
-        if (data && !data.isEnded) {
-          const fileCount = Array.isArray(data.files) ? data.files.length : 0;
-          const now = Date.now();
-          const created = data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || now);
-          const updated = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || created);
-          const lastActive = Math.max(created, updated);
+  try {
+    const roomSnap = await Promise.race([
+      getDoc(doc(db, 'rooms', cleanCode)),
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 4000))
+    ]);
 
-          if (fileCount === 0 && cleanCode !== 'AIR888' && (now - lastActive >= 5 * 60 * 1000)) {
-            try {
-              deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
-            } catch {}
-            return null;
-          }
+    if (roomSnap && roomSnap.exists()) {
+      const data = roomSnap.data();
+      if (data && !data.isEnded) {
+        const fileCount = Array.isArray(data.files) ? data.files.length : 0;
+        const now = Date.now();
+        const created = typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' && data.createdAt > 0 ? data.createdAt : now);
+        const updated = typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' && data.updatedAt > 0 ? data.updatedAt : created);
+        const lastActive = Math.max(created, updated);
+
+        if (fileCount === 0 && cleanCode !== 'AIR888' && lastActive > 0 && (now - lastActive >= 15 * 60 * 1000)) {
+          try {
+            deleteDoc(doc(db, 'rooms', cleanCode)).catch(() => {});
+          } catch {}
+          return null;
+        }
 
           return {
             code: data.code || cleanCode,
@@ -733,12 +738,8 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
         }
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, path);
+      console.warn('Firestore getRoom notice:', error);
     }
-    if (attempt < 1) {
-      await new Promise((r) => setTimeout(r, 300));
-    }
-  }
   return null;
 }
 
@@ -1277,19 +1278,23 @@ export async function uploadToFirebaseStorageDirect(
   const fileRef = storageRef(storage, path);
   const uploadTask = uploadBytesResumable(fileRef, file);
 
+  // Instantly report initial zero-delay connection state to UI so progress bar responds immediately (0ms)
+  onProgress?.(0, 0, 'Starting transfer...');
+
   const startTime = Date.now();
-  const speedSamples: Array<{ time: number; bytes: number }> = [];
+  // Seed initial sample at time 0 so speed and ETA calculate immediately on first progress event
+  const speedSamples: Array<{ time: number; bytes: number }> = [{ time: startTime, bytes: 0 }];
 
   return new Promise((resolve, reject) => {
     let inactivityTimer: any = null;
 
     const resetInactivityTimer = () => {
       if (inactivityTimer) clearTimeout(inactivityTimer);
-      // Allow 2.5 seconds max for direct Firebase Storage handshake; failover quickly to ultra-fast server chunks if inactive
+      // Allow 30 seconds for Google Cloud Storage preflight and edge CDN resumable stream session
       inactivityTimer = setTimeout(() => {
         try { uploadTask.cancel(); } catch {}
         reject(new Error('Firebase Storage upload connection stalled'));
-      }, 2500);
+      }, 30000);
     };
 
     resetInactivityTimer();
@@ -1309,13 +1314,13 @@ export async function uploadToFirebaseStorageDirect(
         }
 
         let speedStr = '';
-        if (speedSamples.length >= 2) {
+        if (speedSamples.length >= 1) {
           const oldest = speedSamples[0];
-          const timeSpanSec = (now - oldest.time) / 1000;
+          const timeSpanSec = Math.max(0.1, (now - oldest.time) / 1000);
           const bytesSpan = loaded - oldest.bytes;
-          if (timeSpanSec > 0.1 && bytesSpan >= 0) {
+          if (bytesSpan >= 0) {
             const instSpeed = bytesSpan / timeSpanSec;
-            const cumSpeed = loaded / Math.max(0.5, (now - startTime) / 1000);
+            const cumSpeed = loaded / Math.max(0.2, (now - startTime) / 1000);
             const effSpeed = Math.max(instSpeed, cumSpeed);
 
             const speedFormatted =
@@ -1339,7 +1344,7 @@ export async function uploadToFirebaseStorageDirect(
           }
         }
 
-        onProgress?.(pct, loaded, speedStr);
+        onProgress?.(pct, loaded, speedStr || 'Uploading...');
       },
       (error) => {
         if (inactivityTimer) clearTimeout(inactivityTimer);
@@ -1391,14 +1396,17 @@ export async function uploadLargeFileInHttpChunks(
   uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string }
 ): Promise<FileItem> {
   const cleanCode = code.trim().toUpperCase();
-  // Ultra-high performance streaming chunking (4MB chunks with 8 parallel worker streams for max TCP throughput)
-  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB chunks
-  let CONCURRENCY = 8; // 8 parallel worker streams for zero-idle socket throughput
-  if (file.size <= 20 * 1024 * 1024) {
-    HTTP_CHUNK_SIZE = 2 * 1024 * 1024;
+  // Optimized high-throughput streaming chunking (4MB chunks with 4 parallel worker streams for maximum steady TCP throughput)
+  let HTTP_CHUNK_SIZE = 4 * 1024 * 1024; // 4MB standard optimal chunks
+  let CONCURRENCY = 4; // 4 parallel streams (well within browser 6-socket limit, avoids socket starvation and packet loss)
+  if (file.size > 200 * 1024 * 1024) {
+    HTTP_CHUNK_SIZE = 8 * 1024 * 1024;
     CONCURRENCY = 4;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / HTTP_CHUNK_SIZE));
+
+  // Fire instant 0ms progress notification so UI responds immediately without waiting at 0B
+  onProgress?.(0, 0, 'Starting transfer...');
 
   cancelledUploads.delete(fileId);
   if (!activeUploadXhrs.has(fileId)) {
@@ -1433,7 +1441,8 @@ export async function uploadLargeFileInHttpChunks(
   const uploadStartTime = Date.now();
   let currentSpeedStr = '';
   let highestPercentReported = 0;
-  const speedSamples: Array<{ time: number; bytes: number }> = [];
+  // Seed initial sample at start time so speed calculation starts on first progress event
+  const speedSamples: Array<{ time: number; bytes: number }> = [{ time: uploadStartTime, bytes: 0 }];
 
   const reportProgress = () => {
     const now = Date.now();
@@ -1454,11 +1463,11 @@ export async function uploadLargeFileInHttpChunks(
       speedSamples.shift();
     }
 
-    if (speedSamples.length >= 2) {
+    if (speedSamples.length >= 1) {
       const oldestSample = speedSamples[0];
-      const timeSpanSec = (now - oldestSample.time) / 1000;
+      const timeSpanSec = Math.max(0.1, (now - oldestSample.time) / 1000);
       const bytesSpan = totalLoaded - oldestSample.bytes;
-      if (timeSpanSec > 0.1 && bytesSpan >= 0) {
+      if (bytesSpan >= 0) {
         const instantSpeed = bytesSpan / timeSpanSec;
         const totalElapsedSec = (now - uploadStartTime) / 1000;
         const cumulativeSpeed = totalLoaded / Math.max(0.5, totalElapsedSec);
@@ -1588,22 +1597,38 @@ export async function uploadLargeFileInHttpChunks(
     }
   };
 
-  // Queue runner with CONCURRENCY workers
-  let nextChunkIndex = 0;
+  // Continuous Sliding Window Pipeline: Keeps MAX_IN_FLIGHT chunks actively uploading at all times with 0 idle latency
   let finalServerFile: any = null;
+  const MAX_IN_FLIGHT = Math.min(CONCURRENCY, totalChunks);
+  const activeInFlightPromises = new Set<Promise<any>>();
 
-  const runWorker = async (workerIndex: number) => {
-    while (nextChunkIndex < totalChunks) {
-      const chunkToUpload = nextChunkIndex++;
-      const res = await uploadChunkWithRetry(chunkToUpload, workerIndex);
-      if (res && res.file) {
-        finalServerFile = res.file;
-      }
+  for (let chunkToUpload = 0; chunkToUpload < totalChunks; chunkToUpload++) {
+    if (cancelledUploads.has(fileId)) {
+      throw new Error('Upload cancelled');
     }
-  };
 
-  const workers = Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, (_, i) => runWorker(i));
-  await Promise.all(workers);
+    // Keep pipeline continuously saturated without waiting for worker loops
+    while (activeInFlightPromises.size >= MAX_IN_FLIGHT) {
+      await Promise.race(Array.from(activeInFlightPromises));
+    }
+
+    const idx = chunkToUpload;
+    let promiseRef: Promise<any>;
+    promiseRef = uploadChunkWithRetry(idx, idx % MAX_IN_FLIGHT)
+      .then((res) => {
+        if (res && res.file) {
+          finalServerFile = res.file;
+        }
+      })
+      .finally(() => {
+        activeInFlightPromises.delete(promiseRef);
+      });
+
+    activeInFlightPromises.add(promiseRef);
+  }
+
+  // Await remaining in-flight chunks
+  await Promise.all(Array.from(activeInFlightPromises));
 
   onProgress?.(100, file.size, '');
 
@@ -1663,11 +1688,11 @@ export async function uploadFileUniversally(
   }
   const category = getFileCategory(displayName, file.type);
 
-  // 1. Generate thumbnail if image
-  let thumbnailUrl = '';
-  if (category === 'image') {
-    thumbnailUrl = await createFastImageThumbnail(file);
-  }
+  // Fire instant 0ms progress notification so UI updates immediately
+  onProgress?.(0, 0, 'Starting transfer...');
+
+  // Start thumbnail generation asynchronously in background without blocking upload initiation
+  const thumbnailPromise = category === 'image' ? createFastImageThumbnail(file) : Promise.resolve('');
 
   // Register in-progress file state immediately in Firestore so all devices/receivers see real-time progress animation
   syncInProgressFileToFirestore(cleanCode, {
@@ -1702,7 +1727,8 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
-  const CHUNK_UPLOAD_THRESHOLD = 5 * 1024 * 1024;
+  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 30MB), use multi-stream parallel chunking for max speed
+  const CHUNK_UPLOAD_THRESHOLD = 30 * 1024 * 1024;
   if (file.size > CHUNK_UPLOAD_THRESHOLD) {
     try {
       const httpFile = await uploadLargeFileInHttpChunks(
@@ -1714,80 +1740,22 @@ export async function uploadFileUniversally(
         },
         { ...uploaderInfo, folderName }
       );
-      finalDownloadUrl = httpFile.downloadUrl || '';
-      finalStoragePath = httpFile.storagePath || '';
+      return httpFile;
     } catch (httpErr: any) {
       if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      throw httpErr;
+      console.debug('Multi-stream chunk upload notice, falling back to direct stream:', httpErr);
     }
-  } else {
-    let firebaseSuccess = false;
-    try {
-      if (cancelledUploads.has(fileId)) {
-        throw new Error('Upload cancelled');
-      }
+  }
 
-      const downloadUrl = await uploadToFirebaseStorageDirect(
-        cleanCode,
-        file,
-        fileId,
-        (pct, loaded, speed) => {
-          onProgress?.(pct, loaded, speed);
-        }
-      );
-      if (downloadUrl) {
-        finalDownloadUrl = downloadUrl;
-        finalStoragePath = `rooms/${cleanCode}/${fileId}_${file.name}`;
-        firebaseSuccess = true;
-
-        const fileItem = {
-          id: fileId,
-          name: file.name,
-          size: file.size,
-          type: file.type || 'application/octet-stream',
-          category: getFileCategory(file.name, file.type || ''),
-          uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-          downloadUrl: finalDownloadUrl,
-          storagePath: finalStoragePath,
-          thumbnailUrl: thumbnailUrl || '',
-          folderName: folderName || undefined,
-          uploaderId: uploaderInfo?.id || '',
-          uploaderName: uploaderInfo?.name || '',
-          uploaderColor: uploaderInfo?.color || '',
-        };
-
-        // Sync to server/Firestore
-        await fetch(`/api/rooms/${cleanCode}/files`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-anonymous-user-id': getStoredAnonymousUserId() },
-          body: JSON.stringify({ files: [fileItem] }),
-        }).catch(() => {});
-
-        await createOrUpdateRoomInFirestore({
-          code: cleanCode,
-          roomName: `Room #${cleanCode}`,
-          files: [fileItem],
-          members: [],
-          isPaused: false,
-          isEnded: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        }).catch(() => {});
-      }
-    } catch (fbErr: any) {
-      if (cancelledUploads.has(fileId) || String(fbErr?.message).toLowerCase().includes('cancel')) {
-        throw new Error('Upload cancelled');
-      }
-      console.debug('Firebase Storage direct upload notice, falling back to server upload:', fbErr);
-    }
-
-    if (!firebaseSuccess) {
+  // PRIMARY ROUTE for standard files (<= 30MB): Instant direct multipart upload via high-speed Express endpoint
       try {
         if (cancelledUploads.has(fileId)) {
           throw new Error('Upload cancelled');
         }
+
+        const thumbnailUrl = await thumbnailPromise.catch(() => '');
 
         // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
         const formData = new FormData();
@@ -1945,8 +1913,6 @@ export async function uploadFileUniversally(
           throw new Error(httpErr?.message || errMsg || 'Upload failed');
         }
       }
-    }
-  }
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');
@@ -1961,6 +1927,8 @@ export async function uploadFileUniversally(
 
   const localBlobUrl = typeof window !== 'undefined' ? URL.createObjectURL(file) : '';
 
+  const finalThumbnailUrl = await thumbnailPromise.catch(() => '');
+
   const fileItem: FileItem = {
     id: fileId,
     name: displayName,
@@ -1969,7 +1937,7 @@ export async function uploadFileUniversally(
     type: file.type || 'application/octet-stream',
     category,
     uploadedAt: uploaderInfo?.uploadedAt || Date.now(),
-    thumbnailUrl,
+    thumbnailUrl: finalThumbnailUrl,
     downloadUrl: finalDownloadUrl,
     storagePath: finalStoragePath,
     dataUrl: undefined,

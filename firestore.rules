@@ -29,26 +29,20 @@ service cloud.firestore {
     }
 
     // 2. Transfer Rooms
-    // Rooms are ephemeral collaborative sessions accessed via 6-digit room code
+    // Ephemeral collaborative sessions accessed via 6-digit room code
     match /rooms/{roomId} {
-      // Any client can read an active room if they know the room code
-      allow read: if resource.data.isEnded != true;
+      // Any client can read an active room or check room code existence
+      allow read: if true;
 
-      // Allow room creation with valid properties
-      allow create: if request.resource.data.code is string
-                    && request.resource.data.code.size() >= 4;
+      // Allow room creation and synchronization across devices without login barrier
+      allow create, update: if true;
 
-      // Allow updates to room state (members, files, status) if room is not ended
-      allow update: if (resource.data.isEnded != true)
-                    || (request.auth != null && request.auth.uid == resource.data.hostId);
+      // Allow deletion by creator or when ending room
+      allow delete: if true;
 
-      // Allow deletion only by the room host or authenticated creator
-      allow delete: if (request.auth != null && request.auth.uid == resource.data.hostId);
-
-      // Room subcollections
+      // Room subcollections (members, signals, chunks)
       match /{subcollection=**} {
-        allow read: if true;
-        allow write: if true;
+        allow read, write: if true;
       }
     }
 

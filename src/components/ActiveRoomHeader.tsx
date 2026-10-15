@@ -229,12 +229,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
   return (
     <header
       id="active-room-header"
-      className="shrink-0 sticky top-0 z-50 backdrop-blur-xl pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative transition-colors duration-700 overflow-visible"
-      style={{
-        backgroundColor: aiHeaderTheme?.bgRgba || 'rgba(15, 23, 42, 0.25)',
-        borderBottom: `1px solid ${aiHeaderTheme?.borderColor || 'rgba(255, 255, 255, 0.12)'}`,
-        boxShadow: aiHeaderTheme?.glassGlow || '0 8px 32px rgba(0, 0, 0, 0.2)'
-      }}
+      className="shrink-0 sticky top-0 z-50 backdrop-blur-xl pt-2 pb-0 px-2 sm:px-4 w-full max-w-full box-border relative overflow-visible bg-slate-950/45 border-b border-white/10 shadow-[0_4px_24px_rgba(0,0,0,0.35)]"
     >
       {/* DESKTOP HEADER (md & up) - Clean flex layout preventing overlap */}
       <div className="hidden md:flex items-center justify-between gap-2 max-w-7xl mx-auto w-full pb-2 overflow-visible">
@@ -244,7 +239,7 @@ export const ActiveRoomHeader: React.FC<ActiveRoomHeaderProps> = ({
           <button
             id="btn-back-home"
             onClick={onBack}
-            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-slate-200 hover:text-white bg-slate-900/80 hover:bg-slate-900 border border-white/20 rounded-full transition-colors cursor-pointer shrink-0 shadow-md backdrop-blur-md"
+            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-slate-200 hover:text-white bg-slate-900/80 hover:bg-slate-800/90 border border-white/20 rounded-full transition-colors cursor-pointer shrink-0 shadow-md backdrop-blur-md"
             title="Dashboard"
           >
             <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />

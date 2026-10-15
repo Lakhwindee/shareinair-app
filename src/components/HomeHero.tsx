@@ -138,7 +138,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         <h1 className="text-3xl font-black text-white tracking-tight flex items-center justify-center gap-2 drop-shadow-lg">
           <span className="text-cyan-400">⚡</span> ShareInAir
         </h1>
-        <p className="text-xs text-slate-300 font-medium tracking-wide mt-1">
+        <p className="text-xs text-slate-200 font-medium tracking-wide mt-1 drop-shadow-sm">
           Instant P2P & Cloud File Transfer
         </p>
       </div>
@@ -190,22 +190,22 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         />
 
         {/* Card Header & Tab Switcher */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200 sm:border-white/10">
+        <div className="flex items-center justify-between pb-4 border-b border-white/10">
           <div className="flex items-center gap-2">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-cyan-500 sm:bg-cyan-400 animate-pulse" />
-            <span className="text-xs uppercase font-extrabold tracking-wider text-slate-700 sm:text-slate-200">
+            <span className="flex h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />
+            <span className="text-xs uppercase font-extrabold tracking-wider text-slate-200">
               AirShare Drop
             </span>
           </div>
 
-          <div className="flex items-center p-1 bg-slate-100 sm:bg-slate-950/35 backdrop-blur-md border border-slate-200 sm:border-white/10 rounded-xl">
+          <div className="flex items-center p-1 bg-slate-950/35 backdrop-blur-md border border-white/10 rounded-xl">
             <button
               id="tab-transfer-btn"
               onClick={() => setActiveTab('transfer')}
               className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'transfer'
                   ? 'bg-cyan-600 text-white shadow-sm'
-                  : 'text-slate-600 sm:text-slate-400 hover:text-slate-900 sm:hover:text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               Transfer
@@ -216,12 +216,12 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
               className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'recent'
                   ? 'bg-cyan-600 text-white shadow-sm'
-                  : 'text-slate-600 sm:text-slate-400 hover:text-slate-900 sm:hover:text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               <span>Recent</span>
               {recentRooms.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 bg-slate-200 sm:bg-slate-800 text-cyan-700 sm:text-cyan-300 rounded-full font-mono">
+                <span className="text-[10px] px-1.5 py-0.2 bg-slate-800 text-cyan-300 rounded-full font-mono">
                   {recentRooms.length}
                 </span>
               )}
@@ -233,22 +233,22 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         {activeTab === 'transfer' ? (
           <div className="mt-5 flex flex-col gap-4">
             <div>
-              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 sm:text-white leading-tight">
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
                 Send or collect files
               </h2>
-              <p className="mt-1 text-xs sm:text-sm text-slate-600 sm:text-slate-300 leading-relaxed">
+              <p className="mt-1 text-xs sm:text-sm text-slate-200 leading-relaxed">
                 Connect instantly with a 6-digit code. No sign-up, no password, no email.
               </p>
             </div>
 
             {/* Room Code Entry Box */}
-            <div className="bg-slate-50 sm:bg-slate-950/35 backdrop-blur-xl p-4 rounded-2xl border border-slate-200 sm:border-white/15 shadow-inner">
+            <div className="bg-slate-950/35 backdrop-blur-xl p-4 rounded-2xl border border-white/15 shadow-inner">
               <div className="flex items-center justify-between mb-2">
                 <label
                   htmlFor="input-room-code"
-                  className="text-[11px] uppercase font-bold tracking-wider text-slate-700 sm:text-slate-300 flex items-center gap-1.5"
+                  className="text-[11px] uppercase font-bold tracking-wider text-slate-300 flex items-center gap-1.5"
                 >
-                  <FolderOpen className="w-3.5 h-3.5 text-cyan-600 sm:text-cyan-400" />
+                  <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
                   <span>6-Digit Room Code</span>
                 </label>
 
@@ -257,7 +257,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                     id="btn-paste-code"
                     type="button"
                     onClick={handlePasteClipboard}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 sm:text-slate-300 hover:text-slate-950 sm:hover:text-white px-2 py-0.5 rounded-lg hover:bg-slate-200/60 sm:hover:bg-white/10 transition-colors cursor-pointer"
+                    className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white px-2 py-0.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
                     title="Paste from clipboard"
                   >
                     <ClipboardPaste className="w-3 h-3" />
@@ -269,7 +269,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                     type="button"
                     onClick={generateRandomCode}
                     disabled={isLoading}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-cyan-700 sm:text-cyan-300 hover:text-cyan-800 sm:hover:text-cyan-200 bg-cyan-50 sm:bg-cyan-950/40 hover:bg-cyan-100 sm:hover:bg-cyan-900/50 border border-cyan-300 sm:border-cyan-500/40 px-2 py-0.5 rounded-lg transition-colors cursor-pointer backdrop-blur-sm"
+                    className="flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/40 px-2 py-0.5 rounded-lg transition-colors cursor-pointer backdrop-blur-sm"
                     title="Generate random 6-digit code"
                   >
                     <RefreshCw className={`w-3 h-3 ${isGenerating ? 'animate-spin' : ''}`} />
@@ -290,7 +290,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                 onKeyDown={handleKeyDown}
                 disabled={isLoading}
                 autoFocus
-                className="w-full text-center font-mono text-2xl sm:text-3xl font-extrabold tracking-[0.25em] sm:tracking-[0.32em] text-cyan-600 sm:text-cyan-300 placeholder-slate-400 sm:placeholder-slate-500 uppercase bg-white sm:bg-slate-900/40 backdrop-blur-md border border-slate-300 sm:border-white/20 focus:border-cyan-500 focus:bg-white sm:focus:bg-slate-900/60 rounded-xl py-3 px-4 focus:outline-none focus:ring-4 focus:ring-cyan-500/20 transition-all shadow-inner"
+                className="w-full text-center font-mono text-2xl sm:text-3xl font-extrabold tracking-[0.25em] sm:tracking-[0.32em] text-cyan-300 placeholder-slate-400 uppercase bg-slate-900/40 backdrop-blur-md border border-white/20 focus:border-cyan-400 focus:bg-slate-900/60 rounded-xl py-3 px-4 focus:outline-none focus:ring-4 focus:ring-cyan-500/20 transition-all shadow-inner"
               />
             </div>
 
@@ -300,11 +300,11 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
               onClick={() => quickFileInputRef.current?.click()}
               className={`p-3.5 rounded-2xl border-2 border-dashed transition-all cursor-pointer flex items-center gap-3 backdrop-blur-md ${
                 isDragOverCard
-                  ? 'bg-cyan-50 sm:bg-cyan-950/40 border-cyan-500 text-cyan-700 sm:text-cyan-200'
-                  : 'bg-slate-50 sm:bg-slate-950/25 hover:bg-slate-100 sm:hover:bg-slate-950/40 border-slate-300 sm:border-white/15 hover:border-slate-400 sm:hover:border-white/30 text-slate-700 sm:text-slate-300 hover:text-slate-950 sm:hover:text-white'
+                  ? 'bg-cyan-950/40 border-cyan-400 text-cyan-200'
+                  : 'bg-slate-950/25 hover:bg-slate-950/40 border-white/15 hover:border-white/30 text-slate-200 hover:text-white'
               }`}
             >
-              <div className="p-2 bg-white sm:bg-slate-900/60 border border-slate-200 sm:border-white/10 rounded-xl text-cyan-600 sm:text-cyan-400 shrink-0">
+              <div className="p-2 bg-slate-900/60 border border-white/10 rounded-xl text-cyan-400 shrink-0">
                 {isDragOverCard ? (
                   <FileUp className="w-5 h-5 animate-bounce" />
                 ) : (
@@ -312,10 +312,10 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-xs font-bold text-slate-900 sm:text-slate-200 block truncate">
+                <span className="text-xs font-bold text-slate-100 block truncate">
                   {isDragOverCard ? 'Release files to drop!' : 'Drop files here or click to browse'}
                 </span>
-                <span className="text-[11px] text-slate-500 sm:text-slate-400 block truncate">
+                <span className="text-[11px] text-slate-300 block truncate">
                   Auto-generates a code and starts sharing instantly
                 </span>
               </div>
@@ -327,7 +327,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
               type="button"
               onClick={() => onJoinRoom()}
               disabled={isLoading}
-              className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-sm sm:text-base rounded-2xl shadow-xl shadow-cyan-950/30 sm:shadow-cyan-950/60 hover:shadow-cyan-900/80 transition-all cursor-pointer transform active:scale-[0.99] disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-sm sm:text-base rounded-2xl shadow-xl shadow-cyan-950/60 hover:shadow-cyan-900/80 transition-all cursor-pointer transform active:scale-[0.99] disabled:opacity-50"
             >
               {isLoading ? (
                 <div className="flex items-center gap-2">
@@ -343,17 +343,17 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
             </button>
 
             {/* 3 Quick Micro-Pills */}
-            <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 sm:text-slate-400 border-t border-slate-200 sm:border-white/10">
+            <div className="pt-2 flex items-center justify-between text-[11px] text-slate-300 border-t border-white/10">
               <span className="flex items-center gap-1">
-                <Zap className="w-3 h-3 text-cyan-600 sm:text-cyan-400" />
+                <Zap className="w-3 h-3 text-cyan-400" />
                 <span>1-Sec Sync</span>
               </span>
               <span className="flex items-center gap-1">
-                <Shield className="w-3 h-3 text-emerald-600 sm:text-emerald-400" />
+                <Shield className="w-3 h-3 text-emerald-400" />
                 <span>No Login</span>
               </span>
               <span className="flex items-center gap-1">
-                <HardDrive className="w-3 h-3 text-purple-600 sm:text-purple-400" />
+                <HardDrive className="w-3 h-3 text-purple-400" />
                 <span>Zero Install</span>
               </span>
             </div>
