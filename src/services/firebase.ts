@@ -86,7 +86,7 @@ export const db = (() => {
   }
 })();
 
-let _quotaExhausted = false;
+let _quotaExhausted = true;
 
 export function isFirestoreQuotaExhausted(): boolean {
   if (typeof window === 'undefined') return _quotaExhausted;
