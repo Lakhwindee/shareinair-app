@@ -858,10 +858,16 @@ export default function App() {
     }
   }, [activeRoom, userRole]);
 
-  // Automatically trigger Member Folder Setup Modal for receivers whenever member uploads (Group Mode) is active
+  // Automatically trigger Member Folder Setup Modal for non-hosts whenever member uploads (Group Mode) is active
   useEffect(() => {
-    if (!activeRoom || !activeRoom.code || userRole !== 'receiver') return;
-    if (activeRoom.allowMemberUploads) {
+    if (!activeRoom || !activeRoom.code) return;
+    const isHostOnThisDevice =
+      localStorage.getItem('airshare_is_host_' + activeRoom.code) === 'true' ||
+      sessionStorage.getItem('airshare_is_host_' + activeRoom.code) === 'true';
+
+    const isNonHost = userRole === 'receiver' || (!isHostOnThisDevice && userRole !== 'sender');
+
+    if (activeRoom.allowMemberUploads && isNonHost) {
       const code = activeRoom.code;
       const setupKey = `airshare_folder_setup_${code}`;
       const hasCompletedSetup = localStorage.getItem(setupKey) === 'true';
@@ -3043,6 +3049,9 @@ export default function App() {
 
         if (userRoleRef.current === 'receiver' && prev.allowMemberUploads !== newAllowUploads) {
           if (newAllowUploads) {
+            try {
+              localStorage.removeItem(`airshare_folder_setup_${currentCode}`);
+            } catch {}
             addToast('Group Mode Enabled', 'Host enabled member uploads. Customize your folder name below!', 'success');
             setShowFolderSetupModal(true);
           } else {
@@ -4996,8 +5005,8 @@ export default function App() {
           />
         )}
 
-        {/* Member Personal Folder Setup Modal (Appears ONLY for receivers/members when member uploads is enabled) */}
-        {activeRoom && Boolean(activeRoom.allowMemberUploads) && userRole === 'receiver' && showFolderSetupModal && (
+        {/* Member Personal Folder Setup Modal (Appears for receivers/members when member uploads is enabled) */}
+        {activeRoom && Boolean(activeRoom.allowMemberUploads) && showFolderSetupModal && (localStorage.getItem('airshare_is_host_' + activeRoom.code) !== 'true') && (
           <MemberFolderSetupModal
             roomCode={activeRoom.code}
             defaultName={currentMember.name}
