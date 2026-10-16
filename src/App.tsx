@@ -1988,6 +1988,9 @@ export default function App() {
       }
 
       if (!roomToProcess) {
+        if (isReceiverJoin) {
+          throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
+        }
         const targetCode = cleanCode || generateRoomCode();
         const assignedRoomName = cleanRoomName || `Room #${targetCode}`;
         const cached = getInitialCachedRoom(targetCode);

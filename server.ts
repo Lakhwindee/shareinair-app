@@ -1747,20 +1747,10 @@ async function startServer() {
       let room = getOrLoadRoom(rawCode);
 
       if (!room) {
-        // Auto-create room on receiver join if generated recently on another device/tab
-        room = {
-          code: rawCode,
-          roomName: `Room #${rawCode}`,
-          isPaused: false,
-          isEnded: false,
-          allowMemberUploads: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          files: [],
-          members: []
-        };
-        rooms.set(rawCode, room);
-        saveRoomsToDisk();
+        return res.status(404).json({
+          error: "Room not found. Please verify the 6-digit code or ask the host.",
+          code: rawCode
+        });
       }
       
       if (checkRoomExpiration(room)) {
