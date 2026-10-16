@@ -671,85 +671,120 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
 
 /** * Get Room directly from Firestore or Express Server with resilient fallback */
 export async function getRoomFromFirestore(code: string): Promise<Room | null> {
-  const cleanCode = code.trim().toUpperCase();
+  const cleanCode = code.trim().replace(/[^A-Za-z0-9_-]/g, '').toUpperCase();
+  if (!cleanCode) return null;
 
   if (isFirestoreQuotaExhausted()) {
     return null;
   }
 
-  // Try server first for instant cross-environment sync
+  // 1. Try server first for instant cross-environment sync
   const serverRoom = await getRoomFromServer(cleanCode);
   if (serverRoom) {
     return serverRoom;
   }
 
+  // 2. Try Firestore SDK via getDocFromServer (bypassing stale cache) then getDoc
   try {
-    const roomSnap = await Promise.race([
-      getDoc(doc(db, 'rooms', cleanCode)),
-      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 4000))
-    ]);
+    let roomSnap = await Promise.race([
+      getDocFromServer(doc(db, 'rooms', cleanCode)),
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3000))
+    ]).catch(() => null);
+
+    if (!roomSnap || !roomSnap.exists()) {
+      roomSnap = await getDoc(doc(db, 'rooms', cleanCode)).catch(() => null);
+    }
 
     if (roomSnap && roomSnap.exists()) {
       const data = roomSnap.data();
       if (data) {
-        const fileCount = Array.isArray(data.files) ? data.files.length : 0;
-
-          return {
-            code: data.code || cleanCode,
-            roomName: data.roomName || `Room #${cleanCode}`,
-            isPaused: Boolean(data.isPaused),
-            isEnded: Boolean(data.isEnded),
-            allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
-            isPasswordProtected: Boolean(data.isPasswordProtected),
-            roomPassword: data.roomPassword || '',
-            customBranding: data.customBranding || undefined,
-            hostId: data.hostId || '',
-            hostName: data.hostName || '',
-            members: Array.isArray(data.members) ? data.members.map((m: any) => ({
-              id: m?.id || 'host',
-              name: m?.name || 'Anonymous',
-              color: m?.color || 'blue',
-              isHost: Boolean(m?.isHost),
-              joinedAt: m?.joinedAt || Date.now(),
-              canUpload: m?.canUpload !== false,
-            })) : undefined,
-            createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
-            updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
-            files: (data.files || []).map((f: any) => {
-              const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
-              const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
-              const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
-              return {
-                id: f?.id || '',
-                name: f?.name || 'File',
-                folderName: f?.folderName || undefined,
-                size: Number(f?.size) || 0,
-                type: f?.type || 'application/octet-stream',
-                category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
-                uploadedAt: f?.uploadedAt || Date.now(),
-                downloadUrl: f?.downloadUrl || f?.url || '',
-                storagePath: f?.storagePath || '',
-                dataUrl: f?.dataUrl || '',
-                thumbnailUrl: f?.thumbnailUrl || (f?.category === 'image' && f?.dataUrl ? f?.dataUrl : ''),
-                isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
-                chunkCount: Number(f?.chunkCount) || 0,
-                uploaderId: f?.uploaderId || '',
-                uploaderName: f?.uploaderName || '',
-                uploaderColor: f?.uploaderColor || '',
-                isUploading,
-                uploadProgress,
-                uploadedBytes: f?.uploadedBytes,
-                uploadSpeed: f?.uploadSpeed,
-              };
-            }),
-            sessionDurationDays: Number(data.sessionDurationDays) || 1,
-            storageLimitGb: Number(data.storageLimitGb) || 5,
-          };
-        }
+        return {
+          code: data.code || cleanCode,
+          roomName: data.roomName || `Room #${cleanCode}`,
+          isPaused: Boolean(data.isPaused),
+          isEnded: false,
+          allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
+          isPasswordProtected: Boolean(data.isPasswordProtected),
+          roomPassword: data.roomPassword || '',
+          customBranding: data.customBranding || undefined,
+          hostId: data.hostId || '',
+          hostName: data.hostName || '',
+          members: Array.isArray(data.members) ? data.members.map((m: any) => ({
+            id: m?.id || 'host',
+            name: m?.name || 'Anonymous',
+            color: m?.color || 'blue',
+            isHost: Boolean(m?.isHost),
+            joinedAt: m?.joinedAt || Date.now(),
+            canUpload: m?.canUpload !== false,
+          })) : undefined,
+          createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
+          updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
+          files: (data.files || []).map((f: any) => {
+            const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
+            const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
+            const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
+            return {
+              id: f?.id || '',
+              name: f?.name || 'File',
+              folderName: f?.folderName || undefined,
+              size: Number(f?.size) || 0,
+              type: f?.type || 'application/octet-stream',
+              category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
+              uploadedAt: f?.uploadedAt || Date.now(),
+              downloadUrl: f?.downloadUrl || f?.url || '',
+              storagePath: f?.storagePath || '',
+              dataUrl: f?.dataUrl || '',
+              thumbnailUrl: f?.thumbnailUrl || (f?.category === 'image' && f?.dataUrl ? f?.dataUrl : ''),
+              isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
+              chunkCount: Number(f?.chunkCount) || 0,
+              uploaderId: f?.uploaderId || '',
+              uploaderName: f?.uploaderName || '',
+              uploaderColor: f?.uploaderColor || '',
+              isUploading,
+              uploadProgress,
+              uploadedBytes: f?.uploadedBytes,
+              uploadSpeed: f?.uploadSpeed,
+            };
+          }),
+          sessionDurationDays: Number(data.sessionDurationDays) || 1,
+          storageLimitGb: Number(data.storageLimitGb) || 5,
+        };
       }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `rooms/${cleanCode}`);
     }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `rooms/${cleanCode}`);
+  }
+
+  // 3. Fallback: REST API query directly to Firestore endpoint
+  try {
+    const projectId = firebaseConfig.projectId || 'gen-lang-client-0314158911';
+    const databaseId = firebaseConfig.firestoreDatabaseId || 'ai-studio-airshare-live';
+    const apiKey = firebaseConfig.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
+    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${cleanCode}?key=${apiKey}`;
+    const res = await fetch(url);
+    if (res.ok) {
+      const docData = await res.json();
+      if (docData && docData.fields) {
+        const fields = docData.fields;
+        return {
+          code: cleanCode,
+          roomName: fields.roomName?.stringValue || `Room #${cleanCode}`,
+          isPaused: fields.isPaused?.booleanValue ?? false,
+          isEnded: false,
+          allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
+          isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
+          roomPassword: fields.roomPassword?.stringValue || '',
+          hostId: fields.hostId?.stringValue || 'host',
+          hostName: fields.hostName?.stringValue || 'Host',
+          members: [],
+          files: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      }
+    }
+  } catch {}
+
   return null;
 }
 
