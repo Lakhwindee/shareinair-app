@@ -41,7 +41,7 @@ async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | nu
       roomName: fields.roomName?.stringValue || `Room #${code}`,
       isPaused: fields.isPaused?.booleanValue ?? false,
       isEnded: false,
-      allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
+      allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? false,
       isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
       roomPassword: fields.roomPassword?.stringValue || '',
       hostId: fields.hostId?.stringValue || 'host',
@@ -245,9 +245,18 @@ export const onRequest = async (context: any): Promise<Response> => {
     const code = roomMatch[1].toUpperCase();
     if (method === 'GET') {
       let room = roomsMap.get(code);
-      if (!room) {
-        room = await fetchRoomFromFirestoreRest(code);
-        if (room) roomsMap.set(code, room);
+      // Fetch fresh remote state from Firestore REST to ensure cross-isolate sync
+      const remoteRoom = await fetchRoomFromFirestoreRest(code);
+      if (remoteRoom) {
+        if (!room || (remoteRoom.updatedAt && remoteRoom.updatedAt >= (room.updatedAt || 0))) {
+          room = {
+            ...room,
+            ...remoteRoom,
+            files: (room?.files && room.files.length > 0) ? room.files : remoteRoom.files,
+            members: (room?.members && room.members.length > 0) ? room.members : remoteRoom.members,
+          };
+          roomsMap.set(code, room);
+        }
       }
       if (!room || room.isEnded) {
         room = {
@@ -255,7 +264,7 @@ export const onRequest = async (context: any): Promise<Response> => {
           roomName: `Room #${code}`,
           isPaused: false,
           isEnded: false,
-          allowMemberUploads: true,
+          allowMemberUploads: false,
           isPasswordProtected: false,
           roomPassword: '',
           hostId: 'host',
@@ -269,6 +278,158 @@ export const onRequest = async (context: any): Promise<Response> => {
         ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
       }
       return new Response(JSON.stringify(room), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+      });
+    }
+  }
+
+  // 3b. Toggle Member Uploads: PATCH /api/rooms/:code/allow-uploads
+  const allowUploadsMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/allow-uploads$/);
+  if (allowUploadsMatch && method === 'PATCH') {
+    const code = allowUploadsMatch[1].toUpperCase();
+    try {
+      const body = await request.json();
+      let room = roomsMap.get(code);
+      if (!room) {
+        room = await fetchRoomFromFirestoreRest(code);
+        if (room) roomsMap.set(code, room);
+      }
+      const newAllowance = typeof body.allowMemberUploads === 'boolean'
+        ? body.allowMemberUploads
+        : !Boolean(room?.allowMemberUploads);
+
+      if (!room) {
+        room = {
+          code,
+          roomName: `Room #${code}`,
+          isPaused: false,
+          isEnded: false,
+          allowMemberUploads: newAllowance,
+          isPasswordProtected: false,
+          roomPassword: '',
+          hostId: 'host',
+          hostName: 'Host',
+          members: [],
+          files: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      } else {
+        room.allowMemberUploads = newAllowance;
+        room.updatedAt = Date.now();
+        if (Array.isArray(body.files)) {
+          room.files = body.files;
+        }
+      }
+      roomsMap.set(code, room);
+      ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          allowMemberUploads: room.allowMemberUploads === true,
+          room,
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+        }
+      );
+    } catch (err: any) {
+      return new Response(JSON.stringify({ error: err.message || 'Failed to update allow-uploads' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+      });
+    }
+  }
+
+  // 3c. Pause Session: PATCH /api/rooms/:code/pause
+  const pauseMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/pause$/);
+  if (pauseMatch && method === 'PATCH') {
+    const code = pauseMatch[1].toUpperCase();
+    try {
+      const body = await request.json();
+      let room = roomsMap.get(code);
+      if (!room) {
+        room = await fetchRoomFromFirestoreRest(code);
+        if (room) roomsMap.set(code, room);
+      }
+      if (room) {
+        room.isPaused = typeof body.isPaused === 'boolean' ? body.isPaused : !room.isPaused;
+        room.updatedAt = Date.now();
+        roomsMap.set(code, room);
+        ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          isPaused: room?.isPaused || false,
+          room,
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+        }
+      );
+    } catch (err: any) {
+      return new Response(JSON.stringify({ error: err.message || 'Failed to update pause state' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+      });
+    }
+  }
+
+  // 3d. End Session: POST /api/rooms/:code/end
+  const endMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/end$/);
+  if (endMatch && method === 'POST') {
+    const code = endMatch[1].toUpperCase();
+    let room = roomsMap.get(code);
+    if (!room) {
+      room = await fetchRoomFromFirestoreRest(code);
+    }
+    if (room) {
+      room.isEnded = true;
+      room.updatedAt = Date.now();
+      roomsMap.set(code, room);
+      ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
+    }
+    return new Response(JSON.stringify({ success: true, isEnded: true, code }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+    });
+  }
+
+  // 3e. Heartbeat: POST /api/rooms/:code/heartbeat
+  const heartbeatMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/heartbeat$/);
+  if (heartbeatMatch && method === 'POST') {
+    const code = heartbeatMatch[1].toUpperCase();
+    try {
+      const body = await request.json();
+      let room = roomsMap.get(code);
+      if (room && body.id) {
+        const memIdx = (room.members || []).findIndex((m: any) => m.id === body.id);
+        if (memIdx >= 0) {
+          room.members[memIdx].lastSeen = Date.now();
+        } else if (body.name) {
+          room.members = room.members || [];
+          room.members.push({
+            id: body.id,
+            name: body.name,
+            color: body.color || 'purple',
+            isHost: Boolean(body.isHost),
+            joinedAt: Date.now(),
+            canUpload: true,
+            lastSeen: Date.now(),
+          });
+        }
+      }
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+      });
+    } catch {
+      return new Response(JSON.stringify({ success: true }), {
         status: 200,
         headers: { 'Content-Type': 'application/json', ...corsHeaders() },
       });

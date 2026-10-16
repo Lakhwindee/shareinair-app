@@ -2997,7 +2997,14 @@ export default function App() {
           } catch {}
         }
 
-        if (
+        if (userRoleRef.current === 'receiver' && prev.allowMemberUploads !== newAllowUploads) {
+          if (newAllowUploads) {
+            addToast('Group Mode Enabled', 'Host enabled member uploads. You can now upload files to your folder!', 'success');
+          } else {
+            addToast('Group Mode Disabled', 'Host disabled member uploads. You can now only download files.', 'info');
+            setShowFolderSetupModal(false);
+          }
+        } else if (
           userRoleRef.current === 'receiver' &&
           !newAllowUploads
         ) {
@@ -3564,7 +3571,7 @@ export default function App() {
       } catch (pollErr) {
         // Silent network catch
       }
-    }, 4000);
+    }, 1500);
 
     const handleBeforeUnload = () => {
       if (userRole === 'receiver' && currentMember?.id) {
