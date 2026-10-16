@@ -3180,27 +3180,12 @@ export default function App() {
               uploaderName: prevLocalFile.uploaderName || sFile.uploaderName || '',
               uploaderColor: prevLocalFile.uploaderColor || sFile.uploaderColor || '',
             });
-          } else if (
-            clientUploadingIdsRef.current.has(prevLocalFile.id) ||
-            activeUploadingFilesRef.current.has(prevLocalFile.id) ||
-            (prevLocalFile.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
-          ) {
-            // Maintain local file ONLY while actively uploading with fresh live progress
+          } else if (!deletedFileIdsRef.current.has(prevLocalFile.id) && !persistedDeletedIds.has(prevLocalFile.id)) {
+            // Retain completed local files so folder size and count remain rock solid and never flicker
             processedIds.add(prevLocalFile.id);
             if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
             if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
-            const activeUp = activeUploadingFilesRef.current.get(prevLocalFile.id);
-            const liveProg = activeUp ? activeUp.progress : (prevLocalFile.uploadProgress ?? 0);
-            const liveBytes = activeUp ? Math.max(prevLocalFile.uploadedBytes ?? 0, activeUp.bytes) : (prevLocalFile.uploadedBytes ?? 0);
-            const liveSpeed = activeUp ? activeUp.speed : prevLocalFile.uploadSpeed;
-            const updatedLocalFile: FileItem = {
-              ...prevLocalFile,
-              isUploading: true,
-              uploadProgress: liveProg,
-              uploadedBytes: liveBytes,
-              uploadSpeed: liveSpeed,
-            };
-            mergedFiles.push(updatedLocalFile);
+            mergedFiles.push(prevLocalFile);
           }
         }
 
