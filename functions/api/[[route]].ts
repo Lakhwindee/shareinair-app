@@ -25,7 +25,7 @@ const fileMetaMap = new Map<string, { name: string; size: number; type: string; 
 
 async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | null> {
   const projectId = 'gen-lang-client-0314158911';
-  const databaseId = 'ai-studio-airsharesimplefi-9b5d3d88-e9fa-45ad-b07d-0eed30760f82';
+  const databaseId = 'ai-studio-airshare-live';
   const apiKey = 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
   const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${code}?key=${apiKey}`;
   try {
