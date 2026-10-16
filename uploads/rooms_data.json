@@ -33,7 +33,7 @@
         "isHost": true,
         "joinedAt": 1792032826067,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -58,7 +58,7 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -84,7 +84,7 @@
         "isHost": true,
         "joinedAt": 1790855278829,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -110,7 +110,7 @@
         "isHost": true,
         "joinedAt": 1791444768141,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -136,7 +136,7 @@
         "isHost": true,
         "joinedAt": 1791585054869,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -165,7 +165,7 @@
         "isHost": true,
         "joinedAt": 1791586014287,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -194,7 +194,7 @@
         "isHost": true,
         "joinedAt": 1791624086591,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "m_mv26w61j_hu7it1h",
@@ -220,7 +220,7 @@
         "isHost": true,
         "joinedAt": 1791625334294,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -263,7 +263,7 @@
         "isHost": true,
         "joinedAt": 1791934418810,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -314,7 +314,7 @@
         "isHost": true,
         "joinedAt": 1791949449527,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -341,7 +341,7 @@
         "isHost": true,
         "joinedAt": 1791986075268,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -368,7 +368,7 @@
         "isHost": true,
         "joinedAt": 1792032144010,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "m_mv8xq6wx_4cdb7ke",
@@ -396,7 +396,7 @@
         "isHost": true,
         "joinedAt": 1792033048019,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
@@ -423,7 +423,7 @@
         "isHost": true,
         "joinedAt": 1792108076017,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host_1",
@@ -450,7 +450,61 @@
         "isHost": true,
         "joinedAt": 1792108159415,
         "canUpload": true,
-        "lastSeen": 1792108159415
+        "lastSeen": 1792108787707
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SAV950",
+    "roomName": "Persistence Test",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "createdAt": 1792108743882,
+    "updatedAt": 1792108743882,
+    "lastHostActivityTimestamp": 1792108743893,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1792108743882,
+        "canUpload": true,
+        "lastSeen": 1792108787707
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "TST280",
+    "roomName": "Test",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "roomPassword": "",
+    "createdAt": 1792108787707,
+    "updatedAt": 1792108787707,
+    "lastHostActivityTimestamp": 1792108787723,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1792108787707,
+        "canUpload": true,
+        "lastSeen": 1792108787707
       }
     ],
     "hostId": "host",
