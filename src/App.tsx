@@ -109,6 +109,21 @@ const stepTransitionVariants: Variants = {
   },
 };
 
+const areMembersEquivalent = (m1: any[] = [], m2: any[] = []): boolean => {
+  if (m1.length !== m2.length) return false;
+  return m1.every((a, i) => {
+    const b = m2[i];
+    return (
+      a && b &&
+      a.id === b.id &&
+      a.name === b.name &&
+      a.color === b.color &&
+      Boolean(a.isHost) === Boolean(b.isHost) &&
+      Boolean(a.canUpload) === Boolean(b.canUpload)
+    );
+  });
+};
+
 export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -842,6 +857,21 @@ export default function App() {
       } catch {}
     }
   }, [activeRoom, userRole]);
+
+  // Automatically trigger Member Folder Setup Modal for receivers whenever member uploads (Group Mode) is active
+  useEffect(() => {
+    if (!activeRoom || !activeRoom.code || userRole !== 'receiver') return;
+    if (activeRoom.allowMemberUploads) {
+      const code = activeRoom.code;
+      const setupKey = `airshare_folder_setup_${code}`;
+      const hasCompletedSetup = localStorage.getItem(setupKey) === 'true';
+      if (!hasCompletedSetup) {
+        setShowFolderSetupModal(true);
+      }
+    } else {
+      setShowFolderSetupModal(false);
+    }
+  }, [activeRoom?.code, activeRoom?.allowMemberUploads, userRole]);
 
   // On-mount auto-recovery: If user refreshed or revisited, immediately fetch complete files from server and Firestore
   useEffect(() => {
@@ -2921,7 +2951,7 @@ export default function App() {
                 f.size === rf.size
               );
             }) &&
-            JSON.stringify(prev.members) === JSON.stringify(mergedMembers) &&
+            areMembersEquivalent(prev.members, mergedMembers) &&
             prev.allowMemberUploads === finalAllowUploads &&
             prev.isPasswordProtected === finalIsPasswordProtected &&
             prev.roomPassword === finalRoomPassword
@@ -3280,7 +3310,7 @@ export default function App() {
               f.size === rf.size
             );
           }) &&
-          JSON.stringify(prev.members) === JSON.stringify(finalMembers) &&
+          areMembersEquivalent(prev.members, finalMembers) &&
           prev.allowMemberUploads === newAllowUploads &&
           prev.isPaused === (serverRoom.isPaused !== undefined ? serverRoom.isPaused : prev.isPaused) &&
           prev.isPasswordProtected === newIsPasswordProtected &&
