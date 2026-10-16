@@ -3028,7 +3028,21 @@ async function startServer() {
     });
   });
 
-  // DELETE /api/rooms/:code - End session
+  // POST /api/rooms/:code/end - End session
+  app.post("/api/rooms/:code/end", (req, res) => {
+    const code = req.params.code.trim().toUpperCase();
+    const room = rooms.get(code);
+    if (room) {
+      room.isEnded = true;
+      room.files = [];
+      room.members = [];
+      room.updatedAt = Date.now();
+      saveRoomsToDisk();
+    }
+    broadcastToRoom(code, "room_ended", { code, isEnded: true, message: "Room session ended by host" });
+    res.json({ success: true, message: "Room session ended", code });
+  });
+
   app.delete("/api/rooms/:code", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const room = rooms.get(code);

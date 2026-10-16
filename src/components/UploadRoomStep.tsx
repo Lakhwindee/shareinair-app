@@ -548,14 +548,21 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     });
   }, [room.allowMemberUploads, membersSignature, filesSignature, room.hostId, room.hostName, isReceiver, currentMember?.id, currentMember?.name, currentMember?.color]);
 
-  // If viewing a member folder that was genuinely removed from the room, revert cleanly
+  // When member uploads (Group Mode) is active or toggled ON, ensure viewAllFilesFlat is false and show folders view
   useEffect(() => {
-    if (!room.allowMemberUploads) {
+    if (room.allowMemberUploads) {
+      setViewAllFilesFlat(false);
+      setSearchQuery('');
+    } else {
       if (selectedMemberFilter !== 'all') {
         setSelectedMemberFilter('all');
       }
-      return;
     }
+  }, [room.allowMemberUploads]);
+
+  // If viewing a member folder that was genuinely removed from the room, revert cleanly
+  useEffect(() => {
+    if (!room.allowMemberUploads) return;
     // Never reset if viewing 'all', 'host', or the user's own folder
     if (selectedMemberFilter === 'all' || selectedMemberFilter === 'host') return;
     if (currentMember?.id && selectedMemberFilter === currentMember.id) return;

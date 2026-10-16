@@ -35,7 +35,23 @@ async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | nu
     if (!doc || !doc.fields) return null;
     const fields = doc.fields;
     const isEnded = fields.isEnded?.booleanValue ?? false;
-    if (isEnded) return null;
+    if (isEnded) {
+      return {
+        code,
+        roomName: fields.roomName?.stringValue || `Room #${code}`,
+        isPaused: false,
+        isEnded: true,
+        allowMemberUploads: false,
+        isPasswordProtected: false,
+        roomPassword: '',
+        hostId: 'host',
+        hostName: 'Host',
+        members: [],
+        files: [],
+        createdAt: Number(fields.createdAt?.integerValue || Date.now()),
+        updatedAt: Number(fields.updatedAt?.integerValue || Date.now()),
+      };
+    }
     return {
       code,
       roomName: fields.roomName?.stringValue || `Room #${code}`,
@@ -268,6 +284,42 @@ export const onRequest = async (context: any): Promise<Response> => {
         );
       }
       return new Response(JSON.stringify(room), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+      });
+    }
+
+    if (method === 'DELETE') {
+      let room = roomsMap.get(code);
+      if (!room) {
+        room = await fetchRoomFromFirestoreRest(code);
+      }
+      if (!room) {
+        room = {
+          code,
+          roomName: `Room #${code}`,
+          isPaused: false,
+          isEnded: true,
+          allowMemberUploads: false,
+          isPasswordProtected: false,
+          roomPassword: '',
+          hostId: 'host',
+          hostName: 'Host',
+          members: [],
+          files: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      } else {
+        room.isEnded = true;
+        room.files = [];
+        room.members = [];
+        room.updatedAt = Date.now();
+      }
+      roomsMap.set(code, room);
+      ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
+
+      return new Response(JSON.stringify({ success: true, isEnded: true, code }), {
         status: 200,
         headers: { 'Content-Type': 'application/json', ...corsHeaders() },
       });
