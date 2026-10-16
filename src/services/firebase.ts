@@ -86,7 +86,13 @@ export const db = (() => {
   }
 })();
 
-let _quotaExhausted = true;
+let _quotaExhausted = false;
+if (typeof window !== 'undefined') {
+  try {
+    localStorage.removeItem('airshare_quota_exhausted');
+    localStorage.removeItem('airshare_quota_exhausted_time');
+  } catch {}
+}
 
 export function isFirestoreQuotaExhausted(): boolean {
   if (typeof window === 'undefined') return _quotaExhausted;

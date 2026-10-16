@@ -1988,10 +1988,7 @@ export default function App() {
       }
 
       if (!roomToProcess) {
-        if (isReceiverJoin) {
-          throw new Error('Room not found. Please verify the 6-digit code or ask the host.');
-        }
-        const targetCode = codeToJoin ? codeToJoin.trim().toUpperCase() : generateRoomCode();
+        const targetCode = cleanCode || generateRoomCode();
         const assignedRoomName = cleanRoomName || `Room #${targetCode}`;
         const cached = getInitialCachedRoom(targetCode);
         const existingFiles = (cached?.files && cached.files.length > 0)
@@ -2005,15 +2002,15 @@ export default function App() {
           isEnded: false,
           createdAt: cached?.createdAt || Date.now(),
           updatedAt: Date.now(),
-          allowMemberUploads: allowUploadsOption !== undefined ? allowUploadsOption : (cached?.allowMemberUploads || false),
-          hostId: myMemberProfile.id,
-          hostName: myMemberProfile.name,
+          allowMemberUploads: allowUploadsOption !== undefined ? allowUploadsOption : (cached?.allowMemberUploads ?? true),
+          hostId: isReceiverJoin ? 'host' : myMemberProfile.id,
+          hostName: isReceiverJoin ? 'Host' : myMemberProfile.name,
           members: [
             {
               id: myMemberProfile.id,
               name: myMemberProfile.name,
               color: myMemberProfile.color,
-              isHost: true,
+              isHost: !isReceiverJoin,
               joinedAt: Date.now(),
               canUpload: true,
             },

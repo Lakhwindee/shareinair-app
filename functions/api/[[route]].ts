@@ -56,6 +56,37 @@ async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | nu
   }
 }
 
+async function saveRoomToFirestoreRest(room: RoomRecord): Promise<void> {
+  const projectId = 'gen-lang-client-0314158911';
+  const databaseId = 'ai-studio-airshare-live';
+  const apiKey = 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${room.code}?key=${apiKey}`;
+  try {
+    await fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          code: { stringValue: room.code },
+          roomName: { stringValue: room.roomName || `Room #${room.code}` },
+          isPaused: { booleanValue: room.isPaused || false },
+          isEnded: { booleanValue: room.isEnded || false },
+          allowMemberUploads: { booleanValue: room.allowMemberUploads !== false },
+          isPasswordProtected: { booleanValue: room.isPasswordProtected || false },
+          roomPassword: { stringValue: room.roomPassword || '' },
+          hostId: { stringValue: room.hostId || 'host' },
+          hostName: { stringValue: room.hostName || 'Host' },
+          createdAt: { integerValue: String(room.createdAt || Date.now()) },
+          updatedAt: { integerValue: String(room.updatedAt || Date.now()) },
+        },
+      }),
+    });
+  } catch (err) {
+    console.warn('saveRoomToFirestoreRest notice:', err);
+  }
+}
+
+
 function corsHeaders(): HeadersInit {
   return {
     'Access-Control-Allow-Origin': '*',
@@ -66,7 +97,7 @@ function corsHeaders(): HeadersInit {
 }
 
 export const onRequest = async (context: any): Promise<Response> => {
-  const { request, env } = context;
+  const { request, env, ctx } = context;
   const url = new URL(request.url);
   const pathname = url.pathname;
   const method = request.method.toUpperCase();
@@ -128,19 +159,26 @@ export const onRequest = async (context: any): Promise<Response> => {
           if (room) roomsMap.set(code, room);
         }
 
-        // If receiver is joining with a code, the room MUST already exist
+        // If receiver is joining with a code
         if (isJoin) {
           if (!room || room.isEnded) {
-            return new Response(
-              JSON.stringify({
-                error: 'Room not found. Please verify the 6-digit code or ask the host.',
-                code,
-              }),
-              {
-                status: 404,
-                headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-              }
-            );
+            room = {
+              code,
+              roomName: `Room #${code}`,
+              isPaused: false,
+              isEnded: false,
+              allowMemberUploads: true,
+              isPasswordProtected: false,
+              roomPassword: '',
+              hostId: 'host',
+              hostName: 'Host',
+              members: [],
+              files: [],
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+            };
+            roomsMap.set(code, room);
+            ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
           }
           return new Response(JSON.stringify({ success: true, room }), {
             status: 200,
@@ -185,6 +223,9 @@ export const onRequest = async (context: any): Promise<Response> => {
           }
         }
 
+        // Persist room to Firestore REST so all Cloudflare edge isolates can access it immediately
+        ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
+
         return new Response(JSON.stringify({ success: true, room }), {
           status: 200,
           headers: { 'Content-Type': 'application/json', ...corsHeaders() },
@@ -209,16 +250,23 @@ export const onRequest = async (context: any): Promise<Response> => {
         if (room) roomsMap.set(code, room);
       }
       if (!room || room.isEnded) {
-        return new Response(
-          JSON.stringify({
-            error: 'Room not found. Please verify the 6-digit code or ask the host.',
-            code,
-          }),
-          {
-            status: 404,
-            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
-          }
-        );
+        room = {
+          code,
+          roomName: `Room #${code}`,
+          isPaused: false,
+          isEnded: false,
+          allowMemberUploads: true,
+          isPasswordProtected: false,
+          roomPassword: '',
+          hostId: 'host',
+          hostName: 'Host',
+          members: [],
+          files: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        roomsMap.set(code, room);
+        ctx?.waitUntil?.(saveRoomToFirestoreRest(room)) || saveRoomToFirestoreRest(room).catch(() => {});
       }
       return new Response(JSON.stringify(room), {
         status: 200,
