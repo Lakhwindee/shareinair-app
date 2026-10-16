@@ -2807,22 +2807,12 @@ export default function App() {
                 uploaderName: prevLocalFile.uploaderName || fsFile.uploaderName,
                 uploaderColor: prevLocalFile.uploaderColor || fsFile.uploaderColor,
               });
-            } else if (
-              clientUploadingIdsRef.current.has(prevLocalFile.id) ||
-              activeUploadingFilesRef.current.has(prevLocalFile.id) ||
-              (prevLocalFile.isUploading && (prevLocalFile.uploadProgress ?? 0) < 100)
-            ) {
-              const liveProg = activeUpload ? activeUpload.progress : (prevLocalFile.uploadProgress ?? 0);
-              const liveBytes = activeUpload ? activeUpload.bytes : (prevLocalFile.uploadedBytes ?? 0);
-              const liveSpeed = activeUpload ? activeUpload.speed : prevLocalFile.uploadSpeed;
-              mergedFiles.push({
-                ...prevLocalFile,
-                isUploading: true,
-                uploadProgress: liveProg,
-                uploadedBytes: liveBytes,
-                uploadSpeed: liveSpeed,
-                blobUrl: validBlob,
-              });
+            } else if (!deletedFileIdsRef.current.has(prevLocalFile.id) && !persistedDeletedIds.has(prevLocalFile.id)) {
+              // Retain completed local files so folder size and count remain rock solid on receiver side
+              processedIds.add(prevLocalFile.id);
+              if (prevLocalFile.downloadUrl) processedIds.add(prevLocalFile.downloadUrl);
+              if (prevLocalFile.storagePath) processedIds.add(prevLocalFile.storagePath);
+              mergedFiles.push(prevLocalFile);
             }
           }
 
