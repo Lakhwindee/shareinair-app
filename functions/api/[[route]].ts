@@ -216,6 +216,7 @@ export const onRequest = async (context: any): Promise<Response> => {
           };
           roomsMap.set(code, room);
         } else {
+          room.isEnded = false;
           room.updatedAt = Date.now();
           if (body.files && Array.isArray(body.files)) {
             if (body.replaceFiles) {

@@ -429,7 +429,7 @@ function expireAbandonedEmptyRoom(code: string): void {
  * Returns true if room is ended/expired.
  */
 function checkRoomExpiration(room: ServerRoom): boolean {
-  if (!room || room.isEnded) return true;
+  if (!room) return true;
   if (room.code === "AIR888") return false; // Preserve demo room
 
   // Check session duration days
@@ -438,11 +438,6 @@ function checkRoomExpiration(room: ServerRoom): boolean {
   const durationMs = durationDays * 24 * 60 * 60 * 1000;
   if (now - (room.createdAt || now) > durationMs) {
     room.isEnded = true;
-    return true;
-  }
-
-  if (isRoomAbandonedEmpty(room)) {
-    expireAbandonedEmptyRoom(room.code);
     return true;
   }
 
