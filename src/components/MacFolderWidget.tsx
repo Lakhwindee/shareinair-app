@@ -146,7 +146,7 @@ const FOLDER_COLOR_THEMES: Record<string, MacFolderColorTheme> = {
   },
 };
 
-export const MacFolderWidget: React.FC<MacFolderWidgetProps> = ({
+export const MacFolderWidget: React.FC<MacFolderWidgetProps> = React.memo(({
   id,
   name,
   count,
@@ -468,5 +468,5 @@ export const MacFolderWidget: React.FC<MacFolderWidgetProps> = ({
       </div>
     </motion.div>
   );
-};
+});
 
