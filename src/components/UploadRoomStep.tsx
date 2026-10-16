@@ -458,6 +458,21 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       }
     }
 
+    // Ensure any file uploader is present in memberMap so member folders never disappear
+    (room.files || []).forEach((f) => {
+      if (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room.hostId || f.uploaderId !== room.hostId)) {
+        if (!memberMap.has(f.uploaderId)) {
+          memberMap.set(f.uploaderId, {
+            id: f.uploaderId,
+            name: f.uploaderName || 'Member',
+            color: f.uploaderColor || 'purple',
+            isHost: false,
+            canUpload: true,
+          });
+        }
+      }
+    });
+
     // Populate foldersMap from unique members
     memberMap.forEach((m, id) => {
       const isMe = currentMember && currentMember.id === id;

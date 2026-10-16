@@ -266,7 +266,7 @@ function pruneStaleMembers(room: ServerRoom): boolean {
     if (m.isHost || m.id === "host" || m.id === room.hostId) return true;
     // Never prune members who have uploaded files in this session
     if (room.files && room.files.some((f) => f.uploaderId === m.id)) return true;
-    if (m.lastSeen && now - m.lastSeen > STALE_TIMEOUT) {
+    if (m.lastSeen && m.lastSeen > 0 && (now - m.lastSeen > STALE_TIMEOUT)) {
       return false;
     }
     return true;

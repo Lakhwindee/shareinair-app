@@ -2876,6 +2876,20 @@ export default function App() {
             };
           }).filter(Boolean);
 
+          const fsMemberIds = new Set(effectiveFirestoreMembers.map((m: any) => m && m.id).filter(Boolean));
+          (prev.members || []).forEach((prevM: any) => {
+            if (
+              prevM &&
+              prevM.id &&
+              !prevM.isHost &&
+              prevM.id !== 'host' &&
+              !fsMemberIds.has(prevM.id) &&
+              !departedMemberIdsRef.current.has(prevM.id)
+            ) {
+              mergedMembers.push(prevM);
+            }
+          });
+
           // Ensure current receiver is preserved in members if active
           if (userRoleRef.current === 'receiver' && currentMemberRef.current?.id) {
             const myId = currentMemberRef.current.id;
@@ -3249,6 +3263,20 @@ export default function App() {
             color: (isMe ? currentMemberRef.current.color : null) || m.color || existing?.color || 'purple',
           };
         }).filter(Boolean);
+
+        const serverMemberIds = new Set(effectiveServerMembers.map((m: any) => m && m.id).filter(Boolean));
+        (prev.members || []).forEach((prevM: any) => {
+          if (
+            prevM &&
+            prevM.id &&
+            !prevM.isHost &&
+            prevM.id !== 'host' &&
+            !serverMemberIds.has(prevM.id) &&
+            !departedMemberIdsRef.current.has(prevM.id)
+          ) {
+            mergedMembers.push(prevM);
+          }
+        });
 
         // Ensure current receiver is present if active
         if (userRoleRef.current === 'receiver' && currentMemberRef.current?.id) {
