@@ -437,17 +437,25 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
       canUpload: true,
     });
 
-    // 2. Add all registered room members uniquely
+    // 2. Add all registered room members uniquely with strict deduplication
     const memberMap = new Map<string, any>();
+    const seenNames = new Set<string>();
+
     (room.members || []).forEach((m) => {
       const isHostMember = Boolean(m.isHost) || m.id === 'host' || (room.hostId && m.id === room.hostId);
       if (isHostMember) return;
+      const cleanName = (m.name || 'Member').trim().toLowerCase();
+      if (cleanName === 'host' || cleanName === 'admin') return;
+      if (seenNames.has(cleanName)) return;
+      seenNames.add(cleanName);
       memberMap.set(m.id, m);
     });
 
     // Ensure currentMember is also present in memberMap (only for receivers)
     if (isReceiver && currentMember?.id && currentMember.id !== 'host') {
-      if (!memberMap.has(currentMember.id)) {
+      const currentCleanName = (currentMember.name || 'My Folder').trim().toLowerCase();
+      if (!memberMap.has(currentMember.id) && !seenNames.has(currentCleanName)) {
+        seenNames.add(currentCleanName);
         memberMap.set(currentMember.id, {
           id: currentMember.id,
           name: currentMember.name || 'My Folder',
@@ -461,14 +469,18 @@ export const UploadRoomStep: React.FC<UploadRoomStepProps> = ({
     // Ensure any file uploader is present in memberMap so member folders never disappear
     (room.files || []).forEach((f) => {
       if (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room.hostId || f.uploaderId !== room.hostId)) {
-        if (!memberMap.has(f.uploaderId)) {
-          memberMap.set(f.uploaderId, {
-            id: f.uploaderId,
-            name: f.uploaderName || 'Member',
-            color: f.uploaderColor || 'purple',
-            isHost: false,
-            canUpload: true,
-          });
+        const uploaderCleanName = (f.uploaderName || 'Member').trim().toLowerCase();
+        if (uploaderCleanName !== 'host' && uploaderCleanName !== 'admin' && !seenNames.has(uploaderCleanName)) {
+          if (!memberMap.has(f.uploaderId)) {
+            seenNames.add(uploaderCleanName);
+            memberMap.set(f.uploaderId, {
+              id: f.uploaderId,
+              name: f.uploaderName || 'Member',
+              color: f.uploaderColor || 'purple',
+              isHost: false,
+              canUpload: true,
+            });
+          }
         }
       }
     });
