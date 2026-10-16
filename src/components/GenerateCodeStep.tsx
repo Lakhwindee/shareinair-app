@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle } from 'lucide-react';
+import { KeyRound, ArrowLeft, Loader2, ArrowRight, AlertCircle, Tag, Cloud, ShieldCheck, HelpCircle, Crown } from 'lucide-react';
 import { getStoredMemberProfile, getRandomNickname } from '../utils/memberUtils';
 
 interface GenerateCodeStepProps {
@@ -75,6 +75,20 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
 
     // Direct join without any modal or popup interruption
     onJoinWithCode(clean, fallbackName, fallbackColor, false, cleanRoomName);
+  };
+
+  const handleHostTypedCode = () => {
+    const clean = existingCode.trim().toUpperCase();
+    if (clean.length !== 6) return;
+
+    if (onClearError) onClearError();
+
+    const storedProfile = getStoredMemberProfile();
+    const cleanRoomName = roomNameInput.trim() || undefined;
+    const fallbackName = storedProfile.name && storedProfile.name !== 'Guest' ? storedProfile.name : 'Host';
+    const fallbackColor = storedProfile.color || 'cream';
+
+    onJoinWithCode(clean, fallbackName, fallbackColor, true, cleanRoomName);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -240,32 +254,57 @@ export const GenerateCodeStep: React.FC<GenerateCodeStepProps> = ({
               )}
             </button>
 
-            <button
-              id="btn-generate-code-alone"
-              type="button"
-              onClick={handleTriggerGenerate}
-              disabled={isGenerating || isLoading}
-              className="w-full py-2 px-3 bg-slate-700/90 hover:bg-slate-600 active:bg-slate-800 border border-slate-600 rounded-xl font-bold text-xs text-white flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50"
-            >
-              {isGenerating ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white/80" />
-                  <span className="text-white/90">Generating...</span>
-                </>
-              ) : (
-                <span className="text-white/90">Generate Code</span>
-              )}
-            </button>
+            {existingCode.trim().length === 6 ? (
+              <button
+                id="btn-host-typed-code"
+                type="button"
+                onClick={handleHostTypedCode}
+                disabled={isLoading}
+                className="w-full py-2 px-3 bg-emerald-600/90 hover:bg-emerald-500 active:bg-emerald-700 border border-emerald-400/50 rounded-xl font-bold text-xs text-white flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer active:scale-[0.98] backdrop-blur-md"
+              >
+                <span>Host Room #{existingCode.trim().toUpperCase()}</span>
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+              </button>
+            ) : (
+              <button
+                id="btn-generate-code-alone"
+                type="button"
+                onClick={handleTriggerGenerate}
+                disabled={isGenerating || isLoading}
+                className="w-full py-2 px-3 bg-slate-700/90 hover:bg-slate-600 active:bg-slate-800 border border-slate-600 rounded-xl font-bold text-xs text-white flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-white/80" />
+                    <span className="text-white/90">Generating...</span>
+                  </>
+                ) : (
+                  <span className="text-white/90">Generate Code</span>
+                )}
+              </button>
+            )}
 
             {joinError && (
               <motion.div
                 id="msg-code-error"
                 initial={{ opacity: 0, y: -4, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                className="mt-0.5 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950/80 border border-rose-500/50 text-white text-[11px] font-semibold shadow-sm text-center backdrop-blur-md"
+                className="mt-0.5 flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-950/90 border border-rose-500/50 text-white text-[11px] font-semibold shadow-sm text-center backdrop-blur-md w-full"
               >
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
-                <span>{joinError}</span>
+                <div className="flex items-center justify-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                  <span>{joinError}</span>
+                </div>
+                {existingCode.trim().length === 6 && (
+                  <button
+                    type="button"
+                    onClick={handleHostTypedCode}
+                    className="mt-1 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] shadow-sm transition-all cursor-pointer flex items-center gap-1"
+                  >
+                    <span>Host Room #{existingCode.trim().toUpperCase()} Instead</span>
+                    <Crown className="w-3 h-3 text-amber-300" />
+                  </button>
+                )}
               </motion.div>
             )}
           </form>
