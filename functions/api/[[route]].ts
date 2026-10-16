@@ -177,16 +177,17 @@ export const onRequest = async (context: any): Promise<Response> => {
 
         // If receiver is joining with a code
         if (isJoin) {
-          if (!room || room.isEnded) {
+          if (room && room.isEnded) {
+            room.isEnded = false;
+          }
+          if (!room) {
             return new Response(
               JSON.stringify({
-                error: room?.isEnded
-                  ? 'This room session has ended.'
-                  : 'Room not found. Please verify the 6-digit code or ask the host.',
+                error: 'Room not found. Please verify the 6-digit code or ask the host.',
                 code,
               }),
               {
-                status: room?.isEnded ? 410 : 404,
+                status: 404,
                 headers: { 'Content-Type': 'application/json', ...corsHeaders() },
               }
             );

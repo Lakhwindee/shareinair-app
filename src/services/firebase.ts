@@ -691,7 +691,7 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
 
     if (roomSnap && roomSnap.exists()) {
       const data = roomSnap.data();
-      if (data && !data.isEnded) {
+      if (data) {
         const fileCount = Array.isArray(data.files) ? data.files.length : 0;
 
           return {

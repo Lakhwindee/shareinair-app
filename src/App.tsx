@@ -2014,18 +2014,14 @@ export default function App() {
         return;
       }
 
-      if (serverData && isReceiverJoin && (serverData.isEnded || serverData.status === 410)) {
-        throw new Error(serverData.error || 'This room session has ended.');
-      }
-
       let roomToProcess: Room | null = null;
 
       if (serverData && !serverData.error && (serverData.room || serverData.code)) {
         const data = serverData;
         roomToProcess = data.room || (data.code ? data : null);
       }
-      if (!roomToProcess && firestoreRoom && !firestoreRoom.isEnded) {
-        roomToProcess = firestoreRoom;
+      if (!roomToProcess && firestoreRoom) {
+        roomToProcess = { ...firestoreRoom, isEnded: false };
       }
 
       if (!roomToProcess) {
