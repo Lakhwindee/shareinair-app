@@ -813,7 +813,7 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
       code: cleanCode,
       roomName: room.roomName || `Room #${cleanCode}`,
       isPaused: Boolean(room.isPaused),
-      isEnded: Boolean(room.isEnded),
+      isEnded: false,
       isPasswordProtected: Boolean(room.isPasswordProtected),
       roomPassword: room.roomPassword || '',
       customBranding: room.customBranding || null,

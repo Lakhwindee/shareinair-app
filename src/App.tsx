@@ -1314,7 +1314,12 @@ export default function App() {
   // Automatically kick user back to dashboard when session ends by other party
   const handleRoomEndedByOther = (customMessage?: string) => {
     // SENDER is the host and owns the room; never auto-kick host out of their own room session
-    if (userRoleRef.current === 'sender') return;
+    const isHostOnThisDevice =
+      Boolean(activeRoomRef.current?.code) &&
+      (localStorage.getItem('airshare_is_host_' + activeRoomRef.current?.code) === 'true' ||
+       sessionStorage.getItem('airshare_is_host_' + activeRoomRef.current?.code) === 'true');
+
+    if (userRoleRef.current === 'sender' || isHostOnThisDevice) return;
     if (!activeRoomRef.current) return;
     const endedCode = activeRoomRef.current?.code;
     setActiveRoom(null);
