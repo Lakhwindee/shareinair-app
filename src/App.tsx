@@ -2081,6 +2081,9 @@ export default function App() {
       setStep('upload');
 
       if (isReceiverJoin) {
+        if (roomWithMember.allowMemberUploads) {
+          setShowFolderSetupModal(true);
+        }
         joinMemberInFirestore(roomWithMember.code, {
           ...myMemberProfile,
           isHost: false,
@@ -2885,6 +2888,14 @@ export default function App() {
             } catch {}
           }
 
+          if (userRoleRef.current === 'receiver' && prev.allowMemberUploads !== finalAllowUploads) {
+            if (finalAllowUploads) {
+              setShowFolderSetupModal(true);
+            } else {
+              setShowFolderSetupModal(false);
+            }
+          }
+
           const resultFiles = mergedFiles.filter(
             (f) => !deletedFileIdsRef.current.has(f.id) && !persistedDeletedIds.has(f.id)
           );
@@ -3002,7 +3013,8 @@ export default function App() {
 
         if (userRoleRef.current === 'receiver' && prev.allowMemberUploads !== newAllowUploads) {
           if (newAllowUploads) {
-            addToast('Group Mode Enabled', 'Host enabled member uploads. You can now upload files to your folder!', 'success');
+            addToast('Group Mode Enabled', 'Host enabled member uploads. Customize your folder name below!', 'success');
+            setShowFolderSetupModal(true);
           } else {
             addToast('Group Mode Disabled', 'Host disabled member uploads. You can now only download files.', 'info');
             setShowFolderSetupModal(false);
