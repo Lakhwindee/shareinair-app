@@ -731,9 +731,9 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 </div>
 
                 {/* THE AUTHENTIC CASHFREE CHECKOUT CONTAINER */}
-                <div className="relative rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden shadow-xs min-h-[640px] flex items-center justify-center">
+                <div className="relative bg-white overflow-hidden min-h-[640px] flex items-center justify-center">
                   {isMountingCheckout && (
-                    <div className="absolute inset-0 z-10 bg-white/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-3 pointer-events-none transition-opacity duration-300">
+                    <div className="absolute inset-0 z-10 bg-white/95 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-3 pointer-events-none transition-opacity duration-300">
                       <RefreshCw className="w-8 h-8 animate-spin text-indigo-600" />
                       <div>
                         <div className="font-extrabold text-sm text-slate-900">Connecting to Cashfree Gateway</div>
