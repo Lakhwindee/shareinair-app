@@ -601,7 +601,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     ) : (
                       <>
                         <Lock className="w-4 h-4 text-indigo-200" />
-                        <span>Proceed to Cashfree Checkout ({displayAmount})</span>
+                        <span>Pay {displayAmount}</span>
                         <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 text-indigo-200" />
                       </>
                     )}
