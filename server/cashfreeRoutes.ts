@@ -393,14 +393,14 @@ export function createCashfreeRouter(): Router {
       let cfAmount = 799;
 
       const cleanPlan = planId ? String(planId).toLowerCase().trim() : 'pro';
-      if (cleanPlan === 'pro') {
-        cfAmount = billingCycle === 'yearly' ? 7999 : 799;
-      } else if (cleanPlan === 'business') {
+      if (cleanPlan.includes('business')) {
         cfAmount = billingCycle === 'yearly' ? 24999 : 2499;
-      } else if (cleanPlan === 'agency') {
+      } else if (cleanPlan.includes('agency')) {
         cfAmount = billingCycle === 'yearly' ? 69999 : 6499;
-      } else if (cleanPlan === 'enterprise') {
+      } else if (cleanPlan.includes('enterprise')) {
         cfAmount = billingCycle === 'yearly' ? 169999 : 16499;
+      } else if (cleanPlan.includes('pro')) {
+        cfAmount = billingCycle === 'yearly' ? 7999 : 799;
       } else if (finalAmount > 0) {
         cfAmount = finalAmount < 100 ? Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100) : finalAmount;
       }
