@@ -395,7 +395,7 @@ export function createCashfreeRouter(): Router {
       if (matchedPlan) {
         cfAmount = billingCycle === 'yearly' ? matchedPlan.inrYearly : matchedPlan.inrMonthly;
       } else if (finalAmount > 0) {
-        // Convert USD amounts (< 100) to INR (1 USD ≈ 86.5 INR) for Cashfree INR gateway compliance
+        // Convert USD amounts (< 100) to INR (1 USD ≈ 86.5 INR) for Cashfree individual merchant compliance
         if (finalAmount < 100) {
           cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
         } else {
