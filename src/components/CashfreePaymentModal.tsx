@@ -271,7 +271,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       } catch {}
 
       setIsProcessing(false);
-      // Automatically launch Cashfree official popup modal right in the window
+      // Automatically launch Cashfree official popup modal right in the window without intermediate screen
       launchCashfreeCheckout(sessionId, selectedEnvironment, '_modal')
         .then((res) => {
           if (res && res.success) {
@@ -279,7 +279,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
           }
         })
         .catch(() => {});
-      setStep('checkout');
     } catch (err: any) {
       console.error('Error initiating checkout:', err);
       setIsProcessing(false);
