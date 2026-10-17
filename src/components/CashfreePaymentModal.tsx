@@ -240,7 +240,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       // 1. Create order on backend Cashfree PG API (Production or Sandbox)
       const orderRes = await createCashfreeOrder({
         amount: amountUSD,
-        currency: 'USD',
+        currency: 'INR',
         planId: isCustomCampaign ? 'campaign_ad' : planKey,
         billingCycle,
         userId: currentUser?.uid,
