@@ -410,60 +410,16 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 <ShieldCheck className="w-5 h-5 text-indigo-600" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-extrabold text-slate-900 tracking-tight">
-                    {step === 'checkout' ? 'Official Cashfree Checkout' : 'Secure Cashfree Checkout'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (step === 'review') {
-                        setSelectedEnvironment((prev) => (prev === 'production' ? 'sandbox' : 'production'));
-                      }
-                    }}
-                    className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-all border ${
-                      step === 'review' ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
-                    } ${
-                      selectedEnvironment === 'sandbox'
-                        ? 'bg-amber-50 text-amber-800 border-amber-300'
-                        : 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                    }`}
-                    title={
-                      step === 'review'
-                        ? 'Click to toggle Sandbox (Test) / Live (Production) mode'
-                        : `Running in ${selectedEnvironment} mode`
-                    }
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        selectedEnvironment === 'sandbox' ? 'bg-amber-500' : 'bg-emerald-500'
-                      } animate-pulse`}
-                    />
-                    <span>{selectedEnvironment === 'sandbox' ? 'Sandbox Mode' : 'Live Gateway'}</span>
-                    {step === 'review' && <span className="text-[9px] text-slate-400 font-normal">↺</span>}
-                  </button>
-                </div>
+                <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                  Secure Checkout
+                </h3>
                 <p className="text-[11px] text-slate-500 font-medium">
-                  {step === 'checkout'
-                    ? 'Official Cashfree Payments window with UPI, Cards & Net Banking'
-                    : 'PCI-DSS Level 1 Certified • 256-Bit SSL Encrypted'}
+                  Encrypted & Secured by Cashfree Payments
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5">
-              {step === 'checkout' && (
-                <button
-                  type="button"
-                  onClick={handleOpenStandaloneTab}
-                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
-                  title="Open Cashfree in a new full tab"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">New Tab</span>
-                </button>
-              )}
-
               <button
                 onClick={onClose}
                 disabled={isProcessing}
