@@ -385,19 +385,14 @@ export function createCashfreeRouter(): Router {
       const returnUrl = `${hostUrl}/api/payments/cashfree/return?order_id={order_id}`;
       const notifyUrl = undefined;
 
-      // Cashfree accounts in India process payments strictly in INR (UPI, RuPay, Cards, NetBanking).
-      // Map plans to their exact INR pricing, or convert USD using standard rate (1 USD = ₹86.5 INR)
       let cfAmount = 799;
+      let cfCurrency = 'INR';
       if (planId && PLAN_PRICING[planId]) {
         const planInfo = PLAN_PRICING[planId];
         cfAmount = billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly;
-      } else if (requestedCurrency === 'INR') {
-        cfAmount = Math.max(1, Math.round(finalAmount * 100) / 100);
       } else {
-        cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
+        cfAmount = Math.max(1, Math.round((finalAmount > 50 ? finalAmount : finalAmount * 86.5) * 100) / 100);
       }
-
-      const cfCurrency = 'INR';
 
       let cfPayload: any = {
         order_id: orderId,
