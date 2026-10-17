@@ -391,7 +391,8 @@ export function createCashfreeRouter(): Router {
         const planInfo = PLAN_PRICING[planId];
         cfAmount = billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly;
       } else {
-        cfAmount = Math.max(1, Math.round((finalAmount > 50 ? finalAmount : finalAmount * 86.5) * 100) / 100);
+        // If custom or numeric USD amount passed, convert $69 to ₹5,968.5 (or exact USD * 86.5)
+        cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
       }
 
       let cfPayload: any = {
