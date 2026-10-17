@@ -144,60 +144,25 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       setErrorMessage(null);
       setErrorCode(null);
 
-      getCashfreeConfig().then(async (cfg) => {
+      getCashfreeConfig().then((cfg) => {
         setGatewayConfig(cfg);
-        const targetEnv = cfg.environment || 'production';
         if (cfg.environment) {
-          setSelectedEnvironment(targetEnv);
-        }
-
-        // Automatically trigger order creation and open checkout window immediately
-        const name = userProfile?.displayName || currentUser?.displayName || customBrand || 'Maninder Singh';
-        const email = userProfile?.email || currentUser?.email || 'receipts@brand.com';
-        const phone = '9876543210';
-
-        setCustomerName(name);
-        setCustomerEmail(email);
-        setCustomerPhone(phone);
-
-        setIsProcessing(true);
-        try {
-          const orderRes = await createCashfreeOrder({
-            amount: amountUSD,
-            currency: 'INR',
-            planId: isCustomCampaign ? 'campaign_ad' : planKey,
-            billingCycle,
-            userId: currentUser?.uid,
-            customerName: name,
-            customerEmail: email,
-            customerPhone: phone,
-            environment: targetEnv,
-            notes: {
-              title: displayTitle,
-              flight: customDurationLabel || 'Subscription',
-            },
-          });
-
-          if (orderRes.success && orderRes.paymentSessionId) {
-            const orderIdToUse = orderRes.orderId || `order_${Date.now()}`;
-            setActiveOrderId(orderIdToUse);
-            setActiveSessionId(orderRes.paymentSessionId);
-            try {
-              localStorage.setItem('cashfree_last_order_id', orderIdToUse);
-            } catch {}
-            setStep('checkout');
-          } else {
-            setStep('failed');
-            setErrorMessage(orderRes.error || 'Failed to initialize Cashfree payment session.');
-            setErrorCode(orderRes.code || 'order_init_failed');
-          }
-        } catch (err: any) {
-          setStep('failed');
-          setErrorMessage(err?.message || 'Could not connect to Cashfree payment gateway.');
-        } finally {
-          setIsProcessing(false);
+          setSelectedEnvironment(cfg.environment);
         }
       });
+
+      const name =
+        userProfile?.displayName ||
+        currentUser?.displayName ||
+        customBrand ||
+        'Maninder Singh';
+      const email =
+        userProfile?.email ||
+        currentUser?.email ||
+        'receipts@brand.com';
+
+      setCustomerName(name);
+      setCustomerEmail(email);
       const rawPhone = userProfile?.phone || currentUser?.phoneNumber || '9876543210';
       setCustomerPhone(rawPhone.replace(/\D/g, '').slice(-10) || '9876543210');
     }
