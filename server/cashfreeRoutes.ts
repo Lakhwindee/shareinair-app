@@ -392,15 +392,17 @@ export function createCashfreeRouter(): Router {
       let cfCurrency = 'INR';
       let cfAmount = 799;
 
-      if (matchedPlan) {
-        cfAmount = billingCycle === 'yearly' ? matchedPlan.inrYearly : matchedPlan.inrMonthly;
+      const cleanPlan = planId ? String(planId).toLowerCase().trim() : 'pro';
+      if (cleanPlan === 'pro') {
+        cfAmount = billingCycle === 'yearly' ? 7999 : 799;
+      } else if (cleanPlan === 'business') {
+        cfAmount = billingCycle === 'yearly' ? 24999 : 2499;
+      } else if (cleanPlan === 'agency') {
+        cfAmount = billingCycle === 'yearly' ? 69999 : 6499;
+      } else if (cleanPlan === 'enterprise') {
+        cfAmount = billingCycle === 'yearly' ? 169999 : 16499;
       } else if (finalAmount > 0) {
-        // Convert USD amounts to INR (1 USD ≈ 86.5 INR) for Cashfree API gateway compliance
-        if (finalAmount < 100) {
-          cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
-        } else {
-          cfAmount = finalAmount;
-        }
+        cfAmount = finalAmount < 100 ? Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100) : finalAmount;
       }
 
       let cfPayload: any = {
