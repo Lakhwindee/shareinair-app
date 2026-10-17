@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "NODE_ENV=development tsx server.ts",
-    "build": "vite build",
+    "build": "vite build && mkdir -p build && cp -r dist/* build/",
     "pages:build": "npm run build",
     "start": "node server.ts",
     "clean": "rm -rf dist build",

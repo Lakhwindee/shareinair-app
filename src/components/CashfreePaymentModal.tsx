@@ -174,10 +174,13 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   const planData = PLAN_INFO[planKey];
 
   let amountUSD = 9.99;
+  let amountINR = 799;
   if (isCustomCampaign) {
     amountUSD = Math.max(1, Math.round(customAmount * 100) / 100);
+    amountINR = Math.max(10, Math.round(amountUSD * 86.5));
   } else {
     amountUSD = billingCycle === 'yearly' ? planData.usdYearly : planData.usdMonthly;
+    amountINR = billingCycle === 'yearly' ? planData.inrYearly : planData.inrMonthly;
   }
 
   const displayAmount = `$${amountUSD.toLocaleString('en-US', {
@@ -239,7 +242,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     try {
       // 1. Create order on backend Cashfree PG API (Production or Sandbox)
       const orderRes = await createCashfreeOrder({
-        amount: amountUSD,
+        amount: amountINR,
         currency: 'INR',
         planId: isCustomCampaign ? 'campaign_ad' : planKey,
         billingCycle,
