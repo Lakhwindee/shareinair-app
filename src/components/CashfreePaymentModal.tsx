@@ -271,8 +271,14 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
       } catch {}
 
       setIsProcessing(false);
-      // Automatically open Cashfree official checkout window/tab
-      openCashfreeHostedCheckout(sessionId, selectedEnvironment, '_blank');
+      // Automatically launch Cashfree official popup modal right in the window
+      launchCashfreeCheckout(sessionId, selectedEnvironment, '_modal')
+        .then((res) => {
+          if (res && res.success) {
+            handleVerifyPaymentStatus(orderIdToUse, 2);
+          }
+        })
+        .catch(() => {});
       setStep('checkout');
     } catch (err: any) {
       console.error('Error initiating checkout:', err);
@@ -692,11 +698,11 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
                   <button
                     type="button"
-                    onClick={handleOpenStandaloneTab}
+                    onClick={() => launchCashfreeCheckout(activeSessionId || '', selectedEnvironment, '_modal').then(res => { if (res && res.success) handleVerifyPaymentStatus(activeOrderId || undefined, 2); })}
                     className="w-full sm:w-auto px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-200 flex items-center justify-center gap-2 cursor-pointer transition-all"
                   >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Open Cashfree Payment Window ↗</span>
+                    <Maximize2 className="w-4 h-4" />
+                    <span>Open Cashfree Popup Modal</span>
                   </button>
 
                   <button
