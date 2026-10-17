@@ -349,10 +349,11 @@ export function createCashfreeRouter(): Router {
 
       const requestedCurrency = String(currency || 'USD').trim().toUpperCase();
 
+      const initPlanKey = planId ? String(planId).toLowerCase().trim() : '';
       let finalAmount = Number(amount);
       if (!finalAmount || finalAmount <= 0) {
-        if (planId && PLAN_PRICING[planId]) {
-          const planInfo = PLAN_PRICING[planId];
+        if (initPlanKey && PLAN_PRICING[initPlanKey]) {
+          const planInfo = PLAN_PRICING[initPlanKey];
           finalAmount = requestedCurrency === 'INR'
             ? (billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly)
             : (billingCycle === 'yearly' ? planInfo.usdYearly : planInfo.usdMonthly);
@@ -385,14 +386,21 @@ export function createCashfreeRouter(): Router {
       const returnUrl = `${hostUrl}/api/payments/cashfree/return?order_id={order_id}`;
       const notifyUrl = undefined;
 
+      const normalizedPlanKey = planId ? String(planId).toLowerCase().trim() : '';
+      const matchedPlan = PLAN_PRICING[normalizedPlanKey];
+
       let cfAmount = 799;
       let cfCurrency = 'INR';
-      if (planId && PLAN_PRICING[planId]) {
-        const planInfo = PLAN_PRICING[planId];
-        cfAmount = billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly;
-      } else {
-        // If custom or numeric USD amount passed, convert $69 to ₹5,968.5 (or exact USD * 86.5)
-        cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
+
+      if (matchedPlan) {
+        cfAmount = billingCycle === 'yearly' ? matchedPlan.inrYearly : matchedPlan.inrMonthly;
+      } else if (finalAmount > 0) {
+        // If custom campaign or numeric USD amount passed (< 100), convert to INR (1 USD ≈ 86.5 INR)
+        if (finalAmount < 100) {
+          cfAmount = Math.max(1, Math.round(finalAmount * 86.5 * 100) / 100);
+        } else {
+          cfAmount = finalAmount;
+        }
       }
 
       let cfPayload: any = {
