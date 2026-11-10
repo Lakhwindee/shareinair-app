@@ -674,118 +674,187 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
   const cleanCode = code.trim().replace(/[^A-Za-z0-9_-]/g, '').toUpperCase();
   if (!cleanCode) return null;
 
-  if (isFirestoreQuotaExhausted()) {
-    return null;
-  }
+  // Fetch from both Server and Firestore in parallel so we always get the most complete file list & metadata
+  const [serverRoom, fsRoom] = await Promise.all([
+    getRoomFromServer(cleanCode).catch(() => null),
+    (async (): Promise<Room | null> => {
+      if (isFirestoreQuotaExhausted()) return null;
+      try {
+        let roomSnap = await Promise.race([
+          getDocFromServer(doc(db, 'rooms', cleanCode)),
+          new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3000))
+        ]).catch(() => null);
 
-  // 1. Try server first for instant cross-environment sync
-  const serverRoom = await getRoomFromServer(cleanCode);
-  if (serverRoom) {
-    return serverRoom;
-  }
+        if (!roomSnap || !roomSnap.exists()) {
+          roomSnap = await getDoc(doc(db, 'rooms', cleanCode)).catch(() => null);
+        }
 
-  // 2. Try Firestore SDK via getDocFromServer (bypassing stale cache) then getDoc
-  try {
-    let roomSnap = await Promise.race([
-      getDocFromServer(doc(db, 'rooms', cleanCode)),
-      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3000))
-    ]).catch(() => null);
-
-    if (!roomSnap || !roomSnap.exists()) {
-      roomSnap = await getDoc(doc(db, 'rooms', cleanCode)).catch(() => null);
-    }
-
-    if (roomSnap && roomSnap.exists()) {
-      const data = roomSnap.data();
-      if (data) {
-        return {
-          code: data.code || cleanCode,
-          roomName: data.roomName || `Room #${cleanCode}`,
-          isPaused: Boolean(data.isPaused),
-          isEnded: false,
-          allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
-          isPasswordProtected: Boolean(data.isPasswordProtected),
-          roomPassword: data.roomPassword || '',
-          customBranding: data.customBranding || undefined,
-          hostId: data.hostId || '',
-          hostName: data.hostName || '',
-          members: Array.isArray(data.members) ? data.members.map((m: any) => ({
-            id: m?.id || 'host',
-            name: m?.name || 'Anonymous',
-            color: m?.color || 'blue',
-            isHost: Boolean(m?.isHost),
-            joinedAt: m?.joinedAt || Date.now(),
-            canUpload: m?.canUpload !== false,
-          })) : undefined,
-          createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
-          updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
-          files: (data.files || []).map((f: any) => {
-            const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
-            const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
-            const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
+        if (roomSnap && roomSnap.exists()) {
+          const data = roomSnap.data();
+          if (data) {
             return {
-              id: f?.id || '',
-              name: f?.name || 'File',
-              folderName: f?.folderName || undefined,
-              size: Number(f?.size) || 0,
-              type: f?.type || 'application/octet-stream',
-              category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
-              uploadedAt: f?.uploadedAt || Date.now(),
-              downloadUrl: f?.downloadUrl || f?.url || '',
-              storagePath: f?.storagePath || '',
-              dataUrl: f?.dataUrl || '',
-              thumbnailUrl: f?.thumbnailUrl || (f?.category === 'image' && f?.dataUrl ? f?.dataUrl : ''),
-              isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
-              chunkCount: Number(f?.chunkCount) || 0,
-              uploaderId: f?.uploaderId || '',
-              uploaderName: f?.uploaderName || '',
-              uploaderColor: f?.uploaderColor || '',
-              isUploading,
-              uploadProgress,
-              uploadedBytes: f?.uploadedBytes,
-              uploadSpeed: f?.uploadSpeed,
+              code: data.code || cleanCode,
+              roomName: data.roomName || `Room #${cleanCode}`,
+              isPaused: Boolean(data.isPaused),
+              isEnded: false,
+              allowMemberUploads: data.allowMemberUploads !== undefined ? Boolean(data.allowMemberUploads) : undefined,
+              isPasswordProtected: Boolean(data.isPasswordProtected),
+              roomPassword: data.roomPassword || '',
+              customBranding: data.customBranding || undefined,
+              hostId: data.hostId || '',
+              hostName: data.hostName || '',
+              members: Array.isArray(data.members) ? data.members.map((m: any) => ({
+                id: m?.id || 'host',
+                name: m?.name || 'Anonymous',
+                color: m?.color || 'blue',
+                isHost: Boolean(m?.isHost),
+                joinedAt: m?.joinedAt || Date.now(),
+                canUpload: m?.canUpload !== false,
+              })) : undefined,
+              createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now()),
+              updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
+              files: (data.files || []).map((f: any) => {
+                const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
+                const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
+                const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
+                return {
+                  id: f?.id || '',
+                  name: f?.name || 'File',
+                  folderName: f?.folderName || undefined,
+                  size: Number(f?.size) || 0,
+                  type: f?.type || 'application/octet-stream',
+                  category: (f?.category as FileCategory) || getFileCategory(f?.name || '', f?.type || ''),
+                  uploadedAt: f?.uploadedAt || Date.now(),
+                  downloadUrl: f?.downloadUrl || f?.url || '',
+                  storagePath: f?.storagePath || '',
+                  dataUrl: f?.dataUrl || '',
+                  thumbnailUrl: f?.thumbnailUrl || (f?.category === 'image' && f?.dataUrl ? f?.dataUrl : ''),
+                  isChunkedInFirestore: Boolean(f?.isChunkedInFirestore),
+                  chunkCount: Number(f?.chunkCount) || 0,
+                  uploaderId: f?.uploaderId || '',
+                  uploaderName: f?.uploaderName || '',
+                  uploaderColor: f?.uploaderColor || '',
+                  isUploading,
+                  uploadProgress,
+                  uploadedBytes: f?.uploadedBytes,
+                  uploadSpeed: f?.uploadSpeed,
+                };
+              }),
+              sessionDurationDays: Number(data.sessionDurationDays) || 1,
+              storageLimitGb: Number(data.storageLimitGb) || 5,
             };
-          }),
-          sessionDurationDays: Number(data.sessionDurationDays) || 1,
-          storageLimitGb: Number(data.storageLimitGb) || 5,
-        };
+          }
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.GET, `rooms/${cleanCode}`);
       }
+
+      // Fallback: REST API query directly to Firestore endpoint
+      try {
+        const projectId = firebaseConfig.projectId || 'gen-lang-client-0314158911';
+        const databaseId = firebaseConfig.firestoreDatabaseId || 'ai-studio-airshare-live';
+        const apiKey = firebaseConfig.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
+        const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${cleanCode}?key=${apiKey}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const docData = await res.json();
+          if (docData && docData.fields) {
+            const fields = docData.fields;
+            const rawFiles = fields.files?.arrayValue?.values || [];
+            const parsedFiles: FileItem[] = rawFiles.map((val: any) => {
+              const mf = val?.mapValue?.fields || {};
+              const id = mf.id?.stringValue || '';
+              const name = mf.name?.stringValue || 'File';
+              const size = Number(mf.size?.integerValue || mf.size?.doubleValue || 0);
+              const type = mf.type?.stringValue || 'application/octet-stream';
+              const category = (mf.category?.stringValue as FileCategory) || getFileCategory(name, type);
+              const downloadUrl = mf.downloadUrl?.stringValue || '';
+              const storagePath = mf.storagePath?.stringValue || '';
+              const dataUrl = mf.dataUrl?.stringValue || '';
+              const thumbnailUrl = mf.thumbnailUrl?.stringValue || '';
+              const isChunkedInFirestore = Boolean(mf.isChunkedInFirestore?.booleanValue);
+              const chunkCount = Number(mf.chunkCount?.integerValue || mf.chunkCount?.doubleValue || 0);
+              const hasReady = Boolean(downloadUrl || dataUrl || isChunkedInFirestore);
+              return {
+                id,
+                name,
+                folderName: mf.folderName?.stringValue || undefined,
+                size,
+                type,
+                category,
+                uploadedAt: Number(mf.uploadedAt?.integerValue || mf.uploadedAt?.doubleValue || Date.now()),
+                downloadUrl,
+                storagePath,
+                dataUrl,
+                thumbnailUrl,
+                isChunkedInFirestore,
+                chunkCount,
+                uploaderId: mf.uploaderId?.stringValue || '',
+                uploaderName: mf.uploaderName?.stringValue || '',
+                uploaderColor: mf.uploaderColor?.stringValue || '',
+                isUploading: mf.isUploading?.booleanValue !== undefined ? Boolean(mf.isUploading.booleanValue) : !hasReady,
+                uploadProgress: mf.uploadProgress?.integerValue !== undefined ? Number(mf.uploadProgress.integerValue) : (hasReady ? 100 : 0),
+              };
+            });
+            return {
+              code: cleanCode,
+              roomName: fields.roomName?.stringValue || `Room #${cleanCode}`,
+              isPaused: fields.isPaused?.booleanValue ?? false,
+              isEnded: false,
+              allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
+              isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
+              roomPassword: fields.roomPassword?.stringValue || '',
+              hostId: fields.hostId?.stringValue || 'host',
+              hostName: fields.hostName?.stringValue || 'Host',
+              members: [],
+              files: parsedFiles,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+            };
+          }
+        }
+      } catch {}
+
+      return null;
+    })(),
+  ]);
+
+  if (!serverRoom && !fsRoom) return null;
+  if (serverRoom && !fsRoom) return serverRoom;
+  if (!serverRoom && fsRoom) return fsRoom;
+
+  // Merge files from both serverRoom and fsRoom so no file or cloud chunk metadata is ever lost
+  const mergedFilesMap = new Map<string, FileItem>();
+  for (const f of (serverRoom!.files || [])) {
+    if (f && f.id) mergedFilesMap.set(f.id, f);
+  }
+  for (const f of (fsRoom!.files || [])) {
+    if (!f || !f.id) continue;
+    const existing = mergedFilesMap.get(f.id);
+    if (existing) {
+      mergedFilesMap.set(f.id, {
+        ...existing,
+        ...f,
+        downloadUrl: f.downloadUrl?.startsWith('http') ? f.downloadUrl : (existing.downloadUrl || f.downloadUrl || ''),
+        storagePath: existing.storagePath || f.storagePath || '',
+        dataUrl: f.dataUrl || existing.dataUrl || '',
+        thumbnailUrl: f.thumbnailUrl || existing.thumbnailUrl || '',
+        isChunkedInFirestore: Boolean(f.isChunkedInFirestore || existing.isChunkedInFirestore),
+        chunkCount: Number(f.chunkCount || existing.chunkCount || 0),
+        isUploading: Boolean(f.isUploading && existing.isUploading),
+        uploadProgress: (!f.isUploading || !existing.isUploading) ? 100 : Math.max(f.uploadProgress || 0, existing.uploadProgress || 0),
+      });
+    } else {
+      mergedFilesMap.set(f.id, f);
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, `rooms/${cleanCode}`);
   }
 
-  // 3. Fallback: REST API query directly to Firestore endpoint
-  try {
-    const projectId = firebaseConfig.projectId || 'gen-lang-client-0314158911';
-    const databaseId = firebaseConfig.firestoreDatabaseId || 'ai-studio-airshare-live';
-    const apiKey = firebaseConfig.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
-    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${cleanCode}?key=${apiKey}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const docData = await res.json();
-      if (docData && docData.fields) {
-        const fields = docData.fields;
-        return {
-          code: cleanCode,
-          roomName: fields.roomName?.stringValue || `Room #${cleanCode}`,
-          isPaused: fields.isPaused?.booleanValue ?? false,
-          isEnded: false,
-          allowMemberUploads: fields.allowMemberUploads?.booleanValue ?? true,
-          isPasswordProtected: fields.isPasswordProtected?.booleanValue ?? false,
-          roomPassword: fields.roomPassword?.stringValue || '',
-          hostId: fields.hostId?.stringValue || 'host',
-          hostName: fields.hostName?.stringValue || 'Host',
-          members: [],
-          files: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-      }
-    }
-  } catch {}
-
-  return null;
+  return {
+    ...serverRoom!,
+    ...fsRoom!,
+    isEnded: false,
+    files: Array.from(mergedFilesMap.values()),
+  };
 }
 
 /**
@@ -812,7 +881,7 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
         code: cleanCode,
         roomName: room.roomName,
         isJoin: false,
-        replaceFiles: true,
+        replaceFiles: false,
         deletedFileIds: deletedIds,
         allowMemberUploads: room.allowMemberUploads,
         isPasswordProtected: room.isPasswordProtected,
@@ -1130,10 +1199,10 @@ function base64ToUint8Array(base64: string): Uint8Array {
 }
 
 const FIRESTORE_CHUNK_SIZE = 384 * 1024; // 384KB binary (~512KB base64), safe under 1MB Firestore doc limit
-const PARALLEL_FIRESTORE_WORKERS = 3; // 3 parallel streams for high throughput without choking WebChannel
+const PARALLEL_FIRESTORE_WORKERS = 6; // 6 parallel streams for fast cloud chunk persistence
 
 /**
- * Uploads file chunks to Firestore subcollection in parallel for high-speed transfers
+ * Uploads file chunks to Firestore subcollection in parallel for high-speed cross-device transfers
  */
 export async function uploadChunksToFirestore(
   code: string,
@@ -1142,8 +1211,8 @@ export async function uploadChunksToFirestore(
   onProgress?: (percent: number, bytesTransferred: number, speed?: string) => void
 ): Promise<number> {
   const cleanCode = code.trim().toUpperCase();
-  // Firestore documents are strictly for files <= 15MB. Files >15MB (like 1.2GB) stream via WebRTC P2P
-  if (file.size > 15 * 1024 * 1024) {
+  // Support files up to 25MB in Firestore chunks for universal cross-environment playback & download
+  if (file.size > 25 * 1024 * 1024) {
     return 0;
   }
   const totalChunks = Math.max(1, Math.ceil(file.size / FIRESTORE_CHUNK_SIZE));
@@ -1253,7 +1322,7 @@ export async function uploadChunksToFirestore(
 }
 
 /**
- * Reconstructs a full binary Blob from Firestore chunks in parallel
+ * Reconstructs a full binary Blob from Firestore chunks in parallel (with REST v1 fallback)
  */
 export async function fetchFileFromFirestoreChunks(
   code: string,
@@ -1266,27 +1335,50 @@ export async function fetchFileFromFirestoreChunks(
   const chunkDocs: { index: number; bytes: Uint8Array }[] = [];
   let fetchedCount = 0;
 
+  const projectId = firebaseConfig.projectId || 'gen-lang-client-0314158911';
+  const databaseId = firebaseConfig.firestoreDatabaseId || 'ai-studio-airshare-live';
+  const apiKey = firebaseConfig.apiKey || 'AIzaSyC1UTbPPoPe1z0PkoZ05wuNKuODzQ_TFBA';
+
   const fetchChunk = async (i: number) => {
-    const chunkDocRef = doc(db, 'rooms', cleanCode, 'file_chunks', `${fileId}_part_${i}`);
+    const chunkId = `${fileId}_part_${i}`;
+    const chunkDocRef = doc(db, 'rooms', cleanCode, 'file_chunks', chunkId);
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const snap = await Promise.race([
           getDoc(chunkDocRef),
           new Promise<any>((_, reject) =>
-            setTimeout(() => reject(new Error('Fetch chunk timeout')), 10000)
+            setTimeout(() => reject(new Error('Fetch chunk timeout')), 6000)
           ),
-        ]);
-        if (!snap || !snap.exists()) {
-          throw new Error(`Missing chunk ${i + 1} of ${totalChunks}`);
+        ]).catch(() => null);
+
+        if (snap && snap.exists()) {
+          const data = snap.data();
+          if (data?.data) {
+            chunkDocs[i] = { index: i, bytes: base64ToUint8Array(data.data) };
+            fetchedCount++;
+            onProgress?.(Math.round((fetchedCount / totalChunks) * 100));
+            return;
+          }
         }
-        const data = snap.data();
-        chunkDocs[i] = { index: i, bytes: base64ToUint8Array(data.data) };
-        fetchedCount++;
-        onProgress?.(Math.round((fetchedCount / totalChunks) * 100));
-        return;
+
+        // REST API v1 fallback if SDK getDoc fails or times out
+        const restUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/rooms/${cleanCode}/file_chunks/${chunkId}?key=${apiKey}`;
+        const restRes = await fetch(restUrl);
+        if (restRes.ok) {
+          const restJson = await restRes.json();
+          const b64 = restJson?.fields?.data?.stringValue;
+          if (b64) {
+            chunkDocs[i] = { index: i, bytes: base64ToUint8Array(b64) };
+            fetchedCount++;
+            onProgress?.(Math.round((fetchedCount / totalChunks) * 100));
+            return;
+          }
+        }
+
+        throw new Error(`Missing chunk ${i + 1} of ${totalChunks}`);
       } catch (err) {
         if (attempt === 3) throw err;
-        await new Promise((r) => setTimeout(r, 300 * attempt));
+        await new Promise((r) => setTimeout(r, 250 * attempt));
       }
     }
   };
@@ -1299,13 +1391,13 @@ export async function fetchFileFromFirestoreChunks(
     }
   };
   const workers = Array.from(
-    { length: Math.min(4, totalChunks) },
+    { length: Math.min(6, totalChunks) },
     () => worker()
   );
   await Promise.all(workers);
 
-  const parts = chunkDocs.map((c) => c.bytes);
-  return new Blob(parts, { type: mimeType });
+  const parts = chunkDocs.filter(Boolean).map((c) => c.bytes);
+  return new Blob(parts, { type: mimeType || 'application/octet-stream' });
 }
 
 /**
@@ -1761,6 +1853,7 @@ export async function uploadFileUniversally(
   let finalStoragePath = '';
   let isChunkedInFirestore = false;
   let chunkCount = 0;
+  let inlineDataUrl = '';
 
   cancelledUploads.delete(fileId);
   if (cancelledUploads.has(fileId)) {
@@ -1772,8 +1865,34 @@ export async function uploadFileUniversally(
   }
   const fileXhrs = activeUploadXhrs.get(fileId)!;
 
+  // For small files (<= 350KB), also read inline DataURL for instant zero-latency preview & download on any receiver
+  const inlineDataPromise = file.size <= 350 * 1024
+    ? new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      })
+    : Promise.resolve('');
+
+  // Start Cloud Persistence in parallel (Firestore binary chunks for files <= 25MB + Firebase Storage attempt)
+  // This guarantees that receivers on ANY domain, Cloudflare Worker isolate, or mobile device can play and download the file!
+  const firestoreChunksPromise = (file.size <= 25 * 1024 * 1024 && !isFirestoreQuotaExhausted())
+    ? uploadChunksToFirestore(cleanCode, file, fileId, (pct, loaded, spd) => {
+        // Report progress if HTTP upload hasn't reported higher yet
+        onProgress?.(Math.min(98, pct), loaded, spd);
+      }).catch((e) => {
+        console.warn('Firestore chunk backup notice:', e);
+        return 0;
+      })
+    : Promise.resolve(0);
+
+  const firebaseStoragePromise = uploadToFirebaseStorageDirect(cleanCode, file, fileId).catch(() => '');
+
   // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 30MB), use multi-stream parallel chunking for max speed
   const CHUNK_UPLOAD_THRESHOLD = 30 * 1024 * 1024;
+  let httpUploadSucceeded = false;
+
   if (file.size > CHUNK_UPLOAD_THRESHOLD) {
     try {
       const httpFile = await uploadLargeFileInHttpChunks(
@@ -1785,7 +1904,9 @@ export async function uploadFileUniversally(
         },
         { ...uploaderInfo, folderName }
       );
-      return httpFile;
+      finalDownloadUrl = httpFile.downloadUrl || '';
+      finalStoragePath = httpFile.storagePath || '';
+      httpUploadSucceeded = Boolean(finalDownloadUrl);
     } catch (httpErr: any) {
       if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
@@ -1794,180 +1915,218 @@ export async function uploadFileUniversally(
     }
   }
 
-  // PRIMARY ROUTE for standard files (<= 30MB): Instant direct multipart upload via high-speed Express endpoint
-      try {
+  // PRIMARY ROUTE for standard files (<= 30MB) or fallback if chunked upload above didn't set finalDownloadUrl
+  if (!httpUploadSucceeded) {
+    try {
+      if (cancelledUploads.has(fileId)) {
+        throw new Error('Upload cancelled');
+      }
+
+      const thumbnailUrl = await thumbnailPromise.catch(() => '');
+
+      // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
+      const formData = new FormData();
+      formData.append('fileId', fileId);
+      if (uploaderInfo?.uploadedAt) formData.append('uploadedAt', String(uploaderInfo.uploadedAt));
+      if (uploaderInfo?.id) formData.append('uploaderId', uploaderInfo.id);
+      if (uploaderInfo?.name) formData.append('uploaderName', uploaderInfo.name);
+      if (uploaderInfo?.color) formData.append('uploaderColor', uploaderInfo.color);
+      if (folderName) formData.append('folderName', folderName);
+      if (thumbnailUrl) formData.append('thumbnailUrl', thumbnailUrl);
+      formData.append('files', file);
+
+      const directStartTime = Date.now();
+      let lastReport = Date.now();
+      let lastBytes = 0;
+      let speedStr = '';
+      let smoothedSpeed = 0;
+
+      const data = await new Promise<any>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        fileXhrs.add(xhr);
+        const cleanup = () => fileXhrs.delete(xhr);
+
         if (cancelledUploads.has(fileId)) {
-          throw new Error('Upload cancelled');
+          cleanup();
+          reject(new Error('Upload cancelled'));
+          return;
         }
 
-        const thumbnailUrl = await thumbnailPromise.catch(() => '');
+        xhr.open('POST', `/api/rooms/${cleanCode}/upload`);
+        xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
 
-        // CRITICAL: Non-file fields MUST be appended BEFORE the file stream so Multer has req.body ready
-        const formData = new FormData();
-        formData.append('fileId', fileId);
-        if (uploaderInfo?.uploadedAt) formData.append('uploadedAt', String(uploaderInfo.uploadedAt));
-        if (uploaderInfo?.id) formData.append('uploaderId', uploaderInfo.id);
-        if (uploaderInfo?.name) formData.append('uploaderName', uploaderInfo.name);
-        if (uploaderInfo?.color) formData.append('uploaderColor', uploaderInfo.color);
-        if (folderName) formData.append('folderName', folderName);
-        if (thumbnailUrl) formData.append('thumbnailUrl', thumbnailUrl);
-        formData.append('files', file);
-
-        const directStartTime = Date.now();
-        let lastReport = Date.now();
-        let lastBytes = 0;
-        let speedStr = '';
-        let smoothedSpeed = 0;
-
-        const data = await new Promise<any>((resolve, reject) => {
-          const xhr = new XMLHttpRequest();
-          fileXhrs.add(xhr);
-          const cleanup = () => fileXhrs.delete(xhr);
-
+        xhr.upload.onprogress = (e) => {
           if (cancelledUploads.has(fileId)) {
+            try { xhr.abort(); } catch {}
             cleanup();
             reject(new Error('Upload cancelled'));
             return;
           }
+          if (e.lengthComputable && file.size > 0) {
+            const now = Date.now();
+            const dt = (now - lastReport) / 1000;
+            const totalElapsed = (now - directStartTime) / 1000;
 
-          xhr.open('POST', `/api/rooms/${cleanCode}/upload`);
-          xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
+            // Genuine uploaded bytes bounded by actual file size
+            const actualLoaded = Math.min(file.size, e.loaded);
 
-          xhr.upload.onprogress = (e) => {
-            if (cancelledUploads.has(fileId)) {
-              try { xhr.abort(); } catch {}
-              cleanup();
-              reject(new Error('Upload cancelled'));
-              return;
-            }
-            if (e.lengthComputable && file.size > 0) {
-              const now = Date.now();
-              const dt = (now - lastReport) / 1000;
-              const totalElapsed = (now - directStartTime) / 1000;
+            if (dt >= 0.15 || actualLoaded >= file.size) {
+              const db = actualLoaded - lastBytes;
+              if (db >= 0 && dt > 0) {
+                const instantSpeed = db / dt;
+                const cumulativeSpeed = actualLoaded / Math.max(0.2, totalElapsed);
+                smoothedSpeed = smoothedSpeed === 0 ? instantSpeed : smoothedSpeed * 0.7 + instantSpeed * 0.3;
+                const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
 
-              // Genuine uploaded bytes bounded by actual file size
-              const actualLoaded = Math.min(file.size, e.loaded);
-
-              if (dt >= 0.15 || actualLoaded >= file.size) {
-                const db = actualLoaded - lastBytes;
-                if (db >= 0 && dt > 0) {
-                  const instantSpeed = db / dt;
-                  const cumulativeSpeed = actualLoaded / Math.max(0.2, totalElapsed);
-                  smoothedSpeed = smoothedSpeed === 0 ? instantSpeed : smoothedSpeed * 0.7 + instantSpeed * 0.3;
-                  const effectiveSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.7 + cumulativeSpeed * 0.3) : cumulativeSpeed;
-
-                  const speedFormatted =
-                    effectiveSpeed >= 1024 * 1024
-                      ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
-                      : `${Math.round(effectiveSpeed / 1024)} KB/s`;
-                  const remBytes = Math.max(0, file.size - actualLoaded);
-                  if (effectiveSpeed > 1024 && remBytes > 0) {
-                    const secLeft = Math.ceil(remBytes / effectiveSpeed);
-                    const etaStr =
-                      secLeft > 3600
-                        ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
-                        : secLeft > 60
-                        ? `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`
-                        : `${secLeft}s left`;
-                    speedStr = `${speedFormatted} • ~${etaStr}`;
-                  } else {
-                    speedStr = speedFormatted;
-                  }
+                const speedFormatted =
+                  effectiveSpeed >= 1024 * 1024
+                    ? `${(effectiveSpeed / (1024 * 1024)).toFixed(1)} MB/s`
+                    : `${Math.round(effectiveSpeed / 1024)} KB/s`;
+                const remBytes = Math.max(0, file.size - actualLoaded);
+                if (effectiveSpeed > 1024 && remBytes > 0) {
+                  const secLeft = Math.ceil(remBytes / effectiveSpeed);
+                  const etaStr =
+                    secLeft > 3600
+                      ? `${Math.floor(secLeft / 3600)}h ${Math.floor((secLeft % 3600) / 60)}m left`
+                      : secLeft > 60
+                      ? `${Math.floor(secLeft / 60)}m ${secLeft % 60}s left`
+                      : `${secLeft}s left`;
+                  speedStr = `${speedFormatted} • ~${etaStr}`;
+                } else {
+                  speedStr = speedFormatted;
                 }
-                lastReport = now;
-                lastBytes = actualLoaded;
               }
-
-              // Real percentage: (uploaded bytes / total bytes) * 100
-              const rawPct = Math.round((actualLoaded / file.size) * 100);
-              // Cap in-flight progress strictly at 99% until server confirms 200 OK
-              const inFlightPct = Math.min(99, Math.max(0, rawPct));
-              const isFinishing = actualLoaded >= file.size;
-              const statusString = isFinishing ? 'Finalizing upload...' : speedStr;
-
-              onProgress?.(inFlightPct, actualLoaded, statusString);
+              lastReport = now;
+              lastBytes = actualLoaded;
             }
-          };
 
-          xhr.onload = () => {
-            cleanup();
-            if (cancelledUploads.has(fileId)) {
-              reject(new Error('Upload cancelled'));
+            // Real percentage: (uploaded bytes / total bytes) * 100
+            const rawPct = Math.round((actualLoaded / file.size) * 100);
+            // Cap in-flight progress strictly at 99% until server confirms 200 OK
+            const inFlightPct = Math.min(99, Math.max(0, rawPct));
+            const isFinishing = actualLoaded >= file.size;
+            const statusString = isFinishing ? 'Finalizing upload...' : speedStr;
+
+            onProgress?.(inFlightPct, actualLoaded, statusString);
+          }
+        };
+
+        xhr.onload = () => {
+          cleanup();
+          if (cancelledUploads.has(fileId)) {
+            reject(new Error('Upload cancelled'));
+            return;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            const contentType = xhr.getResponseHeader('Content-Type') || '';
+            if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
+              reject(new Error('Upload server returned HTML (endpoint not configured)'));
               return;
             }
-            if (xhr.status >= 200 && xhr.status < 300) {
-              const contentType = xhr.getResponseHeader('Content-Type') || '';
-              if (contentType.includes('text/html') || xhr.responseText.trim().startsWith('<!doctype html>')) {
-                reject(new Error('Upload server returned HTML (endpoint not configured)'));
-                return;
-              }
-              try {
-                resolve(JSON.parse(xhr.responseText));
-              } catch {
-                reject(new Error('Invalid JSON response from server'));
-              }
-            } else {
-              let errMsg = `Upload failed with status ${xhr.status}`;
-              try {
-                const parsed = JSON.parse(xhr.responseText);
-                if (parsed?.error) errMsg = parsed.error;
-              } catch {}
-              reject(new Error(errMsg));
+            try {
+              resolve(JSON.parse(xhr.responseText));
+            } catch {
+              reject(new Error('Invalid JSON response from server'));
             }
-          };
+          } else {
+            let errMsg = `Upload failed with status ${xhr.status}`;
+            try {
+              const parsed = JSON.parse(xhr.responseText);
+              if (parsed?.error) errMsg = parsed.error;
+            } catch {}
+            reject(new Error(errMsg));
+          }
+        };
 
-          xhr.onerror = () => { cleanup(); reject(new Error('Network error during upload')); };
-          xhr.timeout = 300000;
-          xhr.ontimeout = () => { cleanup(); reject(new Error('Upload timed out')); };
-          xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
-          xhr.send(formData);
-        });
+        xhr.onerror = () => { cleanup(); reject(new Error('Network error during upload')); };
+        xhr.timeout = 300000;
+        xhr.ontimeout = () => { cleanup(); reject(new Error('Upload timed out')); };
+        xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
+        xhr.send(formData);
+      });
 
-        if (data.files && data.files.length > 0) {
-          const uploaded = data.files[0];
-          finalDownloadUrl = uploaded.downloadUrl || '';
-          finalStoragePath = uploaded.storagePath || '';
-        }
-      } catch (err: any) {
-        if (cancelledUploads.has(fileId) || String(err?.message).toLowerCase().includes('cancel') || String(err?.message).toLowerCase().includes('abort')) {
+      if (data.files && data.files.length > 0) {
+        const uploaded = data.files[0];
+        finalDownloadUrl = uploaded.downloadUrl || '';
+        finalStoragePath = uploaded.storagePath || '';
+        httpUploadSucceeded = Boolean(finalDownloadUrl);
+      }
+    } catch (err: any) {
+      if (cancelledUploads.has(fileId) || String(err?.message).toLowerCase().includes('cancel') || String(err?.message).toLowerCase().includes('abort')) {
+        throw new Error('Upload cancelled');
+      }
+
+      const errMsg = String(err?.message || '');
+      if (errMsg.includes('quota') || errMsg.includes('security') || errMsg.includes('hazardous') || errMsg.includes('ended')) {
+        throw err;
+      }
+
+      console.warn('Direct upload notice (falling back to chunked/cloud upload):', err);
+      try {
+        const httpFile = await uploadLargeFileInHttpChunks(
+          cleanCode,
+          file,
+          fileId,
+          (pct, loaded, speed) => {
+            onProgress?.(pct, loaded, speed);
+          },
+          { ...uploaderInfo, folderName }
+        );
+        finalDownloadUrl = httpFile.downloadUrl || '';
+        finalStoragePath = httpFile.storagePath || '';
+        httpUploadSucceeded = Boolean(finalDownloadUrl);
+      } catch (httpErr: any) {
+        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
           throw new Error('Upload cancelled');
         }
-        
-        const errMsg = String(err?.message || '');
-        if (errMsg.includes('quota') || errMsg.includes('security') || errMsg.includes('hazardous') || errMsg.includes('ended')) {
-          throw err;
-        }
-
-        console.warn('Direct upload notice (falling back to chunked upload):', err);
-        try {
-          const httpFile = await uploadLargeFileInHttpChunks(
-            cleanCode,
-            file,
-            fileId,
-            (pct, loaded, speed) => {
-              onProgress?.(pct, loaded, speed);
-            },
-            { ...uploaderInfo, folderName }
-          );
-          finalDownloadUrl = httpFile.downloadUrl || '';
-          finalStoragePath = httpFile.storagePath || '';
-        } catch (httpErr: any) {
-          if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
-            throw new Error('Upload cancelled');
-          }
-          throw new Error(httpErr?.message || errMsg || 'Upload failed');
-        }
+        console.warn('HTTP chunk upload fallback notice, relying on Firestore/Storage cloud persistence:', httpErr);
       }
+    }
+  }
+
+  // Wait for inline dataURL and Firestore chunks (for files <= 25MB) so receiver has 100% cloud binary access immediately
+  const [resolvedDataUrl, uploadedChunks, fbStorageUrl] = await Promise.all([
+    inlineDataPromise,
+    firestoreChunksPromise,
+     Promise.race([
+      firebaseStoragePromise,
+      new Promise<string>((r) => setTimeout(() => r(''), 2500)),
+    ]),
+  ]);
+
+  if (resolvedDataUrl) {
+    inlineDataUrl = resolvedDataUrl;
+  }
+  if (uploadedChunks && uploadedChunks > 0) {
+    isChunkedInFirestore = true;
+    chunkCount = uploadedChunks;
+  }
+  if (fbStorageUrl && fbStorageUrl.startsWith('http')) {
+    if (!finalStoragePath && finalDownloadUrl) {
+      finalStoragePath = finalDownloadUrl;
+    }
+    finalDownloadUrl = fbStorageUrl;
+  } else if (finalDownloadUrl && finalDownloadUrl.startsWith('/')) {
+    // Preserve relative path in storagePath and qualify downloadUrl if origin is available
+    if (!finalStoragePath) {
+      finalStoragePath = finalDownloadUrl;
+    }
+    if (typeof window !== 'undefined' && window.location?.origin && window.location.origin.startsWith('http')) {
+      finalDownloadUrl = `${window.location.origin}${finalDownloadUrl}`;
+    }
+  } else if (!finalDownloadUrl && (isChunkedInFirestore || inlineDataUrl)) {
+    finalDownloadUrl = `/api/rooms/${cleanCode}/files/${fileId}/download`;
+  }
 
   if (cancelledUploads.has(fileId)) {
     throw new Error('Upload cancelled');
   }
 
-  if (!finalDownloadUrl) {
+  if (!finalDownloadUrl && !isChunkedInFirestore && !inlineDataUrl) {
     throw new Error('Upload failed: server did not provide a download URL.');
   }
 
-  // ONLY after real server confirmation:
+  // ONLY after real server & cloud confirmation:
   onProgress?.(100, file.size, '');
 
   const localBlobUrl = typeof window !== 'undefined' ? URL.createObjectURL(file) : '';
@@ -1985,7 +2144,7 @@ export async function uploadFileUniversally(
     thumbnailUrl: finalThumbnailUrl,
     downloadUrl: finalDownloadUrl,
     storagePath: finalStoragePath,
-    dataUrl: undefined,
+    dataUrl: inlineDataUrl || undefined,
     isChunkedInFirestore,
     chunkCount,
     uploaderId: uploaderInfo?.id || '',
@@ -1998,76 +2157,73 @@ export async function uploadFileUniversally(
     uploadedBytes: file.size,
   };
 
-
-  // 3. Sync metadata to Firestore asynchronously in background so uploadFileUniversally returns instantly upon completion!
-  (async () => {
-    try {
-      const roomDocRef = doc(db, 'rooms', cleanCode);
-      const roomSnap = await getDoc(roomDocRef);
-      let currentFiles: any[] = [];
-      if (roomSnap.exists()) {
-        currentFiles = roomSnap.data().files || [];
-      }
-
-      const cleanItem = {
-        id: fileItem.id,
-        name: fileItem.name || 'File',
-        folderName: fileItem.folderName || '',
-        size: Number(fileItem.size) || 0,
-        type: fileItem.type || 'application/octet-stream',
-        category: fileItem.category || getFileCategory(fileItem.name || '', fileItem.type || ''),
-        uploadedAt: fileItem.uploadedAt || Date.now(),
-        thumbnailUrl: fileItem.thumbnailUrl || '',
-        downloadUrl: fileItem.downloadUrl || '',
-        storagePath: fileItem.storagePath || '',
-        dataUrl: fileItem.dataUrl || '',
-        isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
-        chunkCount: Number(fileItem.chunkCount) || 0,
-        uploaderId: fileItem.uploaderId || '',
-        uploaderName: fileItem.uploaderName || '',
-        uploaderColor: fileItem.uploaderColor || '',
-        isUploading: false,
-        isProcessing: false,
-        uploadProgress: 100,
-        uploadedBytes: Number(fileItem.size) || 0,
-        uploadSpeed: '',
-      };
-
-      const existingIdx = currentFiles.findIndex(
-        (f: any) =>
-          f.id === fileItem.id ||
-          (f.downloadUrl && fileItem.downloadUrl && f.downloadUrl === fileItem.downloadUrl) ||
-          (f.storagePath && fileItem.storagePath && f.storagePath === fileItem.storagePath) ||
-          (f.name === fileItem.name && Number(f.size) === Number(fileItem.size))
-      );
-
-      let updatedFiles: any[];
-      if (existingIdx >= 0) {
-        updatedFiles = [...currentFiles];
-        updatedFiles[existingIdx] = {
-          ...currentFiles[existingIdx],
-          ...cleanItem,
-          uploadedAt: currentFiles[existingIdx].uploadedAt || cleanItem.uploadedAt,
-        };
-      } else {
-        updatedFiles = [...currentFiles, cleanItem];
-      }
-
-      await setDoc(
-        roomDocRef,
-        {
-          code: cleanCode,
-          isPaused: false,
-          isEnded: false,
-          updatedAt: Date.now(),
-          files: updatedFiles,
-        },
-        { merge: true }
-      );
-    } catch (fsSyncErr) {
-      console.warn('Failed to sync file metadata to Firestore room doc:', fsSyncErr);
+  // Sync completed metadata to Firestore so receivers immediately get isChunkedInFirestore, chunkCount, downloadUrl, and dataUrl!
+  try {
+    const roomDocRef = doc(db, 'rooms', cleanCode);
+    const roomSnap = await getDoc(roomDocRef).catch(() => null);
+    let currentFiles: any[] = [];
+    if (roomSnap && roomSnap.exists()) {
+      currentFiles = roomSnap.data().files || [];
     }
-  })();
+
+    const cleanItem = {
+      id: fileItem.id,
+      name: fileItem.name || 'File',
+      folderName: fileItem.folderName || '',
+      size: Number(fileItem.size) || 0,
+      type: fileItem.type || 'application/octet-stream',
+      category: fileItem.category || getFileCategory(fileItem.name || '', fileItem.type || ''),
+      uploadedAt: fileItem.uploadedAt || Date.now(),
+      thumbnailUrl: fileItem.thumbnailUrl || '',
+      downloadUrl: fileItem.downloadUrl || '',
+      storagePath: fileItem.storagePath || '',
+      dataUrl: fileItem.dataUrl || '',
+      isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
+      chunkCount: Number(fileItem.chunkCount) || 0,
+      uploaderId: fileItem.uploaderId || '',
+      uploaderName: fileItem.uploaderName || '',
+      uploaderColor: fileItem.uploaderColor || '',
+      isUploading: false,
+      isProcessing: false,
+      uploadProgress: 100,
+      uploadedBytes: Number(fileItem.size) || 0,
+      uploadSpeed: '',
+    };
+
+    const existingIdx = currentFiles.findIndex(
+      (f: any) =>
+        f.id === fileItem.id ||
+        (f.downloadUrl && fileItem.downloadUrl && f.downloadUrl === fileItem.downloadUrl) ||
+        (f.storagePath && fileItem.storagePath && f.storagePath === fileItem.storagePath) ||
+        (f.name === fileItem.name && Number(f.size) === Number(fileItem.size))
+    );
+
+    let updatedFiles: any[];
+    if (existingIdx >= 0) {
+      updatedFiles = [...currentFiles];
+      updatedFiles[existingIdx] = {
+        ...currentFiles[existingIdx],
+        ...cleanItem,
+        uploadedAt: currentFiles[existingIdx].uploadedAt || cleanItem.uploadedAt,
+      };
+    } else {
+      updatedFiles = [...currentFiles, cleanItem];
+    }
+
+    await setDoc(
+      roomDocRef,
+      {
+        code: cleanCode,
+        isPaused: false,
+        isEnded: false,
+        updatedAt: Date.now(),
+        files: updatedFiles,
+      },
+      { merge: true }
+    );
+  } catch (fsSyncErr) {
+    console.warn('Failed to sync file metadata to Firestore room doc:', fsSyncErr);
+  }
 
   return fileItem;
 }

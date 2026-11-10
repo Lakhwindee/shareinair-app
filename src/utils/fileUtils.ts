@@ -110,6 +110,143 @@ function triggerBlobDownload(url: string, filename: string) {
   }, 3000);
 }
 
+const resolvedBlobUrlCache = new Map<string, string>();
+
+export function getCachedFileBlobUrl(fileId: string): string | undefined {
+  return resolvedBlobUrlCache.get(fileId);
+}
+
+/**
+ * Resolves a guaranteed playable/previewable URL (preferring an in-memory Blob URL)
+ * across local memory, inline DataURL, Firestore binary chunks, and Server/Cloud endpoints.
+ */
+export async function resolvePlayableFileUrl(
+  file: FileItem,
+  roomCode?: string,
+  onProgress?: (pct: number) => void
+): Promise<string> {
+  const cleanCode = (roomCode || '').trim().toUpperCase();
+
+  // 1. Check local in-memory Blob URL cache or existing valid blobUrl
+  if (file.id && resolvedBlobUrlCache.has(file.id)) {
+    return resolvedBlobUrlCache.get(file.id)!;
+  }
+  if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
+    if (file.id) resolvedBlobUrlCache.set(file.id, file.blobUrl);
+    return file.blobUrl;
+  }
+
+  // 2. Check inline Base64 DataURL
+  if (file.dataUrl && file.dataUrl.startsWith('data:')) {
+    try {
+      const res = await fetch(file.dataUrl);
+      const blob = await res.blob();
+      if (blob.size > 0) {
+        const objUrl = URL.createObjectURL(blob);
+        if (file.id) resolvedBlobUrlCache.set(file.id, objUrl);
+        file.blobUrl = objUrl;
+        return objUrl;
+      }
+    } catch {}
+    return file.dataUrl;
+  }
+
+  // 3. Build candidate HTTP URLs (local relative endpoints + full downloadUrl)
+  const candidateUrls: string[] = [];
+  if (cleanCode && file.id) {
+    candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/view`);
+    candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/download`);
+  }
+  if (file.storagePath) {
+    const fn = file.storagePath.split('/').pop()?.split('\\').pop()?.split('?')[0];
+    if (fn) {
+      candidateUrls.push(`/uploads/${fn}`);
+      candidateUrls.push(`/api/download/${fn}?name=${encodeURIComponent(file.name)}`);
+    }
+  }
+  if (file.downloadUrl) {
+    candidateUrls.push(file.downloadUrl);
+    if (file.downloadUrl.startsWith('http')) {
+      try {
+        const parsed = new URL(file.downloadUrl);
+        if (parsed.pathname && parsed.pathname.startsWith('/')) {
+          candidateUrls.push(parsed.pathname + parsed.search);
+        }
+      } catch {}
+    }
+  }
+
+  // 4. If file is chunked in Firestore, try reconstructing the binary Blob from Firestore chunks
+  // (or try fast local server fetch first if on the same server, falling back immediately to Firestore chunks)
+  const tryFirestoreChunks = async (): Promise<string | null> => {
+    if (!cleanCode || !file.id) return null;
+    const chunkCountsToTry = Array.from(
+      new Set(
+        [
+          file.chunkCount,
+          Math.ceil((file.size || 1) / (384 * 1024)),
+          Math.ceil((file.size || 1) / (512 * 1024)),
+          1,
+        ].filter((n): n is number => typeof n === 'number' && n > 0)
+      )
+    );
+
+    for (const count of chunkCountsToTry) {
+      try {
+        const blob = await fetchFileFromFirestoreChunks(
+          cleanCode,
+          file.id,
+          count,
+          file.type || 'application/octet-stream',
+          onProgress
+        );
+        if (blob && blob.size > 0) {
+          const objUrl = URL.createObjectURL(blob);
+          resolvedBlobUrlCache.set(file.id, objUrl);
+          file.blobUrl = objUrl;
+          return objUrl;
+        }
+      } catch {}
+    }
+    return null;
+  };
+
+  if (file.isChunkedInFirestore && cleanCode && file.id) {
+    const chunkBlobUrl = await tryFirestoreChunks();
+    if (chunkBlobUrl) return chunkBlobUrl;
+  }
+
+  // 5. Try fetching from candidate HTTP URLs
+  for (const rawUrl of candidateUrls) {
+    if (!rawUrl) continue;
+    try {
+      const response = await fetch(rawUrl);
+      if (response.ok) {
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('text/html') && !contentType.includes('application/json')) {
+          const blob = await response.blob();
+          if (blob.size > 0 && (blob.size > 512 || (file.size || 0) <= 512)) {
+            const finalBlob =
+              file.type && (!blob.type || blob.type === 'application/octet-stream')
+                ? new Blob([blob], { type: file.type })
+                : blob;
+            const objUrl = URL.createObjectURL(finalBlob);
+            if (file.id) resolvedBlobUrlCache.set(file.id, objUrl);
+            file.blobUrl = objUrl;
+            return objUrl;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 6. Ultimate fallback: attempt Firestore chunk reconstruction even if flag wasn't set yet
+  const fallbackChunkUrl = await tryFirestoreChunks();
+  if (fallbackChunkUrl) return fallbackChunkUrl;
+
+  return file.downloadUrl || candidateUrls[0] || '';
+}
+
 export async function downloadFile(
   file: FileItem,
   roomCode?: string,
@@ -117,83 +254,47 @@ export async function downloadFile(
 ): Promise<void> {
   const cleanCode = (roomCode || '').trim().toUpperCase();
 
-  // 1. Direct Blob URL (zero-latency, memory-backed)
-  if (file.blobUrl) {
-    try {
-      triggerBlobDownload(file.blobUrl, file.name);
+  // 1. Resolve playable/downloadable Blob URL across Memory, DataURL, Firestore Chunks, and Server APIs
+  try {
+    const resolvedUrl = await resolvePlayableFileUrl(file, cleanCode, onProgress);
+    if (resolvedUrl && (resolvedUrl.startsWith('blob:') || resolvedUrl.startsWith('data:'))) {
+      triggerBlobDownload(resolvedUrl, file.name);
       return;
-    } catch (e) {
-      console.warn('BlobUrl download notice, trying secondary options:', e);
     }
+  } catch (err) {
+    console.warn('Primary resolvePlayableFileUrl notice during download:', err);
   }
 
-  // 2. Base64 data URL
-  if (file.dataUrl && file.dataUrl.startsWith('data:')) {
-    try {
-      const res = await fetch(file.dataUrl);
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-      triggerBlobDownload(objUrl, file.name);
-      setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
-      return;
-    } catch (dataUrlErr) {
-      console.warn('DataURL download notice:', dataUrlErr);
-    }
-  }
-
-  // 3. Firestore chunks (for resilient cross-device sharing)
-  if (file.isChunkedInFirestore && file.chunkCount && cleanCode) {
-    try {
-      const blob = await fetchFileFromFirestoreChunks(
-        cleanCode,
-        file.id,
-        file.chunkCount,
-        file.type,
-        onProgress
-      );
-      const objUrl = URL.createObjectURL(blob);
-      triggerBlobDownload(objUrl, file.name);
-      setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
-      return;
-    } catch (chunkErr) {
-      console.warn('Failed to fetch from Firestore chunks, falling back to downloadUrl:', chunkErr);
-    }
-  }
-
-  // 4. Download URL / API Endpoints fallback list (prioritize dedicated download API first to guarantee Content-Disposition attachment)
+  // 2. Direct candidate URL fetch fallback
   const candidateUrls: string[] = [];
   if (cleanCode && file.id) {
     candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/download`);
+    candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/view`);
   }
   if (file.downloadUrl) {
     const sep = file.downloadUrl.includes('?') ? '&' : '?';
     candidateUrls.push(`${file.downloadUrl}${sep}download=1&name=${encodeURIComponent(file.name)}`);
   }
   if (file.storagePath) {
-    const fn = file.storagePath.split('/').pop()?.split('\\').pop();
+    const fn = file.storagePath.split('/').pop()?.split('\\').pop()?.split('?')[0];
     if (fn) {
       candidateUrls.push(`/uploads/${fn}?download=1&name=${encodeURIComponent(file.name)}`);
       candidateUrls.push(`/api/download/${fn}?name=${encodeURIComponent(file.name)}`);
     }
   }
 
-  // Try candidate URLs
   for (const rawUrl of candidateUrls) {
     if (!rawUrl) continue;
-
     try {
       const response = await fetch(rawUrl);
       if (response.ok) {
-        const contentType = response.headers.get('content-type') || '';
-        if (
-          !contentType.includes('text/html') &&
-          !contentType.includes('application/json')
-        ) {
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('text/html') && !contentType.includes('application/json')) {
           const blob = await response.blob();
-          if (blob.size > 1024 || file.size <= 1024) {
+          if (blob.size > 0 && (blob.size > 512 || (file.size || 0) <= 512)) {
             const objUrl = URL.createObjectURL(blob);
+            if (file.id) resolvedBlobUrlCache.set(file.id, objUrl);
             triggerBlobDownload(objUrl, file.name);
-            setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
             return;
           }
         }
@@ -203,30 +304,7 @@ export async function downloadFile(
     }
   }
 
-  // 5. Ultimate Fallback: Try Firestore chunks if not already attempted
-  if (cleanCode && file.id) {
-    try {
-      // Estimate chunkCount if omitted based on size (chunk size = 512KB)
-      const estimatedChunks = file.chunkCount || Math.ceil(file.size / (512 * 1024)) || 1;
-      const blob = await fetchFileFromFirestoreChunks(
-        cleanCode,
-        file.id,
-        estimatedChunks,
-        file.type,
-        onProgress
-      );
-      if (blob && blob.size > 0) {
-        const objUrl = URL.createObjectURL(blob);
-        triggerBlobDownload(objUrl, file.name);
-        setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
-        return;
-      }
-    } catch (finalChunkErr) {
-      console.warn('Final Firestore chunk download fallback failed:', finalChunkErr);
-    }
-  }
-
-  throw new Error('File download unavailable. The file may have expired or was removed from server disk.');
+  throw new Error('File download unavailable. Please wait a moment for cloud sync to complete and try again.');
 }
 
 export function formatRelativeTime(timestamp: number): string {

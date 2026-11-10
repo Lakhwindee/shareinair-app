@@ -17,7 +17,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { FileItem } from '../types';
-import { formatFileSize, formatRelativeTime, downloadFile } from '../utils/fileUtils';
+import { formatFileSize, formatRelativeTime, downloadFile, resolvePlayableFileUrl, getCachedFileBlobUrl } from '../utils/fileUtils';
 
 interface CrystalVideoPlayerProps {
   file: FileItem;
@@ -55,27 +55,33 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
   const [mediaError, setMediaError] = useState<boolean>(false);
   const [urlIndex, setUrlIndex] = useState<number>(0);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
+  const [resolvedBlobUrl, setResolvedBlobUrl] = useState<string>('');
+  const triedCloudResolveRef = useRef<boolean>(false);
 
   // Candidate URLs in priority order for playback
   const candidateUrls = useCallback((): string[] => {
     const urls: string[] = [];
-    if (file.downloadUrl) {
-      urls.push(file.downloadUrl);
-    }
-    if (roomCode && file.id) {
-      urls.push(`/api/rooms/${roomCode}/files/${file.id}/view`);
-    }
+    const cachedBlob = file.id ? getCachedFileBlobUrl(file.id) : undefined;
+    if (resolvedBlobUrl) urls.push(resolvedBlobUrl);
+    if (cachedBlob) urls.push(cachedBlob);
     if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
       urls.push(file.blobUrl);
     }
     if (file.dataUrl && file.dataUrl.startsWith('data:')) {
       urls.push(file.dataUrl);
     }
-    return urls;
-  }, [file, roomCode]);
+    if (roomCode && file.id) {
+      urls.push(`/api/rooms/${roomCode}/files/${file.id}/view`);
+      urls.push(`/api/rooms/${roomCode}/files/${file.id}/download`);
+    }
+    if (file.downloadUrl) {
+      urls.push(file.downloadUrl);
+    }
+    return Array.from(new Set(urls.filter(Boolean)));
+  }, [file, roomCode, resolvedBlobUrl]);
 
   const candidates = candidateUrls();
-  const activeUrl = candidates[urlIndex] || candidates[0] || '';
+  const activeUrl = resolvedBlobUrl || candidates[urlIndex] || candidates[0] || '';
 
   // Format time mm:ss or hh:mm:ss
   const formatTime = (secs: number) => {
@@ -91,6 +97,7 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
 
   // Reset & load video on open / file change
   useEffect(() => {
+    let cancelled = false;
     if (!isOpen) {
       if (videoRef.current) {
         videoRef.current.pause();
@@ -100,20 +107,46 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
     }
 
     setUrlIndex(0);
+    setResolvedBlobUrl('');
+    triedCloudResolveRef.current = false;
     setIsLoading(true);
     setMediaError(false);
     setCurrentTime(0);
     setDuration(0);
     setBufferedPct(0);
 
-    if (videoRef.current && activeUrl) {
-      videoRef.current.src = activeUrl;
-      videoRef.current.load();
-    }
-  }, [file.id, isOpen]);
+    const startVideo = async () => {
+      if (file.isChunkedInFirestore || (!file.blobUrl && !file.dataUrl)) {
+        triedCloudResolveRef.current = true;
+        try {
+          const url = await resolvePlayableFileUrl(file, roomCode);
+          if (!cancelled && url) {
+            setResolvedBlobUrl(url);
+            if (videoRef.current) {
+              videoRef.current.src = url;
+              videoRef.current.load();
+              videoRef.current.play().then(() => { if (!cancelled) setIsPlaying(true); }).catch(() => {});
+              return;
+            }
+          }
+        } catch {}
+      }
+
+      if (!cancelled && videoRef.current && activeUrl) {
+        videoRef.current.src = activeUrl;
+        videoRef.current.load();
+        videoRef.current.play().then(() => { if (!cancelled) setIsPlaying(true); }).catch(() => {});
+      }
+    };
+
+    startVideo();
+    return () => {
+      cancelled = true;
+    };
+  }, [file.id, isOpen, roomCode]);
 
   // Handle URL fallback on video error
-  const handleVideoError = (e: any) => {
+  const handleVideoError = async (e: any) => {
     console.warn('Video error on source:', activeUrl, videoRef.current?.error, e);
     if (urlIndex + 1 < candidates.length) {
       const nextIdx = urlIndex + 1;
@@ -121,8 +154,24 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
       if (videoRef.current && candidates[nextIdx]) {
         videoRef.current.src = candidates[nextIdx];
         videoRef.current.load();
+        videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
         return;
       }
+    }
+    if (!triedCloudResolveRef.current) {
+      triedCloudResolveRef.current = true;
+      try {
+        setIsLoading(true);
+        const cloudUrl = await resolvePlayableFileUrl(file, roomCode);
+        if (cloudUrl && videoRef.current) {
+          setResolvedBlobUrl(cloudUrl);
+          setMediaError(false);
+          videoRef.current.src = cloudUrl;
+          videoRef.current.load();
+          videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+          return;
+        }
+      } catch {}
     }
     setIsLoading(false);
     setMediaError(true);

@@ -19,7 +19,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { FileItem } from '../types';
-import { formatFileSize, formatRelativeTime, downloadFile } from '../utils/fileUtils';
+import { formatFileSize, formatRelativeTime, downloadFile, resolvePlayableFileUrl } from '../utils/fileUtils';
 import { CrystalMusicPlayer } from './CrystalMusicPlayer';
 import { CrystalVideoPlayer } from './CrystalVideoPlayer';
 
@@ -55,6 +55,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   const [mediaError, setMediaError] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     setZoom(1);
     setRotation(0);
     setTextContent(null);
@@ -63,57 +64,54 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
 
     if (!file || !isOpen) return;
 
-    const resolvedUrl =
+    const initialUrl =
       file.blobUrl ||
       file.dataUrl ||
-      file.downloadUrl ||
       file.thumbnailUrl ||
+      file.downloadUrl ||
       (roomCode && file.id ? `/api/rooms/${roomCode}/files/${file.id}/view` : null);
 
-    if (resolvedUrl) {
-      setPreviewUrl(resolvedUrl);
+    if (initialUrl) {
+      setPreviewUrl(initialUrl);
     }
 
-    // If file is code or text, decode it for preview
-    if (file.category === 'code' || file.type.startsWith('text/') || file.name.endsWith('.txt') || file.name.endsWith('.json') || file.name.endsWith('.md') || file.name.endsWith('.js') || file.name.endsWith('.ts') || file.name.endsWith('.css') || file.name.endsWith('.html')) {
-      if (file.dataUrl) {
-        setLoadingText(true);
-        try {
-          const base64Index = file.dataUrl.indexOf(';base64,');
-          if (base64Index !== -1) {
-            const base64Data = file.dataUrl.substring(base64Index + 8);
-            const binaryString = window.atob(base64Data);
-            const bytes = new Uint8Array(binaryString.length);
-            for (let i = 0; i < binaryString.length; i++) {
-              bytes[i] = binaryString.charCodeAt(i);
-            }
-            setTextContent(new TextDecoder('utf-8').decode(bytes));
-          } else {
-            const parts = file.dataUrl.split(',');
-            if (parts.length > 1) {
-              setTextContent(decodeURIComponent(parts[1]));
-            }
+    const isTextOrCode =
+      file.category === 'code' ||
+      file.type.startsWith('text/') ||
+      /\.(txt|json|md|js|jsx|ts|tsx|css|html|xml|csv|yml|yaml|py|java|c|cpp|go|rs|sql)$/i.test(file.name);
+
+    // Resolve full playable/previewable Blob URL (from Firestore chunks, DataURL, or Server API)
+    (async () => {
+      try {
+        if (isTextOrCode) setLoadingText(true);
+        const resolved = await resolvePlayableFileUrl(file, roomCode);
+        if (!cancelled && resolved) {
+          setPreviewUrl(resolved);
+          setMediaError(false);
+          if (isTextOrCode) {
+            const res = await fetch(resolved);
+            const txt = await res.text();
+            if (!cancelled) setTextContent(txt);
           }
-        } catch (e) {
-          fetch(file.dataUrl)
-            .then(res => res.text())
-            .then(txt => setTextContent(txt))
-            .catch(() => setTextContent('Could not parse text preview.'));
-        } finally {
-          setLoadingText(false);
         }
-      } else {
-        const textFetchUrl = resolvedUrl || file.blobUrl || file.downloadUrl;
-        if (textFetchUrl) {
-          setLoadingText(true);
-          fetch(textFetchUrl)
-            .then(res => res.text())
-            .then(txt => setTextContent(txt))
-            .catch(() => setTextContent('Preview unavailable.'))
-            .finally(() => setLoadingText(false));
+      } catch {
+        if (!cancelled && isTextOrCode && file.dataUrl) {
+          try {
+            const res = await fetch(file.dataUrl);
+            const txt = await res.text();
+            if (!cancelled) setTextContent(txt);
+          } catch {
+            if (!cancelled) setTextContent('Preview unavailable.');
+          }
         }
+      } finally {
+        if (!cancelled && isTextOrCode) setLoadingText(false);
       }
-    }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [file, isOpen, roomCode]);
 
   if (!isOpen || !file) return null;
@@ -263,7 +261,20 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             <img
               src={url}
               alt={file.name}
-              onError={() => setMediaError(true)}
+              onError={async () => {
+                if (file.thumbnailUrl && url !== file.thumbnailUrl) {
+                  setPreviewUrl(file.thumbnailUrl);
+                  return;
+                }
+                try {
+                  const cloudUrl = await resolvePlayableFileUrl(file, roomCode);
+                  if (cloudUrl && cloudUrl !== url) {
+                    setPreviewUrl(cloudUrl);
+                    return;
+                  }
+                } catch {}
+                setMediaError(true);
+              }}
               style={{
                 transform: `scale(${zoom}) rotate(${rotation}deg)`,
                 transition: 'transform 0.15s ease-out',

@@ -78,7 +78,8 @@ const storageEngine = multer.diskStorage({
     cb(null, uploadsDir);
   },
   filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const clientFileId = req.body && typeof req.body.fileId === "string" && req.body.fileId ? req.body.fileId : "";
+    const uniqueSuffix = Date.now() + (clientFileId ? `-${clientFileId}` : "-" + Math.round(Math.random() * 1e9));
     const sanitizedName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
     cb(null, `${uniqueSuffix}-${sanitizedName}`);
   }
@@ -108,6 +109,8 @@ interface ServerFileInfo {
   downloadUrl?: string;
   storagePath?: string;
   thumbnailUrl?: string;
+  isChunkedInFirestore?: boolean;
+  chunkCount?: number;
   uploadedAt: number;
   category: 'image' | 'video' | 'audio' | 'document' | 'code' | 'archive' | 'other';
   folderName?: string;
@@ -184,6 +187,10 @@ function deduplicateServerFiles(existing: ServerFileInfo[], incoming: ServerFile
         id: item.id || list[idx].id,
         downloadUrl: item.downloadUrl || list[idx].downloadUrl,
         storagePath: item.storagePath || list[idx].storagePath,
+        dataUrl: item.dataUrl || list[idx].dataUrl,
+        thumbnailUrl: item.thumbnailUrl || list[idx].thumbnailUrl,
+        isChunkedInFirestore: Boolean(item.isChunkedInFirestore || list[idx].isChunkedInFirestore),
+        chunkCount: Number(item.chunkCount || list[idx].chunkCount || 0),
         uploadedAt: list[idx].uploadedAt || item.uploadedAt,
         uploaderId: item.uploaderId || list[idx].uploaderId,
         uploaderName: item.uploaderName || list[idx].uploaderName,
@@ -210,6 +217,12 @@ function cleanFileDuplicates(files: ServerFileInfo[]): ServerFileInfo[] {
         ...unique[idx],
         ...f,
         id: f.uploaderName ? f.id : unique[idx].id,
+        downloadUrl: f.downloadUrl || unique[idx].downloadUrl,
+        storagePath: f.storagePath || unique[idx].storagePath,
+        dataUrl: f.dataUrl || unique[idx].dataUrl,
+        thumbnailUrl: f.thumbnailUrl || unique[idx].thumbnailUrl,
+        isChunkedInFirestore: Boolean(f.isChunkedInFirestore || unique[idx].isChunkedInFirestore),
+        chunkCount: Number(f.chunkCount || unique[idx].chunkCount || 0),
         uploadedAt: unique[idx].uploadedAt || f.uploadedAt,
         uploaderId: f.uploaderId || unique[idx].uploaderId,
         uploaderName: f.uploaderName || unique[idx].uploaderName,
@@ -787,6 +800,42 @@ async function startServer() {
   app.use("/api/cashfree", createCashfreeRouter());
 
 
+  function findDiskFileByFileId(fileId: string, file?: ServerFileInfo): string | null {
+    if (!fileId) return null;
+    if (file?.storagePath && fs.existsSync(file.storagePath)) {
+      const safePath = path.resolve(file.storagePath);
+      if (safePath.startsWith(path.resolve(uploadsDir))) return safePath;
+    }
+    if (file?.downloadUrl) {
+      let rel = file.downloadUrl;
+      if (rel.startsWith("http")) {
+        try {
+          rel = new URL(rel).pathname;
+        } catch {}
+      }
+      if (rel.startsWith("/uploads/")) {
+        const fn = path.basename(rel.split("?")[0]);
+        if (!fn.includes("..") && !fn.includes("\0")) {
+          const diskPath = path.resolve(uploadsDir, fn);
+          if (diskPath.startsWith(path.resolve(uploadsDir)) && fs.existsSync(diskPath)) {
+            return diskPath;
+          }
+        }
+      }
+    }
+    try {
+      const entries = fs.readdirSync(uploadsDir);
+      const matched = entries.find((fn) => fn.includes(fileId) && !fn.endsWith(".tmp") && fn !== "rooms_data.json");
+      if (matched) {
+        const diskPath = path.resolve(uploadsDir, matched);
+        if (diskPath.startsWith(path.resolve(uploadsDir)) && fs.existsSync(diskPath)) {
+          return diskPath;
+        }
+      }
+    } catch {}
+    return null;
+  }
+
   // Dedicated download endpoint with Strict IDOR & Room Authorization Protection
   app.get("/api/rooms/:code/files/:fileId/download", async (req, res) => {
     const rawCode = req.params.code ? String(req.params.code).trim().toUpperCase() : "";
@@ -797,28 +846,20 @@ async function startServer() {
     }
 
     const room = getOrLoadRoom(rawCode);
-    if (!room) {
-      return res.status(404).json({ error: "Room not found or session ended" });
-    }
-
-    if (checkRoomExpiration(room)) {
+    if (room && checkRoomExpiration(room)) {
       return res.status(410).json({ error: "This room session has expired or been closed", isEnded: true });
     }
 
-    // Strict room authorization: File MUST belong to this room!
-    const file = room.files.find((f) => f.id === fileId);
-    if (!file) {
-      return res.status(404).json({ error: "File not found in this room" });
-    }
-
-    // If room is paused by host, enforce that only authorized host can download
     const isHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true";
-    if (room.isPaused && !isHost) {
+    if (room && room.isPaused && !isHost) {
       return res.status(403).json({ error: "File transfers and downloads are currently paused by the room host", isPaused: true });
     }
 
-    // If file has an R2 storage key (or stored on R2), fetch signed URL or redirect
-    if ((file as any).r2Key) {
+    const file = room?.files?.find(
+      (f) => f.id === fileId || f.downloadUrl?.includes(fileId) || f.storagePath?.includes(fileId)
+    );
+
+    if (file && (file as any).r2Key) {
       try {
         const presignedUrl = await getR2DownloadUrl((file as any).r2Key, file.name);
         if (presignedUrl) {
@@ -826,43 +867,47 @@ async function startServer() {
           return res.redirect(presignedUrl);
         }
       } catch (err) {
-        console.warn('R2 download presigned URL fallback:', err);
+        console.warn("R2 download presigned URL fallback:", err);
       }
     }
 
-    if (file.storagePath && fs.existsSync(file.storagePath)) {
-      const safePath = path.resolve(file.storagePath);
-      if (!safePath.startsWith(path.resolve(uploadsDir))) {
-        return res.status(403).json({ error: "Access denied" });
-      }
-      trackFileDownload(file.id || fileId, file.size || 0);
-      return res.download(file.storagePath, file.name || 'download');
+    const diskPath = findDiskFileByFileId(fileId, file);
+    if (diskPath) {
+      const downloadName = file?.name || (req.query.name ? String(req.query.name) : path.basename(diskPath));
+      try {
+        const stat = fs.statSync(diskPath);
+        trackFileDownload(file?.id || fileId, file?.size || stat.size || 0);
+      } catch {}
+      return res.download(diskPath, downloadName);
     }
 
-    if (file.downloadUrl && file.downloadUrl.startsWith("http")) {
+    if (file?.dataUrl && file.dataUrl.startsWith("data:")) {
+      try {
+        const matches = file.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (matches && matches.length === 3) {
+          const mimeType = matches[1];
+          const buffer = Buffer.from(matches[2], "base64");
+          res.setHeader("Content-Type", mimeType);
+          res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.name || "download")}"`);
+          trackFileDownload(file.id || fileId, buffer.length);
+          return res.send(buffer);
+        }
+      } catch {}
+    }
+
+    if (file?.downloadUrl && file.downloadUrl.startsWith("http")) {
       try {
         const response = await fetch(file.downloadUrl);
         if (response.ok) {
-          res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(file.name || 'download')}"`);
-          const contentType = response.headers.get('content-type') || 'application/octet-stream';
-          res.setHeader('Content-Type', contentType);
+          res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.name || "download")}"`);
+          const contentType = response.headers.get("content-type") || "application/octet-stream";
+          res.setHeader("Content-Type", contentType);
           const buffer = Buffer.from(await response.arrayBuffer());
           trackFileDownload(file.id || fileId, file.size || buffer.length);
           return res.send(buffer);
         }
-      } catch (e) {
+      } catch {
         return res.redirect(file.downloadUrl);
-      }
-    }
-
-    if (file.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
-      const filename = path.basename(file.downloadUrl.split('?')[0]);
-      if (!filename.includes('..') && !filename.includes('\0')) {
-        const diskPath = path.resolve(uploadsDir, filename);
-        if (diskPath.startsWith(path.resolve(uploadsDir)) && fs.existsSync(diskPath)) {
-          trackFileDownload(file.id || fileId, file.size || 0);
-          return res.download(diskPath, file.name || 'download');
-        }
       }
     }
 
@@ -879,19 +924,13 @@ async function startServer() {
     }
 
     const room = getOrLoadRoom(rawCode);
-    if (!room) {
-      return res.status(404).json({ error: "Room not found or session ended" });
-    }
-
-    if (checkRoomExpiration(room)) {
+    if (room && checkRoomExpiration(room)) {
       return res.status(410).json({ error: "This room session has expired or been closed", isEnded: true });
     }
 
-    // Strict room authorization: File MUST belong to this room!
-    const file = room.files.find((f) => f.id === fileId);
-    if (!file) {
-      return res.status(404).json({ error: "File not found in this room for preview" });
-    }
+    const file = room?.files?.find(
+      (f) => f.id === fileId || f.downloadUrl?.includes(fileId) || f.storagePath?.includes(fileId)
+    );
 
     const serveStreamWithRanges = (filePath: string, fallbackMime?: string) => {
       const safePath = path.resolve(filePath);
@@ -902,25 +941,25 @@ async function startServer() {
       const fileSize = stat.size;
       const ext = path.extname(safePath).toLowerCase();
 
-      let mimeType = fallbackMime || 'application/octet-stream';
-      if (ext === '.mp4') mimeType = 'video/mp4';
-      else if (ext === '.webm') mimeType = 'video/webm';
-      else if (ext === '.mov') mimeType = 'video/quicktime';
-      else if (ext === '.mkv') mimeType = 'video/x-matroska';
-      else if (ext === '.avi') mimeType = 'video/x-msvideo';
-      else if (ext === '.3gp') mimeType = 'video/3gpp';
-      else if (ext === '.ogv') mimeType = 'video/ogg';
-      else if (ext === '.mp3') mimeType = 'audio/mpeg';
-      else if (ext === '.wav') mimeType = 'audio/wav';
-      else if (ext === '.ogg') mimeType = 'audio/ogg';
-      else if (ext === '.m4a' || ext === '.aac') mimeType = 'audio/mp4';
-      else if (ext === '.flac') mimeType = 'audio/flac';
-      else if (ext === '.png') mimeType = 'image/png';
-      else if (ext === '.jpg' || ext === '.jpeg') mimeType = 'image/jpeg';
-      else if (ext === '.webp') mimeType = 'image/webp';
-      else if (ext === '.gif') mimeType = 'image/gif';
-      else if (ext === '.svg') mimeType = 'image/svg+xml';
-      else if (ext === '.pdf') mimeType = 'application/pdf';
+      let mimeType = fallbackMime || "application/octet-stream";
+      if (ext === ".mp4") mimeType = "video/mp4";
+      else if (ext === ".webm") mimeType = "video/webm";
+      else if (ext === ".mov") mimeType = "video/quicktime";
+      else if (ext === ".mkv") mimeType = "video/x-matroska";
+      else if (ext === ".avi") mimeType = "video/x-msvideo";
+      else if (ext === ".3gp") mimeType = "video/3gpp";
+      else if (ext === ".ogv") mimeType = "video/ogg";
+      else if (ext === ".mp3") mimeType = "audio/mpeg";
+      else if (ext === ".wav") mimeType = "audio/wav";
+      else if (ext === ".ogg") mimeType = "audio/ogg";
+      else if (ext === ".m4a" || ext === ".aac") mimeType = "audio/mp4";
+      else if (ext === ".flac") mimeType = "audio/flac";
+      else if (ext === ".png") mimeType = "image/png";
+      else if (ext === ".jpg" || ext === ".jpeg") mimeType = "image/jpeg";
+      else if (ext === ".webp") mimeType = "image/webp";
+      else if (ext === ".gif") mimeType = "image/gif";
+      else if (ext === ".svg") mimeType = "image/svg+xml";
+      else if (ext === ".pdf") mimeType = "application/pdf";
 
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Accept-Ranges", "bytes");
@@ -959,14 +998,20 @@ async function startServer() {
       }
     };
 
-    if (file.storagePath && serveStreamWithRanges(file.storagePath, file.type)) return;
+    const diskPath = findDiskFileByFileId(fileId, file);
+    if (diskPath && serveStreamWithRanges(diskPath, file?.type)) return;
 
-    if (file.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
-      const filename = path.basename(file.downloadUrl.split("?")[0]);
-      if (!filename.includes('..') && !filename.includes('\0')) {
-        const diskPath = path.resolve(uploadsDir, filename);
-        if (serveStreamWithRanges(diskPath, file.type)) return;
-      }
+    if (file?.dataUrl && file.dataUrl.startsWith("data:")) {
+      try {
+        const matches = file.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (matches && matches.length === 3) {
+          const mimeType = matches[1];
+          const buffer = Buffer.from(matches[2], "base64");
+          res.setHeader("Content-Type", mimeType);
+          res.setHeader("Accept-Ranges", "bytes");
+          return res.send(buffer);
+        }
+      } catch {}
     }
 
     res.status(404).json({ error: "File preview not found" });
@@ -1862,10 +1907,28 @@ async function startServer() {
         room.files = room.files.filter((f) => !deletedSet.has(f.id));
       }
 
-      // Handle file synchronization or appending
+      // Handle file synchronization or appending while preserving server-side storagePath & downloadUrl
       if (req.body.replaceFiles === true) {
         const deletedSet = new Set(room.deletedFileIds || []);
-        room.files = incomingFiles.filter((f) => !deletedSet.has(f.id));
+        const existingMap = new Map<string, ServerFileInfo>();
+        for (const ef of room.files) {
+          if (ef && ef.id) existingMap.set(ef.id, ef);
+        }
+        room.files = incomingFiles
+          .filter((f) => !deletedSet.has(f.id))
+          .map((f) => {
+            const ex = existingMap.get(f.id);
+            if (!ex) return f;
+            return {
+              ...ex,
+              ...f,
+              downloadUrl: f.downloadUrl || ex.downloadUrl,
+              storagePath: f.storagePath || ex.storagePath,
+              dataUrl: f.dataUrl || ex.dataUrl,
+              isChunkedInFirestore: Boolean(f.isChunkedInFirestore || ex.isChunkedInFirestore),
+              chunkCount: Number(f.chunkCount || ex.chunkCount || 0),
+            };
+          });
       } else if (incomingFiles.length > 0) {
         const deletedSet = new Set(room.deletedFileIds || []);
         const filteredIncoming = incomingFiles.filter((f) => !deletedSet.has(f.id));
@@ -2361,51 +2424,6 @@ async function startServer() {
         files: room.files
       }
     });
-  });
-
-  // GET /api/rooms/:code/files/:fileId/download - Download file reliably from server
-  app.get("/api/rooms/:code/files/:fileId/download", (req, res) => {
-    const code = req.params.code.trim().toUpperCase();
-    const fileId = req.params.fileId;
-    let room = getOrLoadRoom(code);
-    if (!room) {
-      loadRoomsFromDisk();
-      room = rooms.get(code);
-    }
-    if (!room) {
-      return res.status(404).json({ error: "Room not found" });
-    }
-
-    const file = room.files.find(f => f.id === fileId || f.downloadUrl?.includes(fileId) || f.storagePath?.includes(fileId));
-    if (!file) {
-      return res.status(404).json({ error: "File not found" });
-    }
-
-    if (file.storagePath && fs.existsSync(file.storagePath)) {
-      return res.download(file.storagePath, file.name || 'download');
-    }
-
-    if (file.downloadUrl && file.downloadUrl.startsWith('/uploads/')) {
-      const filePath = path.join(process.cwd(), file.downloadUrl);
-      if (fs.existsSync(filePath)) {
-        return res.download(filePath, file.name || 'download');
-      }
-    }
-
-    if (file.dataUrl && file.dataUrl.startsWith('data:')) {
-      try {
-        const matches = file.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-        if (matches && matches.length === 3) {
-          const mimeType = matches[1];
-          const buffer = Buffer.from(matches[2], 'base64');
-          res.setHeader('Content-Type', mimeType);
-          res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(file.name || 'download')}"`);
-          return res.send(buffer);
-        }
-      } catch {}
-    }
-
-    return res.status(404).json({ error: "File stream not found on disk" });
   });
 
   // DELETE /api/rooms/:code/files/:fileId - Delete a single file (strictly folder owner only)

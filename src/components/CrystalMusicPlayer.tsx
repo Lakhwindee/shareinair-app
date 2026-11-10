@@ -11,7 +11,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { FileItem } from '../types';
-import { formatFileSize } from '../utils/fileUtils';
+import { formatFileSize, resolvePlayableFileUrl, getCachedFileBlobUrl } from '../utils/fileUtils';
 
 interface CrystalMusicPlayerProps {
   file: FileItem;
@@ -41,26 +41,31 @@ export const CrystalMusicPlayer: React.FC<CrystalMusicPlayerProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [urlIndex, setUrlIndex] = useState<number>(0);
+  const [resolvedBlobUrl, setResolvedBlobUrl] = useState<string>('');
+  const triedCloudResolveRef = useRef<boolean>(false);
 
   // Compute candidate URLs in order of streaming reliability
   const candidateUrls = useCallback((): string[] => {
     const urls: string[] = [];
-    if (file.downloadUrl) urls.push(file.downloadUrl);
-    if (roomCode && file.id) {
-      urls.push(`/api/rooms/${roomCode}/files/${file.id}/view`);
-      urls.push(`/api/rooms/${roomCode}/files/${file.id}/download`);
+    const cachedBlob = file.id ? getCachedFileBlobUrl(file.id) : undefined;
+    if (resolvedBlobUrl) urls.push(resolvedBlobUrl);
+    if (cachedBlob) urls.push(cachedBlob);
+    if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
+      urls.push(file.blobUrl);
     }
     if (file.dataUrl && file.dataUrl.startsWith('data:')) {
       urls.push(file.dataUrl);
     }
-    if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
-      urls.push(file.blobUrl);
+    if (roomCode && file.id) {
+      urls.push(`/api/rooms/${roomCode}/files/${file.id}/view`);
+      urls.push(`/api/rooms/${roomCode}/files/${file.id}/download`);
     }
-    return urls;
-  }, [file, roomCode]);
+    if (file.downloadUrl) urls.push(file.downloadUrl);
+    return Array.from(new Set(urls.filter(Boolean)));
+  }, [file, roomCode, resolvedBlobUrl]);
 
   const candidates = candidateUrls();
-  const activeUrl = candidates[urlIndex] || candidates[0] || '';
+  const activeUrl = resolvedBlobUrl || candidates[urlIndex] || candidates[0] || '';
 
   // Format time mm:ss
   const formatTime = (secs: number) => {
@@ -70,8 +75,9 @@ export const CrystalMusicPlayer: React.FC<CrystalMusicPlayerProps> = ({
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Load and play when file or activeUrl changes
+  // Load and play when file or isOpen changes
   useEffect(() => {
+    let cancelled = false;
     if (!isOpen) {
       if (audioRef.current) {
         audioRef.current.pause();
@@ -81,37 +87,80 @@ export const CrystalMusicPlayer: React.FC<CrystalMusicPlayerProps> = ({
     }
 
     setUrlIndex(0);
+    setResolvedBlobUrl('');
+    triedCloudResolveRef.current = false;
     setIsLoading(true);
     setCurrentTime(0);
     setDuration(0);
 
-    if (audioRef.current && activeUrl) {
-      audioRef.current.src = activeUrl;
-      audioRef.current.load();
-      audioRef.current
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch(() => {
-          setIsPlaying(false);
-        })
-        .finally(() => setIsLoading(false));
-    }
-  }, [file.id, isOpen]);
+    const startPlayback = async () => {
+      // If file is chunked in Firestore or has no direct local blob, resolve playable Blob URL first
+      if (file.isChunkedInFirestore || (!file.blobUrl && !file.dataUrl)) {
+        triedCloudResolveRef.current = true;
+        try {
+          const url = await resolvePlayableFileUrl(file, roomCode);
+          if (!cancelled && url) {
+            setResolvedBlobUrl(url);
+            if (audioRef.current) {
+              audioRef.current.src = url;
+              audioRef.current.load();
+              audioRef.current
+                .play()
+                .then(() => { if (!cancelled) setIsPlaying(true); })
+                .catch(() => { if (!cancelled) setIsPlaying(false); })
+                .finally(() => { if (!cancelled) setIsLoading(false); });
+              return;
+            }
+          }
+        } catch {}
+      }
 
-  // Fallback to next candidate URL if current one fails
-  const handleAudioError = () => {
+      if (!cancelled && audioRef.current && activeUrl) {
+        audioRef.current.src = activeUrl;
+        audioRef.current.load();
+        audioRef.current
+          .play()
+          .then(() => { if (!cancelled) setIsPlaying(true); })
+          .catch(() => { if (!cancelled) setIsPlaying(false); })
+          .finally(() => { if (!cancelled) setIsLoading(false); });
+      }
+    };
+
+    startPlayback();
+    return () => {
+      cancelled = true;
+    };
+  }, [file.id, isOpen, roomCode]);
+
+  // Fallback to next candidate URL or Firestore chunk reconstruction if current one fails
+  const handleAudioError = async () => {
     if (urlIndex + 1 < candidates.length) {
       const nextIdx = urlIndex + 1;
       setUrlIndex(nextIdx);
-      if (audioRef.current) {
+      if (audioRef.current && candidates[nextIdx]) {
         audioRef.current.src = candidates[nextIdx];
         audioRef.current.load();
         audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+        return;
       }
-    } else {
-      setIsLoading(false);
-      setIsPlaying(false);
     }
+    if (!triedCloudResolveRef.current) {
+      triedCloudResolveRef.current = true;
+      try {
+        setIsLoading(true);
+        const cloudUrl = await resolvePlayableFileUrl(file, roomCode);
+        if (cloudUrl && audioRef.current) {
+          setResolvedBlobUrl(cloudUrl);
+          audioRef.current.src = cloudUrl;
+          audioRef.current.load();
+          audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+          setIsLoading(false);
+          return;
+        }
+      } catch {}
+    }
+    setIsLoading(false);
+    setIsPlaying(false);
   };
 
   // Play / Pause toggle

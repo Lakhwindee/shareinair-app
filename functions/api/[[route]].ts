@@ -741,10 +741,11 @@ export const onRequest = async (context: any): Promise<Response> => {
     }
   }
 
-  // 6. File Download: GET /api/rooms/:code/files/:fileId/download
-  const downloadMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/files\/([A-Za-z0-9_.-]+)\/download$/);
-  if (downloadMatch && (method === 'GET' || method === 'HEAD')) {
-    const fileId = downloadMatch[2];
+  // 6. File Download & View: GET /api/rooms/:code/files/:fileId/(download|view)
+  const downloadOrViewMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/files\/([A-Za-z0-9_.-]+)\/(download|view)$/);
+  if (downloadOrViewMatch && (method === 'GET' || method === 'HEAD')) {
+    const fileId = downloadOrViewMatch[2];
+    const mode = downloadOrViewMatch[3];
     const meta = fileMetaMap.get(fileId);
 
     if (!meta || !meta.bytes) {
@@ -754,24 +755,53 @@ export const onRequest = async (context: any): Promise<Response> => {
       });
     }
 
+    const totalSize = meta.bytes.byteLength;
+    const disposition =
+      mode === 'view'
+        ? `inline; filename="${encodeURIComponent(meta.name)}"`
+        : `attachment; filename="${encodeURIComponent(meta.name)}"`;
+
     if (method === 'HEAD') {
       return new Response(null, {
         status: 200,
         headers: {
           'Content-Type': meta.type || 'application/octet-stream',
-          'Content-Length': String(meta.bytes.byteLength),
-          'Content-Disposition': `attachment; filename="${encodeURIComponent(meta.name)}"`,
+          'Content-Length': String(totalSize),
+          'Accept-Ranges': 'bytes',
+          'Content-Disposition': disposition,
           ...corsHeaders(),
         },
       });
+    }
+
+    const rangeHeader = request.headers.get('Range') || request.headers.get('range');
+    if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const parts = rangeHeader.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+      if (!isNaN(start) && start >= 0 && start < totalSize && end < totalSize && start <= end) {
+        const sliced = meta.bytes.slice(start, end + 1);
+        return new Response(sliced, {
+          status: 206,
+          headers: {
+            'Content-Type': meta.type || 'application/octet-stream',
+            'Content-Length': String(sliced.byteLength),
+            'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Disposition': disposition,
+            ...corsHeaders(),
+          },
+        });
+      }
     }
 
     return new Response(meta.bytes, {
       status: 200,
       headers: {
         'Content-Type': meta.type || 'application/octet-stream',
-        'Content-Length': String(meta.bytes.byteLength),
-        'Content-Disposition': `attachment; filename="${encodeURIComponent(meta.name)}"`,
+        'Content-Length': String(totalSize),
+        'Accept-Ranges': 'bytes',
+        'Content-Disposition': disposition,
         ...corsHeaders(),
       },
     });
