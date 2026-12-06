@@ -32,6 +32,7 @@ import { StoryModal } from './StoryModal';
 import { CampaignStudioModal } from './CampaignStudioModal';
 import { PromoteInfoModal } from './PromoteInfoModal';
 import { PricingModal, AboutModal, ContactModal, TermsModal, HowItWorksModal, FAQModal } from './MarketingModals';
+import { NightSkyBackdrop } from './NightSkyBackdrop';
 
 interface ShareInAirBackgroundProps {
   children?: React.ReactNode;
@@ -174,6 +175,7 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
   // Handle direct link redirection STRICTLY when user clicks empty wallpaper background
   // (NOT inside any buttons, folders, cards, modals, icons, or UI components)
   const handleDirectWallpaperClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (isRoomActive) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
 
@@ -203,7 +205,7 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
 
   // Auto cycle timer using elapsed time
   useEffect(() => {
-    if (isPausedCampaigns) {
+    if (isPausedCampaigns || isRoomActive) {
       setProgress(0);
       return;
     }
@@ -259,46 +261,56 @@ export const ShareInAirBackground: React.FC<ShareInAirBackgroundProps> = ({
       id="shareinair-background-container"
       data-wallpaper-backdrop="true"
       onClick={handleDirectWallpaperClick}
-      className="relative min-h-screen min-h-[100dvh] w-full bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 sm:bg-slate-950 flex flex-col select-none cursor-default text-white"
+      className={`relative min-h-screen min-h-[100dvh] w-full ${
+        isRoomActive
+          ? 'bg-[#020513]'
+          : 'bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 sm:bg-slate-950'
+      } flex flex-col select-none cursor-default text-white`}
     >
-      {/* Top Ambient Picture Duration Indicator */}
-      <div
-        id="wallpaper-duration-progress-bar"
-        className="fixed top-0 left-0 right-0 z-50 h-[2px] bg-white/10 overflow-hidden pointer-events-none hidden sm:block"
-        title={`${Math.round((INTERVAL_MS - (progress / 100) * INTERVAL_MS) / 1000)}s until next wallpaper`}
-      >
-        <div
-          className="h-full bg-sky-400/80 transition-all duration-100 ease-linear"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      {isRoomActive ? (
+        <NightSkyBackdrop />
+      ) : (
+        <>
+          {/* Top Ambient Picture Duration Indicator */}
+          <div
+            id="wallpaper-duration-progress-bar"
+            className="fixed top-0 left-0 right-0 z-50 h-[2px] bg-white/10 overflow-hidden pointer-events-none hidden sm:block"
+            title={`${Math.round((INTERVAL_MS - (progress / 100) * INTERVAL_MS) / 1000)}s until next wallpaper`}
+          >
+            <div
+              className="h-full bg-sky-400/80 transition-all duration-100 ease-linear"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
 
-      {/* Background Image Layer with Smooth Crossfade (Desktop Only) */}
-      <div
-        id="wallpaper-click-layer"
-        data-wallpaper-backdrop="true"
-        onClick={handleDirectWallpaperClick}
-        className="fixed inset-0 z-0 cursor-default overflow-hidden bg-white sm:bg-slate-950 hidden sm:block"
-      >
-        <AnimatePresence mode="sync">
-          <motion.div
-            key={currentCampaign.id}
+          {/* Background Image Layer with Smooth Crossfade (Desktop Only) */}
+          <div
+            id="wallpaper-click-layer"
             data-wallpaper-backdrop="true"
-            initial={{ opacity: 0, scale: 1.02 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.8, ease: 'easeInOut' }}
-            className="absolute inset-0 bg-cover bg-center bg-no-repeat pointer-events-none"
-            style={{
-              backgroundImage: `url(${currentCampaign?.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER})`,
-            }}
-          />
-        </AnimatePresence>
+            onClick={handleDirectWallpaperClick}
+            className="fixed inset-0 z-0 cursor-default overflow-hidden bg-white sm:bg-slate-950 hidden sm:block"
+          >
+            <AnimatePresence mode="sync">
+              <motion.div
+                key={currentCampaign.id}
+                data-wallpaper-backdrop="true"
+                initial={{ opacity: 0, scale: 1.02 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.8, ease: 'easeInOut' }}
+                className="absolute inset-0 bg-cover bg-center bg-no-repeat pointer-events-none"
+                style={{
+                  backgroundImage: `url(${currentCampaign?.imageUrl || FALLBACK_CAMPAIGN_WALLPAPER})`,
+                }}
+              />
+            </AnimatePresence>
 
-        {/* Natural Wallpaper Layer - pure and vibrant without artificial dark fading */}
-        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-black/10 pointer-events-none" />
-        <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-black/10 pointer-events-none" />
-      </div>
+            {/* Natural Wallpaper Layer - pure and vibrant without artificial dark fading */}
+            <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-black/10 pointer-events-none" />
+            <div data-wallpaper-backdrop="true" className="absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-black/10 pointer-events-none" />
+          </div>
+        </>
+      )}
 
       {/* Main Foreground Content (Header, Hero card, Room files, etc.) - completely isolated from background ad clicks */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col cursor-default">
