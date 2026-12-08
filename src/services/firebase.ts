@@ -1802,7 +1802,218 @@ export async function uploadLargeFileInHttpChunks(
 }
 
 /**
- * Universal File Upload - handles photos, small docs, and massive 100MB - 2GB+ videos
+ * Direct Browser-to-Cloudflare-R2 Multipart Upload (supports 10 GB+ files with zero server disk/RAM load)
+ */
+async function uploadLargeFileDirectToR2(
+  code: string,
+  file: File,
+  fileId: string,
+  onProgress?: (percent: number, loaded: number, speed?: string) => void,
+  uploaderInfo?: { id?: string; name?: string; color?: string; folderName?: string },
+  thumbnailUrl?: string
+): Promise<FileItem> {
+  const cleanCode = code.trim().toUpperCase();
+  const PART_SIZE = 16 * 1024 * 1024; // 16 MB parts -> 10 GB = ~640 parts (well under 10,000 S3/R2 part cap)
+  const totalParts = Math.max(1, Math.ceil(file.size / PART_SIZE));
+  const CONCURRENCY = 4;
+
+  const initRes = await fetch('/api/storage/r2/multipart/init', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-anonymous-user-id': getStoredAnonymousUserId(),
+    },
+    body: JSON.stringify({
+      roomCode: cleanCode,
+      fileId,
+      fileName: file.name,
+      fileSize: file.size,
+      mimeType: file.type || 'application/octet-stream',
+    }),
+  });
+
+  if (!initRes.ok) {
+    throw new Error(`R2 multipart init failed (${initRes.status})`);
+  }
+  const initData = await initRes.json();
+  const uploadId: string = initData.uploadId;
+  const r2Key: string = initData.r2Key;
+  if (!uploadId || !r2Key) {
+    throw new Error('Missing R2 uploadId or r2Key');
+  }
+
+  cancelledUploads.delete(fileId);
+  if (!activeUploadXhrs.has(fileId)) {
+    activeUploadXhrs.set(fileId, new Set());
+  }
+  const fileXhrs = activeUploadXhrs.get(fileId)!;
+
+  const partBytesLoaded = new Array(totalParts).fill(0);
+  const completedParts: Array<{ PartNumber: number; ETag: string }> = [];
+  const uploadStartTime = Date.now();
+  let highestPercent = 0;
+
+  const reportProgress = () => {
+    const now = Date.now();
+    const totalLoaded = Math.min(file.size, partBytesLoaded.reduce((a, b) => a + b, 0));
+    const rawPct = file.size > 0 ? Math.floor((totalLoaded / file.size) * 100) : 0;
+    const pct = Math.min(99, Math.max(highestPercent, rawPct));
+    highestPercent = pct;
+
+    const elapsedSec = Math.max(0.25, (now - uploadStartTime) / 1000);
+    const speedBytes = totalLoaded / elapsedSec;
+    const speedStr =
+      speedBytes >= 1024 * 1024
+        ? `${(speedBytes / (1024 * 1024)).toFixed(1)} MB/s`
+        : `${Math.round(speedBytes / 1024)} KB/s`;
+    const remainingBytes = Math.max(0, file.size - totalLoaded);
+    let etaText = speedStr;
+    if (speedBytes > 1024 && remainingBytes > 0) {
+      const secs = Math.ceil(remainingBytes / speedBytes);
+      etaText =
+        secs > 3600
+          ? `${speedStr} • ~${Math.floor(secs / 3600)}h ${Math.floor((secs % 3600) / 60)}m left`
+          : secs > 60
+          ? `${speedStr} • ~${Math.floor(secs / 60)}m ${secs % 60}s left`
+          : `${speedStr} • ~${secs}s left`;
+    }
+    onProgress?.(pct, totalLoaded, totalLoaded >= file.size ? 'Finalizing on R2...' : etaText);
+  };
+
+  try {
+    let nextPartIdx = 0;
+    const uploadPartWorker = async () => {
+      while (nextPartIdx < totalParts) {
+        if (cancelledUploads.has(fileId)) {
+          throw new Error('Upload cancelled');
+        }
+        const idx = nextPartIdx++;
+        const partNumber = idx + 1;
+        const start = idx * PART_SIZE;
+        const end = Math.min(file.size, start + PART_SIZE);
+        const blob = file.slice(start, end);
+
+        let lastErr: any = null;
+        let uploadedEtag = '';
+
+        for (let attempt = 1; attempt <= 4; attempt++) {
+          if (cancelledUploads.has(fileId)) {
+            throw new Error('Upload cancelled');
+          }
+          try {
+            const signRes = await fetch('/api/storage/r2/multipart/sign-part', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ r2Key, uploadId, partNumber }),
+            });
+            if (!signRes.ok) throw new Error(`Sign part failed (${signRes.status})`);
+            const signData = await signRes.json();
+            if (!signData?.url) throw new Error('Missing signed R2 part URL');
+
+            uploadedEtag = await new Promise<string>((resolve, reject) => {
+              const xhr = new XMLHttpRequest();
+              fileXhrs.add(xhr);
+              const cleanup = () => fileXhrs.delete(xhr);
+
+              xhr.open('PUT', signData.url);
+              xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable) {
+                  partBytesLoaded[idx] = e.loaded;
+                  reportProgress();
+                }
+              };
+              xhr.onload = () => {
+                cleanup();
+                if (xhr.status >= 200 && xhr.status < 300) {
+                  const etag = xhr.getResponseHeader('ETag') || xhr.getResponseHeader('etag') || `"part-${partNumber}"`;
+                  resolve(etag);
+                } else {
+                  reject(new Error(`R2 part PUT failed (${xhr.status})`));
+                }
+              };
+              xhr.onerror = () => { cleanup(); reject(new Error('Network error uploading part to R2')); };
+              xhr.ontimeout = () => { cleanup(); reject(new Error('R2 part PUT timed out')); };
+              xhr.onabort = () => { cleanup(); reject(new Error('Upload cancelled')); };
+              xhr.timeout = 180000;
+              xhr.send(blob);
+            });
+            break;
+          } catch (err: any) {
+            lastErr = err;
+            if (cancelledUploads.has(fileId)) throw err;
+            if (attempt < 4) {
+              await new Promise((r) => setTimeout(r, 800 * attempt));
+            }
+          }
+        }
+
+        if (!uploadedEtag) {
+          throw lastErr || new Error(`Failed uploading R2 part ${partNumber}`);
+        }
+        partBytesLoaded[idx] = end - start;
+        completedParts.push({ PartNumber: partNumber, ETag: uploadedEtag });
+        reportProgress();
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(CONCURRENCY, totalParts) }, () => uploadPartWorker());
+    await Promise.all(workers);
+
+    const completeRes = await fetch('/api/storage/r2/multipart/complete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-anonymous-user-id': getStoredAnonymousUserId(),
+      },
+      body: JSON.stringify({
+        roomCode: cleanCode,
+        fileId,
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type || 'application/octet-stream',
+        r2Key,
+        uploadId,
+        parts: completedParts,
+        folderName: uploaderInfo?.folderName,
+        uploaderId: uploaderInfo?.id,
+        uploaderName: uploaderInfo?.name,
+        uploaderColor: uploaderInfo?.color,
+        thumbnailUrl,
+      }),
+    });
+
+    if (!completeRes.ok) {
+      throw new Error(`R2 multipart complete failed (${completeRes.status})`);
+    }
+    const completeData = await completeRes.json();
+    onProgress?.(100, file.size, '');
+
+    return {
+      id: fileId,
+      name: file.name,
+      folderName: uploaderInfo?.folderName || completeData?.file?.folderName || undefined,
+      size: file.size,
+      type: file.type || 'application/octet-stream',
+      category: getFileCategory(file.name, file.type),
+      uploadedAt: Date.now(),
+      downloadUrl: completeData?.file?.downloadUrl || `/api/rooms/${cleanCode}/files/${fileId}/download`,
+      storagePath: `r2:${r2Key}`,
+      uploaderId: uploaderInfo?.id || '',
+      uploaderName: uploaderInfo?.name || '',
+      uploaderColor: uploaderInfo?.color || '',
+    };
+  } catch (err) {
+    fetch('/api/storage/r2/multipart/abort', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ r2Key, uploadId }),
+    }).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Universal File Upload - handles photos, small docs, and massive 100MB - 10GB+ files
  * ALWAYS guarantees metadata syncs to Firestore so receiver sees every uploaded file!
  */
 export async function uploadFileUniversally(
@@ -1889,29 +2100,64 @@ export async function uploadFileUniversally(
 
   const firebaseStoragePromise = uploadToFirebaseStorageDirect(cleanCode, file, fileId).catch(() => '');
 
-  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 30MB), use multi-stream parallel chunking for max speed
-  const CHUNK_UPLOAD_THRESHOLD = 30 * 1024 * 1024;
+  // ADAPTIVE AUTO-DETECT ROUTE: For large files (> 25MB), prefer Direct Browser-to-R2 10GB Multipart Upload if active, then multi-stream HTTP chunking
+  const CHUNK_UPLOAD_THRESHOLD = 25 * 1024 * 1024;
   let httpUploadSucceeded = false;
 
   if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+    // 1. Check if Direct Cloudflare R2 Multipart is configured (zero server disk/RAM load for up to 10GB+)
     try {
-      const httpFile = await uploadLargeFileInHttpChunks(
-        cleanCode,
-        file,
-        fileId,
-        (pct, loaded, speed) => {
-          onProgress?.(pct, loaded, speed);
-        },
-        { ...uploaderInfo, folderName }
-      );
-      finalDownloadUrl = httpFile.downloadUrl || '';
-      finalStoragePath = httpFile.storagePath || '';
-      httpUploadSucceeded = Boolean(finalDownloadUrl);
-    } catch (httpErr: any) {
-      if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+      const capController = new AbortController();
+      const capTimer = setTimeout(() => capController.abort(), 1500);
+      const capRes = await fetch('/api/storage/capabilities', { signal: capController.signal }).catch(() => null);
+      clearTimeout(capTimer);
+      if (capRes && capRes.ok) {
+        const capData = await capRes.json().catch(() => null);
+        if (capData?.directR2) {
+          const thumbForR2 = await thumbnailPromise.catch(() => '');
+          const r2File = await uploadLargeFileDirectToR2(
+            cleanCode,
+            file,
+            fileId,
+            (pct, loaded, speed) => {
+              onProgress?.(pct, loaded, speed);
+            },
+            { ...uploaderInfo, folderName },
+            thumbForR2
+          );
+          finalDownloadUrl = r2File.downloadUrl || '';
+          finalStoragePath = r2File.storagePath || '';
+          httpUploadSucceeded = Boolean(finalDownloadUrl);
+        }
+      }
+    } catch (r2Err: any) {
+      if (cancelledUploads.has(fileId) || String(r2Err?.message).toLowerCase().includes('cancel')) {
         throw new Error('Upload cancelled');
       }
-      console.debug('Multi-stream chunk upload notice, falling back to direct stream:', httpErr);
+      console.warn('Direct R2 multipart notice, falling back to HTTP chunks:', r2Err);
+    }
+
+    // 2. Fallback to Multi-stream HTTP Chunk Upload if Direct R2 was not active or unavailable
+    if (!httpUploadSucceeded) {
+      try {
+        const httpFile = await uploadLargeFileInHttpChunks(
+          cleanCode,
+          file,
+          fileId,
+          (pct, loaded, speed) => {
+            onProgress?.(pct, loaded, speed);
+          },
+          { ...uploaderInfo, folderName }
+        );
+        finalDownloadUrl = httpFile.downloadUrl || '';
+        finalStoragePath = httpFile.storagePath || '';
+        httpUploadSucceeded = Boolean(finalDownloadUrl);
+      } catch (httpErr: any) {
+        if (cancelledUploads.has(fileId) || String(httpErr?.message).toLowerCase().includes('cancel')) {
+          throw new Error('Upload cancelled');
+        }
+        console.debug('Multi-stream chunk upload notice, falling back to direct stream:', httpErr);
+      }
     }
   }
 

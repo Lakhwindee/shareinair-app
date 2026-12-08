@@ -34,9 +34,14 @@ import {
 import { sendRealOtpEmail, getMailConfig, saveMailConfig, sendRealEmail } from "./server/mailService.ts";
 import {
   getStorageConfig,
+  isR2Configured,
   uploadToCloudflareR2,
   getR2DownloadUrl,
   deleteFromCloudflareR2,
+  initR2MultipartUpload,
+  signR2MultipartPart,
+  completeR2MultipartUpload,
+  abortR2MultipartUpload,
 } from "./server/storageManager.ts";
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -915,7 +920,7 @@ async function startServer() {
   });
 
   // Dedicated inline file preview endpoint with Strict IDOR & Room Authorization Protection
-  app.get("/api/rooms/:code/files/:fileId/view", (req, res) => {
+  app.get("/api/rooms/:code/files/:fileId/view", async (req, res) => {
     const rawCode = req.params.code ? String(req.params.code).trim().toUpperCase() : "";
     const fileId = req.params.fileId;
 
@@ -931,6 +936,17 @@ async function startServer() {
     const file = room?.files?.find(
       (f) => f.id === fileId || f.downloadUrl?.includes(fileId) || f.storagePath?.includes(fileId)
     );
+
+    if (file && (file as any).r2Key) {
+      try {
+        const inlineR2Url = await getR2DownloadUrl((file as any).r2Key, file.name, true);
+        if (inlineR2Url) {
+          return res.redirect(inlineR2Url);
+        }
+      } catch (err) {
+        console.warn("R2 inline view presigned URL fallback:", err);
+      }
+    }
 
     const serveStreamWithRanges = (filePath: string, fallbackMime?: string) => {
       const safePath = path.resolve(filePath);
@@ -1015,6 +1031,210 @@ async function startServer() {
     }
 
     res.status(404).json({ error: "File preview not found" });
+  });
+
+  // Storage Engine Capabilities Discovery (enables 10GB+ direct-to-R2 browser uploads when configured)
+  app.get("/api/storage/capabilities", (_req, res) => {
+    const cfg = getStorageConfig();
+    res.json({
+      success: true,
+      provider: cfg.provider,
+      directR2: isR2Configured(),
+      recommendedChunkBytes: 16 * 1024 * 1024,
+      maxDirectFileBytes: 10 * 1024 * 1024 * 1024,
+    });
+  });
+
+  // Direct R2 download proxy redirect
+  app.get("/api/storage/r2/download/:storageKey", async (req, res) => {
+    try {
+      const storageKey = decodeURIComponent(req.params.storageKey || "");
+      if (!storageKey || storageKey.includes("..")) {
+        return res.status(400).json({ error: "Invalid storage key" });
+      }
+      const signedUrl = await getR2DownloadUrl(storageKey);
+      if (!signedUrl) {
+        return res.status(404).json({ error: "R2 storage not configured or file missing" });
+      }
+      return res.redirect(signedUrl);
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || "Failed to resolve R2 download URL" });
+    }
+  });
+
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 1. Init
+  app.post("/api/storage/r2/multipart/init", async (req, res) => {
+    try {
+      if (!isR2Configured()) {
+        return res.status(400).json({ error: "Cloudflare R2 direct storage is not configured" });
+      }
+      const { roomCode, fileId, fileName, fileSize, mimeType } = req.body || {};
+      const cleanCode = String(roomCode || "").trim().toUpperCase();
+      if (!cleanCode || !/^[A-Z0-9_-]{4,16}$/.test(cleanCode)) {
+        return res.status(400).json({ error: "Invalid room code" });
+      }
+      if (!fileName || isBlockedFileType(String(fileName))) {
+        return res.status(400).json({ error: "Invalid or blocked file type" });
+      }
+
+      const anonId = (req.headers["x-anonymous-user-id"] as string) || req.body?.anonymousUserId;
+      const ip = req.ip || req.socket.remoteAddress || "unknown";
+      const ua = req.headers["user-agent"] || "";
+      const anonUser = getOrCreateAnonymousUser(anonId, ip, ua);
+      const quotaCheck = checkAnonymousQuota(anonUser.anonymousUserId, Number(fileSize) || 0);
+      if (!quotaCheck.allowed) {
+        return res.status(403).json({ error: quotaCheck.message || "Storage quota exceeded" });
+      }
+
+      const room = getOrLoadRoom(cleanCode);
+      if (room?.isEnded) {
+        return res.status(410).json({ error: "Room session has ended", isEnded: true });
+      }
+
+      const safeFileId = String(fileId || `file_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "_");
+      const sanitizedName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
+      const r2Key = `rooms/${cleanCode}/${safeFileId}/${sanitizedName}`;
+
+      const initRes = await initR2MultipartUpload(r2Key, String(mimeType || "application/octet-stream"));
+      if (!initRes) {
+        return res.status(500).json({ error: "Could not initialize R2 multipart upload" });
+      }
+      return res.json({ success: true, uploadId: initRes.uploadId, r2Key: initRes.key });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || "R2 multipart init error" });
+    }
+  });
+
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 2. Sign Part URL
+  app.post("/api/storage/r2/multipart/sign-part", async (req, res) => {
+    try {
+      const { r2Key, uploadId, partNumber } = req.body || {};
+      if (!r2Key || !uploadId || !partNumber || String(r2Key).includes("..")) {
+        return res.status(400).json({ error: "Missing r2Key, uploadId, or partNumber" });
+      }
+      const url = await signR2MultipartPart(String(r2Key), String(uploadId), Number(partNumber));
+      if (!url) {
+        return res.status(500).json({ error: "Failed to sign R2 part URL" });
+      }
+      return res.json({ success: true, url });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || "R2 sign-part error" });
+    }
+  });
+
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 3. Complete & Register File in Room
+  app.post("/api/storage/r2/multipart/complete", async (req, res) => {
+    try {
+      const {
+        roomCode,
+        fileId,
+        fileName,
+        fileSize,
+        mimeType,
+        r2Key,
+        uploadId,
+        parts,
+        folderName,
+        uploaderId,
+        uploaderName,
+        uploaderColor,
+        thumbnailUrl,
+      } = req.body || {};
+
+      const cleanCode = String(roomCode || "").trim().toUpperCase();
+      if (!cleanCode || !r2Key || !uploadId || !Array.isArray(parts) || parts.length === 0) {
+        return res.status(400).json({ error: "Invalid multipart completion payload" });
+      }
+
+      const r2Url = await completeR2MultipartUpload(String(r2Key), String(uploadId), parts);
+      if (!r2Url) {
+        return res.status(500).json({ error: "Failed to complete R2 multipart upload" });
+      }
+
+      let room = getOrLoadRoom(cleanCode);
+      if (!room) {
+        room = {
+          code: cleanCode,
+          isPaused: false,
+          isEnded: false,
+          allowMemberUploads: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          files: [],
+        };
+        rooms.set(cleanCode, room);
+      }
+
+      const safeFileId = String(fileId || `file_${Date.now()}`);
+      const safeName = String(fileName || "file");
+      const safeMime = String(mimeType || "application/octet-stream");
+      const downloadUrl = `/api/rooms/${cleanCode}/files/${safeFileId}/download`;
+
+      const fileItem: ServerFileInfo = {
+        id: safeFileId,
+        name: safeName,
+        folderName: folderName || undefined,
+        size: Number(fileSize) || 0,
+        type: safeMime,
+        category: getServerFileCategory(safeName, safeMime),
+        uploadedAt: Date.now(),
+        downloadUrl,
+        storagePath: `r2:${r2Key}`,
+        thumbnailUrl: thumbnailUrl || undefined,
+        uploaderId: uploaderId || "",
+        uploaderName: uploaderName || "",
+        uploaderColor: uploaderColor || "",
+      };
+      (fileItem as any).r2Key = String(r2Key);
+
+      const existingIdx = room.files.findIndex((f) => f.id === safeFileId);
+      if (existingIdx >= 0) {
+        room.files[existingIdx] = { ...room.files[existingIdx], ...fileItem };
+      } else {
+        room.files.push(fileItem);
+      }
+      room.updatedAt = Date.now();
+      room.lastHostActivityTimestamp = Date.now();
+      saveRoomsToDisk();
+
+      const anonId = (req.headers["x-anonymous-user-id"] as string) || req.body?.anonymousUserId;
+      const ip = req.ip || req.socket.remoteAddress || "unknown";
+      const ua = req.headers["user-agent"] || "";
+      const anonUser = getOrCreateAnonymousUser(anonId, ip, ua);
+      recordAnonymousUpload(anonUser.anonymousUserId, Number(fileSize) || 0);
+
+      broadcastToRoom(cleanCode, "files_updated", {
+        files: room.files,
+        room: {
+          code: room.code,
+          isPaused: room.isPaused,
+          isEnded: room.isEnded,
+          allowMemberUploads: room.allowMemberUploads === true,
+          hostId: room.hostId,
+          hostName: room.hostName,
+          members: room.members || [],
+          files: room.files,
+          updatedAt: room.updatedAt,
+        },
+      });
+
+      return res.json({ success: true, file: fileItem });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || "R2 multipart complete error" });
+    }
+  });
+
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 4. Abort
+  app.post("/api/storage/r2/multipart/abort", async (req, res) => {
+    try {
+      const { r2Key, uploadId } = req.body || {};
+      if (r2Key && uploadId) {
+        await abortR2MultipartUpload(String(r2Key), String(uploadId));
+      }
+      return res.json({ success: true });
+    } catch {
+      return res.json({ success: true });
+    }
   });
 
   // Dedicated direct file download by filename with path traversal protection

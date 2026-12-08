@@ -1,4 +1,13 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  PutObjectCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  CreateMultipartUploadCommand,
+  UploadPartCommand,
+  CompleteMultipartUploadCommand,
+  AbortMultipartUploadCommand,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import fs from 'fs';
 import path from 'path';
@@ -110,18 +119,117 @@ export async function uploadToCloudflareR2(localFilePath: string, storageKey: st
   }
 }
 
+export function isR2Configured(): boolean {
+  return Boolean(
+    currentStorageConfig.provider === 'cloudflare_r2' &&
+      currentStorageConfig.accountId &&
+      currentStorageConfig.accessKeyId &&
+      currentStorageConfig.secretAccessKey &&
+      currentStorageConfig.bucketName
+  );
+}
+
 /**
- * Get presigned download URL from R2
+ * Initialize a direct-to-R2 S3 multipart upload (supports 10 GB+ files without touching server disk)
  */
-export async function getR2DownloadUrl(storageKey: string, fileName?: string): Promise<string | null> {
+export async function initR2MultipartUpload(storageKey: string, mimeType: string): Promise<{ uploadId: string; key: string } | null> {
+  const client = getR2Client();
+  if (!client || !currentStorageConfig.bucketName || currentStorageConfig.provider !== 'cloudflare_r2') {
+    return null;
+  }
+
+  const command = new CreateMultipartUploadCommand({
+    Bucket: currentStorageConfig.bucketName,
+    Key: storageKey,
+    ContentType: mimeType || 'application/octet-stream',
+  });
+  const res = await client.send(command);
+  if (!res.UploadId) return null;
+  return { uploadId: res.UploadId, key: storageKey };
+}
+
+/**
+ * Generate a short-lived presigned PUT URL for a single multipart part (16 MB slice)
+ */
+export async function signR2MultipartPart(storageKey: string, uploadId: string, partNumber: number): Promise<string | null> {
+  const client = getR2Client();
+  if (!client || !currentStorageConfig.bucketName) return null;
+
+  const command = new UploadPartCommand({
+    Bucket: currentStorageConfig.bucketName,
+    Key: storageKey,
+    UploadId: uploadId,
+    PartNumber: partNumber,
+  });
+  return await getSignedUrl(client, command, { expiresIn: 3600 });
+}
+
+/**
+ * Complete an R2 multipart upload after all parts have been uploaded directly from the browser
+ */
+export async function completeR2MultipartUpload(
+  storageKey: string,
+  uploadId: string,
+  parts: Array<{ PartNumber: number; ETag: string }>
+): Promise<string | null> {
+  const client = getR2Client();
+  if (!client || !currentStorageConfig.bucketName) return null;
+
+  const sortedParts = [...parts]
+    .sort((a, b) => a.PartNumber - b.PartNumber)
+    .map((p) => ({
+      PartNumber: Number(p.PartNumber),
+      ETag: p.ETag,
+    }));
+
+  await client.send(
+    new CompleteMultipartUploadCommand({
+      Bucket: currentStorageConfig.bucketName,
+      Key: storageKey,
+      UploadId: uploadId,
+      MultipartUpload: { Parts: sortedParts },
+    })
+  );
+
+  if (currentStorageConfig.publicUrl) {
+    const base = currentStorageConfig.publicUrl.replace(/\/+$/, '');
+    return `${base}/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
+  }
+  return `/api/storage/r2/download/${encodeURIComponent(storageKey)}`;
+}
+
+/**
+ * Abort an incomplete R2 multipart upload so partial parts are cleaned up
+ */
+export async function abortR2MultipartUpload(storageKey: string, uploadId: string): Promise<void> {
+  const client = getR2Client();
+  if (!client || !currentStorageConfig.bucketName) return;
+  try {
+    await client.send(
+      new AbortMultipartUploadCommand({
+        Bucket: currentStorageConfig.bucketName,
+        Key: storageKey,
+        UploadId: uploadId,
+      })
+    );
+  } catch (err) {
+    console.warn('[Storage] R2 abort multipart notice:', err);
+  }
+}
+
+/**
+ * Get presigned download or inline-stream URL from R2
+ */
+export async function getR2DownloadUrl(storageKey: string, fileName?: string, inline = false): Promise<string | null> {
   const client = getR2Client();
   if (!client || !currentStorageConfig.bucketName) return null;
 
   try {
+    const dispositionType = inline ? 'inline' : 'attachment';
     const command = new GetObjectCommand({
       Bucket: currentStorageConfig.bucketName,
       Key: storageKey,
-      ResponseContentDisposition: fileName ? `attachment; filename="${encodeURIComponent(fileName)}"` : undefined,
+      ResponseContentDisposition: fileName ? `${dispositionType}; filename="${encodeURIComponent(fileName)}"` : undefined,
     });
     // 24 hours expiry
     return await getSignedUrl(client, command, { expiresIn: 86400 });

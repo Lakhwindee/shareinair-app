@@ -21,7 +21,8 @@ interface RoomRecord {
 // In-worker in-memory store (persists across warm requests per edge instance)
 const roomsMap = new Map<string, RoomRecord>();
 const fileChunksMap = new Map<string, Map<number, Uint8Array>>();
-const fileMetaMap = new Map<string, { name: string; size: number; type: string; bytes?: Uint8Array }>();
+const fileMetaMap = new Map<string, { name: string; size: number; type: string; bytes?: Uint8Array; r2Key?: string }>();
+const r2MultipartSessions = new Map<string, { uploadId: string; r2Key: string; parts: Map<number, any> }>();
 
 async function fetchRoomFromFirestoreRest(code: string): Promise<RoomRecord | null> {
   const projectId = 'gen-lang-client-0314158911';
@@ -144,6 +145,27 @@ export const onRequest = async (context: any): Promise<Response> => {
         status: 'ok',
         service: 'shareinair-edge',
         timestamp: Date.now(),
+      }),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          ...corsHeaders(),
+        },
+      }
+    );
+  }
+
+  // 1b. Storage Capabilities (prevents Worker OOM on large files when no R2 bucket is attached)
+  if (pathname === '/api/storage/capabilities') {
+    const hasWorkerR2 = Boolean(env && env.R2_BUCKET);
+    return new Response(
+      JSON.stringify({
+        success: true,
+        provider: hasWorkerR2 ? 'cloudflare_r2_binding' : 'edge_memory',
+        directR2: false,
+        workerR2Binding: hasWorkerR2,
+        maxEdgeMemoryBytes: hasWorkerR2 ? 10 * 1024 * 1024 * 1024 : 50 * 1024 * 1024,
       }),
       {
         status: 200,
@@ -642,6 +664,105 @@ export const onRequest = async (context: any): Promise<Response> => {
 
       const chunkBuffer = new Uint8Array(await request.arrayBuffer());
 
+      // Guard Worker RAM (128MB limit) when no R2 bucket binding is configured
+      if (!env?.R2_BUCKET && fileSize > 50 * 1024 * 1024) {
+        return new Response(
+          JSON.stringify({
+            error: 'Large files (>50 MB) require Cloudflare R2 storage binding on edge deployment.',
+          }),
+          {
+            status: 413,
+            headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+          }
+        );
+      }
+
+      // If Cloudflare R2 binding is attached to this Worker, store directly in R2 (supports 10 GB+)
+      if (env?.R2_BUCKET) {
+        const sanitized = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const r2Key = `rooms/${code}/${fileId}/${sanitized}`;
+        if (totalChunks === 1) {
+          await env.R2_BUCKET.put(r2Key, chunkBuffer, {
+            httpMetadata: { contentType: mimeType },
+          });
+        } else {
+          let mp = r2MultipartSessions.get(fileId);
+          if (!mp) {
+            const created = await env.R2_BUCKET.createMultipartUpload(r2Key, {
+              httpMetadata: { contentType: mimeType },
+            });
+            mp = { uploadId: created.uploadId, r2Key, parts: new Map() };
+            r2MultipartSessions.set(fileId, mp);
+          }
+          const multipartUpload = env.R2_BUCKET.resumeMultipartUpload(mp.r2Key, mp.uploadId);
+          const uploadedPart = await multipartUpload.uploadPart(chunkIndex + 1, chunkBuffer);
+          mp.parts.set(chunkIndex + 1, uploadedPart);
+
+          if (mp.parts.size >= totalChunks) {
+            const orderedParts = Array.from(mp.parts.entries())
+              .sort((a, b) => a[0] - b[0])
+              .map((entry) => entry[1]);
+            await multipartUpload.complete(orderedParts);
+            r2MultipartSessions.delete(fileId);
+          } else {
+            return new Response(
+              JSON.stringify({
+                success: true,
+                chunkIndex,
+                totalChunks,
+                received: mp.parts.size,
+              }),
+              {
+                status: 200,
+                headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+              }
+            );
+          }
+        }
+
+        fileMetaMap.set(fileId, {
+          name: fileName,
+          size: fileSize || chunkBuffer.byteLength,
+          type: mimeType,
+          r2Key,
+        });
+        const downloadUrl = `/api/rooms/${code}/files/${fileId}/download`;
+        const newFileItem = {
+          id: fileId,
+          name: fileName,
+          size: fileSize || chunkBuffer.byteLength,
+          type: mimeType,
+          uploadedAt: Date.now(),
+          downloadUrl,
+          storagePath: `r2:${r2Key}`,
+          r2Key,
+          folderName: folderName || undefined,
+          uploaderId,
+          uploaderName,
+          uploaderColor,
+        };
+        let room = roomsMap.get(code);
+        if (!room) {
+          room = {
+            code,
+            roomName: `Room #${code}`,
+            isPaused: false,
+            isEnded: false,
+            members: [],
+            files: [],
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+          roomsMap.set(code, room);
+        }
+        room.files = [newFileItem, ...room.files.filter((f: any) => f.id !== fileId)];
+        room.updatedAt = Date.now();
+        return new Response(JSON.stringify({ success: true, assembled: true, file: newFileItem }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ...corsHeaders() },
+        });
+      }
+
       let chunks = fileChunksMap.get(fileId);
       if (!chunks) {
         chunks = new Map<number, Uint8Array>();
@@ -744,9 +865,55 @@ export const onRequest = async (context: any): Promise<Response> => {
   // 6. File Download & View: GET /api/rooms/:code/files/:fileId/(download|view)
   const downloadOrViewMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]+)\/files\/([A-Za-z0-9_.-]+)\/(download|view)$/);
   if (downloadOrViewMatch && (method === 'GET' || method === 'HEAD')) {
+    const code = downloadOrViewMatch[1].toUpperCase();
     const fileId = downloadOrViewMatch[2];
     const mode = downloadOrViewMatch[3];
     const meta = fileMetaMap.get(fileId);
+
+    // Stream directly from Cloudflare R2 binding if present (works across all edge isolates)
+    if (env?.R2_BUCKET) {
+      let resolvedR2Key = meta?.r2Key;
+      let resolvedName = meta?.name || 'download';
+      let resolvedType = meta?.type || 'application/octet-stream';
+
+      if (!resolvedR2Key) {
+        try {
+          const listed = await env.R2_BUCKET.list({ prefix: `rooms/${code}/${fileId}/`, limit: 1 });
+          if (listed?.objects?.length > 0) {
+            resolvedR2Key = listed.objects[0].key;
+            const keyParts = resolvedR2Key.split('/');
+            if (keyParts.length > 0) resolvedName = keyParts[keyParts.length - 1];
+          }
+        } catch {}
+      }
+
+      if (resolvedR2Key) {
+        const rangeHeader = request.headers.get('Range') || request.headers.get('range');
+        const r2Obj = await env.R2_BUCKET.get(resolvedR2Key, rangeHeader ? { range: request.headers } : undefined);
+        if (r2Obj) {
+          const contentType = r2Obj.httpMetadata?.contentType || resolvedType;
+          const disposition =
+            mode === 'view'
+              ? `inline; filename="${encodeURIComponent(resolvedName)}"`
+              : `attachment; filename="${encodeURIComponent(resolvedName)}"`;
+          const headers: Record<string, string> = {
+            'Content-Type': contentType,
+            'Content-Length': String(r2Obj.size),
+            'Accept-Ranges': 'bytes',
+            'Content-Disposition': disposition,
+            ...(corsHeaders() as Record<string, string>),
+          };
+          if (r2Obj.range && 'offset' in r2Obj.range && 'length' in r2Obj.range) {
+            const start = r2Obj.range.offset || 0;
+            const len = r2Obj.range.length || r2Obj.size;
+            headers['Content-Range'] = `bytes ${start}-${start + len - 1}/${r2Obj.size}`;
+            headers['Content-Length'] = String(len);
+            return new Response(method === 'HEAD' ? null : r2Obj.body, { status: 206, headers });
+          }
+          return new Response(method === 'HEAD' ? null : r2Obj.body, { status: 200, headers });
+        }
+      }
+    }
 
     if (!meta || !meta.bytes) {
       return new Response('File not found or expired', {
