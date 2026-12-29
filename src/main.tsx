@@ -2,7 +2,10 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { installApiAuthInterceptor } from './services/sessionSecurity';
 import './index.css';
+
+installApiAuthInterceptor();
 
 // Per environment constraints: HMR is disabled in AI Studio iframe; ignore spurious WebSocket errors.
 if (typeof window !== 'undefined') {

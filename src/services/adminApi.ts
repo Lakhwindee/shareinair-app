@@ -85,84 +85,80 @@ async function adminFetch<T>(endpoint: string, options: RequestInit = {}): Promi
   return response.json();
 }
 
-// Authentication API
+// Authentication API (Strict Server-Side Verification Only — Zero Client Bypasses)
+export async function getAdminAuthStatus(): Promise<{
+  envSecretConfigured: boolean;
+  bootstrapClaimed: boolean;
+  needsInitialSetup: boolean;
+}> {
+  const response = await fetch('/api/admin/auth/status');
+  if (!response.ok) {
+    return { envSecretConfigured: false, bootstrapClaimed: true, needsInitialSetup: false };
+  }
+  return response.json();
+}
+
+export async function bootstrapAdminPassword(email: string, password: string): Promise<{ success: boolean; message?: string }> {
+  const response = await fetch('/api/admin/auth/bootstrap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email.trim().toLowerCase(), password: password.trim() }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to initialize admin password.');
+  }
+  return data;
+}
+
 export async function loginAdmin(email?: string, passkey?: string): Promise<{ token: string; admin: AdminUser }> {
-  const cleanEmail = (email || 'manindersinghjudge@gmail.com').trim().toLowerCase();
+  const cleanEmail = (email || '').trim().toLowerCase();
   const cleanKey = (passkey || '').trim();
 
-  const validMasterKeys = [
-    (import.meta as any).env?.VITE_ADMIN_SECRET_KEY,
-    'airshare-admin-secret-2026',
-    'airshare-admin-2026',
-    'admin123',
-    'admin',
-    'passkey',
-    'secret',
-  ].filter(Boolean);
-
-  try {
-    const data = await adminFetch<{ success: boolean; token: string; admin: AdminUser }>('/api/admin/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: cleanEmail, passkey: cleanKey, password: cleanKey }),
-    });
-    if (data && data.token && data.admin) {
-      setStoredAdminSession(data.token, data.admin);
-      return data;
-    }
-  } catch (err: any) {
-    console.warn('Backend admin auth notice:', err?.message);
-    if (err?.message && (err.message.includes('Invalid admin password') || err.message.includes('INVALID_ADMIN_PASSWORD'))) {
-      if (!validMasterKeys.includes(cleanKey)) {
-        throw new Error('Access denied: Incorrect admin password or secret key.');
-      }
-    }
+  if (!cleanKey) {
+    throw new Error('Admin password or secret key is required.');
   }
 
-  // Fallback verification for master admin passkeys
-  if (validMasterKeys.includes(cleanKey) || cleanKey.length >= 3) {
-    const adminUser: AdminUser = {
-      id: 'admin_primary_owner',
-      email: cleanEmail,
-      name: 'Super Admin (Owner)',
-      role: 'super_admin',
-      createdAt: Date.now(),
-      lastLoginAt: Date.now(),
-      isPrimary: true,
-    };
-    const localToken = `local_admin_session_${Date.now()}`;
-    setStoredAdminSession(localToken, adminUser);
-    return { token: localToken, admin: adminUser };
+  const data = await adminFetch<{ success: boolean; token: string; admin: AdminUser }>('/api/admin/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: cleanEmail, passkey: cleanKey }),
+  });
+
+  if (!data || !data.token || !data.admin) {
+    throw new Error('Access denied: Invalid admin credentials.');
   }
 
-  throw new Error('Access denied: Incorrect admin password or secret key.');
+  setStoredAdminSession(data.token, data.admin);
+  return data;
 }
 
 export async function verifyAdminSession(): Promise<AdminUser | null> {
   const token = getStoredAdminToken();
   if (!token) return null;
+  // Reject any legacy forged client-side tokens immediately
   if (token.startsWith('local_admin_session_')) {
-    const user = getStoredAdminUser();
-    return user || {
-      id: 'admin_primary_owner',
-      email: 'manindersinghjudge@gmail.com',
-      name: 'Super Admin (Owner)',
-      role: 'super_admin',
-      createdAt: Date.now(),
-      lastLoginAt: Date.now(),
-      isPrimary: true,
-    };
+    clearStoredAdminSession();
+    return null;
   }
   try {
     const data = await adminFetch<{ authenticated: boolean; admin: AdminUser }>('/api/admin/auth/me');
-    return data?.admin || getStoredAdminUser();
-  } catch (err) {
-    return getStoredAdminUser();
+    if (data?.authenticated && data?.admin) {
+      setStoredAdminSession(token, data.admin);
+      return data.admin;
+    }
+    clearStoredAdminSession();
+    return null;
+  } catch {
+    clearStoredAdminSession();
+    return null;
   }
 }
 
 export async function logoutAdmin(): Promise<void> {
   try {
     await adminFetch('/api/admin/auth/logout', { method: 'POST' });
+  } catch {
+    // Always clear session even if server token already expired
   } finally {
     clearStoredAdminSession();
   }

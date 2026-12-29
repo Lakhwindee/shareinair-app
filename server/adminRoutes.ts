@@ -6,9 +6,17 @@ import os from 'os';
 import {
   initAdminStore,
   requireAdmin,
+  requireSuperAdmin,
+  requireModeratorOrHigher,
   createAdminSession,
   revokeAdminSession,
   verifyAdminToken,
+  verifyAdminMasterSecret,
+  getAdminAuthStatus,
+  bootstrapFirstRunAdminSecret,
+  checkAdminBruteForce,
+  recordFailedAdminLogin,
+  clearFailedAdminLogins,
   getAdminUsers,
   addAdminUser,
   removeAdminUser,
@@ -42,6 +50,7 @@ import {
   updateCampaignStatus,
 } from './campaignManager.ts';
 import type { AdminSession } from './adminManager.ts';
+import { createRateLimiter, getClientIp } from './securityUtils.ts';
 
 export function createAdminRouter(
   rooms: Map<string, any>,
@@ -50,8 +59,15 @@ export function createAdminRouter(
   uploadsDir: string
 ) {
   const router = express.Router();
-  router.use(express.json({ limit: '50mb' }));
+  router.use(express.json({ limit: '2mb' }));
   initAdminStore();
+
+  const adminLoginRateLimiter = createRateLimiter({
+    name: 'admin_login_rate_limit',
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 15,
+    message: 'Too many admin authentication attempts. Please try again later.',
+  });
 
   // Helper to calculate directory size and file count
   function getDirectoryDiskStats(dirPath: string): { totalBytes: number; fileCount: number } {
@@ -70,8 +86,8 @@ export function createAdminRouter(
           }
         }
       }
-    } catch (e) {
-      console.warn('Error reading directory stats:', e);
+    } catch {
+      console.warn('Error reading directory stats');
     }
     return { totalBytes, fileCount };
   }
@@ -80,90 +96,150 @@ export function createAdminRouter(
   // PUBLIC / AUTH ENDPOINTS
   // -------------------------------------------------------------
 
-  // POST /api/admin/auth/login
-  router.post('/auth/login', (req: Request, res: Response) => {
+  // GET /api/admin/auth/status - Reports whether ADMIN_SECRET_KEY or first-run setup is active (never exposes secrets)
+  router.get('/auth/status', (_req: Request, res: Response) => {
+    res.json({
+      success: true,
+      ...getAdminAuthStatus(),
+    });
+  });
+
+  // POST /api/admin/auth/bootstrap - One-time first-run password claim ONLY if ADMIN_SECRET_KEY is not configured
+  router.post('/auth/bootstrap', adminLoginRateLimiter, (req: Request, res: Response) => {
+    const { email, password } = req.body || {};
+    const ip = getClientIp(req);
+    const result = bootstrapFirstRunAdminSecret(String(email || ''), String(password || ''));
+    if (!result.success) {
+      res.status(400).json({ error: result.error || 'Admin bootstrap failed.' });
+      return;
+    }
+
+    logAuditEvent({
+      actor: String(email || 'Primary Owner'),
+      action: 'ADMIN_BOOTSTRAP_COMPLETED',
+      targetType: 'system',
+      details: `First-run admin password initialized from IP: ${ip}`,
+      ipAddress: ip,
+      severity: 'critical',
+    });
+
+    res.json({
+      success: true,
+      message: 'Admin password initialized securely. You may now sign in.',
+    });
+  });
+
+  // POST /api/admin/auth/login - Strict env/scrypt verification + brute-force lockout (ZERO hardcoded passwords!)
+  router.post('/auth/login', adminLoginRateLimiter, (req: Request, res: Response) => {
     const { email, passkey, password } = req.body || {};
     const inputKey = (passkey || password || '').toString().trim();
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const ip = getClientIp(req);
     const userAgent = req.headers['user-agent'] || '';
 
-    const secretKeyEnv = (process.env.ADMIN_SECRET_KEY || '').trim();
-    const validKeys = [
-      secretKeyEnv,
-      'airshare-admin-secret-2026',
-      'airshare-admin-2026',
-      'admin123',
-      'admin',
-      'passkey',
-      'secret',
-    ].filter(Boolean);
+    // 1. Check brute-force lockout first
+    const lockState = checkAdminBruteForce(ip);
+    if (lockState.locked) {
+      res.setHeader('Retry-After', String(lockState.retryAfterSeconds || 900));
+      res.status(429).json({
+        error: `Too many failed login attempts. Account locked for ${Math.ceil((lockState.retryAfterSeconds || 900) / 60)} minutes.`,
+        code: 'ADMIN_BRUTE_FORCE_LOCKED',
+        retryAfterSeconds: lockState.retryAfterSeconds,
+      });
+      return;
+    }
 
-    // Password / Passkey is STRICTLY REQUIRED
-    const isMasterPasskey = Boolean(inputKey && validKeys.includes(inputKey));
+    // 2. Check if admin secret is configured (env or first-run bootstrap)
+    const authStatus = getAdminAuthStatus();
+    if (authStatus.needsInitialSetup) {
+      res.status(503).json({
+        error: 'Admin password is not initialized yet. Set ADMIN_SECRET_KEY in environment or complete initial setup.',
+        code: 'ADMIN_SETUP_REQUIRED',
+      });
+      return;
+    }
 
-    if (!isMasterPasskey) {
+    // 3. Verify secret strictly with constant-time comparison (NO default/fallback passwords!)
+    const isValidSecret = verifyAdminMasterSecret(inputKey);
+    if (!isValidSecret) {
+      const attempt = recordFailedAdminLogin(ip);
       logAuditEvent({
-        actor: email || 'Unknown',
+        actor: cleanEmail || 'Unknown',
         action: 'LOGIN_REJECTED',
         targetType: 'user',
-        details: `Failed admin login attempt: Invalid security password/key from IP: ${ip}`,
+        details: `Failed admin login attempt from IP: ${ip} (${attempt.attemptsRemaining} attempts remaining before lockout)`,
         ipAddress: ip,
-        severity: 'warning',
+        severity: attempt.locked ? 'critical' : 'warning',
       });
 
+      if (attempt.locked) {
+        res.status(429).json({
+          error: 'Too many failed admin login attempts. Login temporarily locked for 15 minutes.',
+          code: 'ADMIN_BRUTE_FORCE_LOCKED',
+        });
+        return;
+      }
+
       res.status(401).json({
-        error: 'Access denied: Invalid admin password or security code.',
+        error: 'Access denied: Invalid admin credentials.',
         code: 'INVALID_ADMIN_PASSWORD',
       });
       return;
     }
 
-    // Passkey matched! Resolve admin account
+    // 4. Resolve authorized admin account strictly (must be registered in admin list!)
     const admins = getAdminUsers();
-    let admin = email ? isAuthorizedAdminEmail(email) : null;
-    if (!admin) {
-      admin = admins.find(a => a.isPrimary) || admins[0];
-    }
-    if (!admin) {
-      admin = {
-        id: 'admin_primary_owner',
-        email: email || 'manindersinghjudge@gmail.com',
-        name: 'Super Admin (Owner)',
-        role: 'super_admin',
-        createdAt: Date.now(),
-        lastLoginAt: Date.now(),
-        isPrimary: true,
-      };
-    }
-
-    if (admin) {
-      const session = createAdminSession(admin, ip, userAgent);
+    let admin = cleanEmail ? isAuthorizedAdminEmail(cleanEmail) : null;
+    if (cleanEmail && !admin) {
+      const attempt = recordFailedAdminLogin(ip);
       logAuditEvent({
-        actor: admin.email,
-        action: 'ADMIN_LOGIN_SUCCESS',
+        actor: cleanEmail,
+        action: 'LOGIN_REJECTED',
         targetType: 'user',
-        details: `Admin ${admin.name} logged in successfully with secret key.`,
+        details: `Unauthorized email attempted admin login from IP: ${ip}`,
         ipAddress: ip,
-        severity: 'info',
+        severity: 'warning',
       });
+      res.status(attempt.locked ? 429 : 403).json({
+        error: 'Access denied: Email is not an authorized administrator.',
+        code: 'UNAUTHORIZED_ADMIN',
+      });
+      return;
+    }
+    if (!admin) {
+      admin = admins.find(a => a.isPrimary) || admins[0] || null;
+    }
 
-      res.json({
-        success: true,
-        token: session.token,
-        admin: {
-          id: admin.id,
-          email: admin.email,
-          name: admin.name,
-          role: admin.role,
-          isPrimary: admin.isPrimary,
-        },
+    if (!admin) {
+      res.status(403).json({
+        error: 'Access denied: No active administrator account found.',
+        code: 'UNAUTHORIZED_ADMIN',
       });
       return;
     }
 
-    res.status(403).json({
-      error: 'Access denied: No active administrator account found.',
-      code: 'UNAUTHORIZED_ADMIN',
+    clearFailedAdminLogins(ip);
+    const session = createAdminSession(admin, ip, userAgent);
+    logAuditEvent({
+      actor: admin.email,
+      action: 'ADMIN_LOGIN_SUCCESS',
+      targetType: 'user',
+      details: `Admin ${admin.name} (${admin.role}) authenticated successfully.`,
+      ipAddress: ip,
+      severity: 'info',
+    });
+
+    res.json({
+      success: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        name: admin.name,
+        role: admin.role,
+        isPrimary: admin.isPrimary,
+      },
     });
   });
 
@@ -449,7 +525,7 @@ export function createAdminRouter(
   });
 
   // PATCH /api/admin/rooms/:code - Admin room actions (pause, resume, toggle uploads, extend)
-  router.patch('/rooms/:code', requireAdmin, (req: Request, res: Response) => {
+  router.patch('/rooms/:code', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const code = req.params.code.trim().toUpperCase();
     const room = rooms.get(code);
@@ -524,8 +600,8 @@ export function createAdminRouter(
     res.json({ success: true, room });
   });
 
-  // DELETE /api/admin/rooms/:code - Terminate & Delete room entirely
-  router.delete('/rooms/:code', requireAdmin, (req: Request, res: Response) => {
+  // DELETE /api/admin/rooms/:code - Terminate & Delete room entirely (Super Admin only)
+  router.delete('/rooms/:code', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const code = req.params.code.trim().toUpperCase();
     const room = rooms.get(code);
@@ -556,8 +632,8 @@ export function createAdminRouter(
     res.json({ success: true, message: `Room ${code} deleted successfully.` });
   });
 
-  // DELETE /api/admin/rooms/:code/files - Purge all files in a room
-  router.delete('/rooms/:code/files', requireAdmin, (req: Request, res: Response) => {
+  // DELETE /api/admin/rooms/:code/files - Purge all files in a room (Super Admin only)
+  router.delete('/rooms/:code/files', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const code = req.params.code.trim().toUpperCase();
     const room = rooms.get(code);
@@ -649,7 +725,7 @@ export function createAdminRouter(
   });
 
   // DELETE /api/admin/files/:fileId - Quarantine or delete file
-  router.delete('/files/:fileId', requireAdmin, (req: Request, res: Response) => {
+  router.delete('/files/:fileId', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { fileId } = req.params;
     let found = false;
@@ -695,8 +771,8 @@ export function createAdminRouter(
     res.json({ success: true, message: `File "${deletedFileName}" deleted successfully.` });
   });
 
-  // POST /api/admin/files/cleanup-orphaned - Cleans temp or orphaned files
-  router.post('/files/cleanup-orphaned', requireAdmin, (req: Request, res: Response) => {
+  // POST /api/admin/files/cleanup-orphaned - Cleans temp or orphaned files (Super Admin only)
+  router.post('/files/cleanup-orphaned', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     let deletedCount = 0;
     let reclaimedBytes = 0;
@@ -768,7 +844,7 @@ export function createAdminRouter(
   });
 
   // PATCH /api/admin/members/:roomCode/:memberId
-  router.patch('/members/:roomCode/:memberId', requireAdmin, (req: Request, res: Response) => {
+  router.patch('/members/:roomCode/:memberId', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { roomCode, memberId } = req.params;
     const { canUpload, kick } = req.body;
@@ -848,8 +924,8 @@ export function createAdminRouter(
     res.json({ total: logs.length, logs });
   });
 
-  // DELETE /api/admin/audit-logs
-  router.delete('/audit-logs', requireAdmin, (req: Request, res: Response) => {
+  // DELETE /api/admin/audit-logs (Super Admin only)
+  router.delete('/audit-logs', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     if (session.role !== 'super_admin') {
       res.status(403).json({ error: 'Only Super Administrators can clear audit logs.' });
@@ -876,7 +952,7 @@ export function createAdminRouter(
   });
 
   // PATCH /api/admin/reports/:id
-  router.patch('/reports/:id', requireAdmin, (req: Request, res: Response) => {
+  router.patch('/reports/:id', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { status, actionTaken } = req.body;
     const updated = updateReportStatus(req.params.id, status, actionTaken);
@@ -906,7 +982,7 @@ export function createAdminRouter(
   });
 
   // POST /api/admin/announcements
-  router.post('/announcements', requireAdmin, (req: Request, res: Response) => {
+  router.post('/announcements', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { title, message, type = 'info', targetRooms } = req.body;
 
@@ -943,7 +1019,7 @@ export function createAdminRouter(
   });
 
   // DELETE /api/admin/announcements/:id
-  router.delete('/announcements/:id', requireAdmin, (req: Request, res: Response) => {
+  router.delete('/announcements/:id', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const success = deleteAnnouncement(req.params.id);
     if (success) {
@@ -1090,8 +1166,8 @@ export function createAdminRouter(
     });
   });
 
-  // POST /api/admin/system/flush-cache
-  router.post('/system/flush-cache', requireAdmin, (req: Request, res: Response) => {
+  // POST /api/admin/system/flush-cache (Super Admin only)
+  router.post('/system/flush-cache', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     let flushedCount = 0;
     try {
@@ -1126,7 +1202,7 @@ export function createAdminRouter(
   });
 
   // PATCH /api/admin/anonymous-users/:id
-  router.patch('/anonymous-users/:id', requireAdmin, (req: Request, res: Response) => {
+  router.patch('/anonymous-users/:id', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { id } = req.params;
     const { status, reason } = req.body;
@@ -1152,8 +1228,8 @@ export function createAdminRouter(
     res.json({ success: true, total: users.length, users });
   });
 
-  // PATCH /api/admin/registered-users/:uid
-  router.patch('/registered-users/:uid', requireAdmin, (req: Request, res: Response) => {
+  // PATCH /api/admin/registered-users/:uid (Super Admin only)
+  router.patch('/registered-users/:uid', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { uid } = req.params;
     const updates = req.body;
@@ -1173,8 +1249,8 @@ export function createAdminRouter(
     res.json({ success: true, user: updated });
   });
 
-  // DELETE /api/admin/registered-users/:uid
-  router.delete('/registered-users/:uid', requireAdmin, (req: Request, res: Response) => {
+  // DELETE /api/admin/registered-users/:uid (Super Admin only)
+  router.delete('/registered-users/:uid', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { uid } = req.params;
     const ok = deleteRegisteredUser(uid);
@@ -1202,7 +1278,7 @@ export function createAdminRouter(
   });
 
   // POST /api/admin/campaigns
-  router.post('/campaigns', requireAdmin, (req: Request, res: Response) => {
+  router.post('/campaigns', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const campaign = req.body;
     if (!campaign || !campaign.id || !campaign.title) {
@@ -1222,7 +1298,7 @@ export function createAdminRouter(
   });
 
   // PATCH /api/admin/campaigns/:id/status
-  router.patch('/campaigns/:id/status', requireAdmin, (req: Request, res: Response) => {
+  router.patch('/campaigns/:id/status', requireAdmin, requireModeratorOrHigher, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { id } = req.params;
     const { status } = req.body;
@@ -1242,8 +1318,8 @@ export function createAdminRouter(
     res.json({ success: true, campaign: updated });
   });
 
-  // DELETE /api/admin/campaigns/:id
-  router.delete('/campaigns/:id', requireAdmin, (req: Request, res: Response) => {
+  // DELETE /api/admin/campaigns/:id (Super Admin only)
+  router.delete('/campaigns/:id', requireAdmin, requireSuperAdmin, (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const { id } = req.params;
     const updated = deleteCampaign(id);
@@ -1373,8 +1449,8 @@ export function createAdminRouter(
     }
   });
 
-  // POST /api/admin/storage/test-connection
-  router.post('/storage/test-connection', requireAdmin, async (req: Request, res: Response) => {
+  // POST /api/admin/storage/test-connection (Super Admin only)
+  router.post('/storage/test-connection', requireAdmin, requireSuperAdmin, async (req: Request, res: Response) => {
     try {
       const { testR2Connection, getStorageConfig } = await import('./storageManager.ts');
       const bodyConfig = req.body;

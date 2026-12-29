@@ -1,14 +1,292 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /rooms/{roomCode} {
-      allow read, write: if true;
-      match /file_chunks/{chunkId} {
-        allow read, write: if true;
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (request.auth.token.email == 'manindersinghjudge@gmail.com' &&
+          request.auth.token.email_verified == true) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['super_admin', 'admin'])
+      );
+    }
+
+    function isValidRoomCode(roomCode) {
+      return roomCode is string && roomCode.matches('^[A-Z0-9_-]{3,32}$');
+    }
+
+    function getRoom(roomCode) {
+      return get(/databases/$(database)/documents/rooms/$(roomCode));
+    }
+
+    function roomExistsAndActive(roomCode) {
+      return isValidRoomCode(roomCode)
+        && exists(/databases/$(database)/documents/rooms/$(roomCode))
+        && getRoom(roomCode).data.isEnded != true;
+    }
+
+    function hasAuthenticatedHost(roomData) {
+      return ('hostUserId' in roomData)
+        && roomData.hostUserId is string
+        && roomData.hostUserId.size() > 0;
+    }
+
+    function isAuthenticatedRoomHost(roomData) {
+      return isAuthenticated()
+        && hasAuthenticatedHost(roomData)
+        && roomData.hostUserId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // User Profile Validation (Protects Subscription, Quota & Admin Role Fields)
+    // =========================================================================
+
+    function isValidNewUserProfile(userId) {
+      let data = request.resource.data;
+      return data.uid == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && (!('plan' in data) || data.plan == 'free')
+        && (!('subscriptionStatus' in data) || data.subscriptionStatus in ['none', 'free'])
+        && (!('role' in data) || data.role == 'user')
+        && (!('isAdmin' in data) || data.isAdmin == false)
+        && (!('storageLimitBytes' in data) || (data.storageLimitBytes is int && data.storageLimitBytes <= 2147483648));
+    }
+
+    function isSafeUserProfileUpdate(userId) {
+      let data = request.resource.data;
+      let prev = resource.data;
+      let affected = data.diff(prev).affectedKeys();
+      // Server-only / privileged billing & RBAC fields cannot be changed by clients
+      return data.uid == userId
+        && !affected.hasAny([
+          'uid',
+          'email',
+          'plan',
+          'subscriptionStatus',
+          'storageLimitBytes',
+          'role',
+          'isAdmin',
+          'status',
+          'createdAt',
+          'stripeCustomerId',
+          'cashfreeCustomerId',
+          'lastPaymentOrderId'
+        ])
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 600));
+    }
+
+    // =========================================================================
+    // Room Data & Ownership Validation
+    // =========================================================================
+
+    function isValidRoomCreate(roomCode) {
+      let data = request.resource.data;
+      return data.code == roomCode
+        && (!('isEnded' in data) || data.isEnded == false)
+        && (!('roomName' in data) || (data.roomName is string && data.roomName.size() <= 120))
+        && (!('hostId' in data) || (data.hostId is string && data.hostId.size() <= 80))
+        && (!('hostName' in data) || (data.hostName is string && data.hostName.size() <= 80))
+        && (!('files' in data) || (data.files is list && data.files.size() <= 500))
+        && (!('members' in data) || (data.members is list && data.members.size() <= 15))
+        // Never allow storing plaintext room passwords in Firestore documents
+        && !('roomPassword' in data && data.roomPassword is string && data.roomPassword.size() > 0)
+        // If authenticated user sets a non-empty hostUserId, it must match their uid
+        && (!hasAuthenticatedHost(data) || (isAuthenticated() && data.hostUserId == request.auth.uid));
+    }
+
+    function isValidRoomUpdate(roomCode) {
+      let data = request.resource.data;
+      let prev = resource.data;
+      let affected = data.diff(prev).affectedKeys();
+
+      // Core identity fields are immutable once created
+      let immutableOk =
+        data.code == roomCode
+        && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+        && (!('hostId' in prev) || prev.hostId == '' || data.hostId == prev.hostId)
+        && (!hasAuthenticatedHost(prev) || data.hostUserId == prev.hostUserId)
+        && (!hasAuthenticatedHost(data) || hasAuthenticatedHost(prev) || (isAuthenticated() && data.hostUserId == request.auth.uid))
+        && !('roomPassword' in data && data.roomPassword is string && data.roomPassword.size() > 0);
+
+      // Bounds on lists and strings
+      let boundsOk =
+        (!('roomName' in data) || (data.roomName is string && data.roomName.size() <= 120))
+        && (!('files' in data) || (data.files is list && data.files.size() <= 500))
+        && (!('members' in data) || (data.members is list && data.members.size() <= 15));
+
+      // Host-only fields protection: if room is owned by an authenticated hostUserId,
+      // only that host (or admin) can change room settings, pause, end, or password protection.
+      let hostFieldChanged = affected.hasAny([
+        'isEnded',
+        'isPaused',
+        'isPasswordProtected',
+        'roomPasswordHash',
+        'allowMemberUploads',
+        'roomName',
+        'sessionDurationDays',
+        'storageLimitGb',
+        'customBranding'
+      ]);
+
+      let hostAuthOk =
+        !hostFieldChanged
+        || isAdmin()
+        || !hasAuthenticatedHost(prev)
+        || isAuthenticatedRoomHost(prev);
+
+      // Protect file metadata when member uploads are disabled on host-owned rooms
+      let filesAuthOk =
+        !affected.hasAny(['files'])
+        || prev.allowMemberUploads == true
+        || isAdmin()
+        || !hasAuthenticatedHost(prev)
+        || isAuthenticatedRoomHost(prev);
+
+      return immutableOk && boundsOk && hostAuthOk && filesAuthOk;
+    }
+
+    function isValidMemberDoc(memberId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'name'])
+        && data.id == memberId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('color' in data) || (data.color is string && data.color.size() <= 30))
+        && (!('isHost' in data) || data.isHost is bool);
+    }
+
+    function isValidSignalDoc() {
+      let data = request.resource.data;
+      return data.keys().size() <= 20
+        && (!('type' in data) || (data.type is string && data.type.size() <= 40))
+        && (!('sdp' in data) || (data.sdp is string && data.sdp.size() <= 32768))
+        && (!('candidate' in data) || (data.candidate is string && data.candidate.size() <= 4096));
+    }
+
+    function isValidChunkDoc() {
+      let doc = request.resource.data;
+      let hasValidPayload =
+        (('data' in doc) && doc.data is string && doc.data.size() <= 900000)
+        || (('chunkData' in doc) && doc.chunkData is string && doc.chunkData.size() <= 900000);
+      return doc.keys().hasAll(['fileId', 'chunkIndex'])
+        && doc.fileId is string && doc.fileId.size() >= 3 && doc.fileId.size() <= 128
+        && doc.chunkIndex is int && doc.chunkIndex >= 0 && doc.chunkIndex < 10000
+        && hasValidPayload;
+    }
+
+    // =========================================================================
+    // 1. User Profiles & Private Subcollections
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) && isValidNewUserProfile(userId);
+      allow update: if isAdmin() || (isOwner(userId) && isSafeUserProfileUpdate(userId));
+      allow delete: if isAdmin();
+
+      // Payment & subscription subcollections are strictly server-only for writes
+      match /payments/{paymentId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
+      }
+      match /subscriptions/{subId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
+      }
+      match /preferences/{prefId} {
+        allow read, write: if isOwner(userId) || isAdmin();
       }
     }
+
+    // =========================================================================
+    // 2. Server-Only Sensitive Collections (Zero Client Access)
+    // =========================================================================
+
+    match /payments/{orderId} {
+      allow read, write: if false;
+    }
+    match /orders/{orderId} {
+      allow read, write: if false;
+    }
+    match /subscriptions/{subId} {
+      allow read, write: if false;
+    }
+    match /admin_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+    match /r2_multipart_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+    match /audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // 3. Transfer Rooms (Anonymous Room Joining Preserved; No Public Enumeration/Delete)
+    // =========================================================================
+
+    match /rooms/{roomCode} {
+      // Allow direct lookup by exact room code only; forbid public collection listing
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if isAdmin();
+
+      // Schema-validated room creation & active-room updates
+      allow create: if isValidRoomCode(roomCode) && isValidRoomCreate(roomCode);
+      allow update: if isValidRoomCode(roomCode)
+                    && resource.data.isEnded != true
+                    && isValidRoomUpdate(roomCode);
+
+      // Strictly forbid unrestricted public room deletion
+      allow delete: if isAdmin() || isAuthenticatedRoomHost(resource.data);
+
+      // Room Members Subcollection
+      match /members/{memberId} {
+        allow get, list: if roomExistsAndActive(roomCode);
+        allow create, update: if roomExistsAndActive(roomCode) && isValidMemberDoc(memberId);
+        allow delete: if isAdmin()
+                      || (isAuthenticated() && (
+                        request.auth.uid == memberId ||
+                        isAuthenticatedRoomHost(getRoom(roomCode).data)
+                      ));
+      }
+
+      // WebRTC Signaling Subcollection (Active rooms only, bounded payloads)
+      match /signals/{signalId} {
+        allow get, list: if roomExistsAndActive(roomCode);
+        allow create, update: if roomExistsAndActive(roomCode) && isValidSignalDoc();
+        allow delete: if isAdmin() || (roomExistsAndActive(roomCode) && isAuthenticatedRoomHost(getRoom(roomCode).data));
+      }
+
+      // Chunked File Fallback Subcollection (Immutable chunks, size-bounded, active rooms only)
+      match /file_chunks/{chunkId} {
+        allow get, list: if roomExistsAndActive(roomCode);
+        allow create: if roomExistsAndActive(roomCode) && isValidChunkDoc();
+        allow update: if false;
+        allow delete: if isAdmin() || (isAuthenticated() && isAuthenticatedRoomHost(getRoom(roomCode).data));
+      }
+    }
+
+    // =========================================================================
+    // 4. Default Deny Everything Else
+    // =========================================================================
+
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

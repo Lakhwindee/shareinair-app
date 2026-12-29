@@ -10,12 +10,15 @@ import { createCashfreeRouter } from "./server/cashfreeRoutes.ts";
 import {
   trackFileDownload,
   getOrCreateAnonymousUser,
+  resolveSignedAnonymousSession,
   checkAnonymousQuota,
   recordAnonymousUpload,
   recordAnonymousDownload,
   recordAnonymousShare,
   checkRateLimit,
   requireAdmin,
+  requireSuperAdmin,
+  verifyAdminToken,
   syncRegisteredUser,
   getRegisteredUsersList,
 } from "./server/adminManager.ts";
@@ -42,7 +45,40 @@ import {
   signR2MultipartPart,
   completeR2MultipartUpload,
   abortR2MultipartUpload,
+  headR2Object,
 } from "./server/storageManager.ts";
+import {
+  createRateLimiter,
+  getClientIp,
+  isAllowedOrigin,
+  isValidRoomCode,
+  isValidFileId,
+  isValidEtag,
+  sanitizeFilename,
+  sanitizeStorageSegment,
+  isSafeResolvedPath,
+  validateUploadedFile,
+  isInlineSafeMime,
+  generateRoomHostSecret,
+  createHostToken,
+  verifyHostToken,
+  createRoomAccessToken,
+  verifyRoomAccessToken,
+  getRoomPasswordVersion,
+  hashPasswordSecret,
+  verifyPasswordSecret,
+  createFileDownloadToken,
+  verifyFileDownloadToken,
+  createMultipartSession,
+  getMultipartSession,
+  markMultipartPartSigned,
+  closeMultipartSession,
+  getExpiredMultipartSessions,
+  getActiveMultipartSessionCountForOwner,
+  verifySignedAnonymousId,
+  sanitizePublicError,
+} from "./server/securityUtils.ts";
+import crypto from "crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 
 const RANDOM_ROOM_NAMES = [
@@ -132,6 +168,8 @@ interface ServerRoom {
   allowMemberUploads?: boolean;
   isPasswordProtected?: boolean;
   roomPassword?: string;
+  roomPasswordHash?: string;
+  hostSecret?: string;
   customBranding?: any;
   planTier?: string;
   hostId?: string;
@@ -147,6 +185,74 @@ interface ServerRoom {
   hostDisconnectedAt?: number;
   files: ServerFileInfo[];
   deletedFileIds?: string[];
+}
+
+function getRoomHostTokenFromReq(req: express.Request): string {
+  return String(req.headers["x-host-token"] || req.query.hostToken || "").trim();
+}
+
+function getRoomAccessTokenFromReq(req: express.Request): string {
+  return String(req.headers["x-room-token"] || req.query.roomToken || "").trim();
+}
+
+function isRequestVerifiedAdmin(req: express.Request): boolean {
+  const auth = req.headers.authorization;
+  const token = auth && auth.startsWith("Bearer ") ? auth.slice(7).trim() : String(req.headers["x-admin-token"] || "").trim();
+  return Boolean(token && verifyAdminToken(token));
+}
+
+function isRequestVerifiedHost(room: ServerRoom, req: express.Request): boolean {
+  if (isRequestVerifiedAdmin(req)) return true;
+  if (!room.hostSecret) return false;
+  const token = getRoomHostTokenFromReq(req);
+  return verifyHostToken(token, room.code, room.hostSecret);
+}
+
+function hasRoomReadAccess(room: ServerRoom, req: express.Request): boolean {
+  if (isRequestVerifiedAdmin(req)) return true;
+  if (isRequestVerifiedHost(room, req)) return true;
+  const hasPassword = Boolean(room.isPasswordProtected && (room.roomPasswordHash || room.roomPassword));
+  if (!hasPassword) return true;
+  const token = getRoomAccessTokenFromReq(req);
+  if (verifyRoomAccessToken(token, room.code, getRoomPasswordVersion(room))) return true;
+  // Also allow explicit password passed in header for API clients
+  const headerPass = String(req.headers["x-room-password"] || "").trim();
+  if (headerPass && verifyPasswordSecret(headerPass, room.roomPasswordHash || room.roomPassword || "")) {
+    return true;
+  }
+  return false;
+}
+
+function hasRoomUploadAccess(room: ServerRoom, req: express.Request): boolean {
+  if (!hasRoomReadAccess(room, req)) return false;
+  if (isRequestVerifiedHost(room, req)) return true;
+  if (room.allowMemberUploads === true) return true;
+  return false;
+}
+
+function attachSignedDownloadTokensIfProtected(room: ServerRoom, files: ServerFileInfo[]): ServerFileInfo[] {
+  const isProtected = Boolean(room.isPasswordProtected && (room.roomPasswordHash || room.roomPassword));
+  return files.map((f) => {
+    const baseDl = `/api/rooms/${room.code}/files/${f.id}/download`;
+    const downloadUrl = isProtected
+      ? `${baseDl}?dlToken=${encodeURIComponent(createFileDownloadToken(room.code, f.id, 300))}`
+      : (f.downloadUrl && !f.downloadUrl.startsWith("/uploads/") ? f.downloadUrl : baseDl);
+    return {
+      ...f,
+      downloadUrl,
+    };
+  });
+}
+
+async function cleanupRoomFileObject(file: ServerFileInfo): Promise<void> {
+  if ((file as any).r2Key) {
+    await deleteFromCloudflareR2(String((file as any).r2Key)).catch(() => {});
+  }
+  if (file.storagePath && !file.storagePath.startsWith("r2:") && isSafeResolvedPath(uploadsDir, file.storagePath)) {
+    if (fs.existsSync(file.storagePath)) {
+      try { fs.unlinkSync(file.storagePath); } catch {}
+    }
+  }
 }
 
 const rooms = new Map<string, ServerRoom>();
@@ -186,21 +292,28 @@ function deduplicateServerFiles(existing: ServerFileInfo[], incoming: ServerFile
       (f.name === item.name && Number(f.size) === Number(item.size))
     );
     if (idx >= 0) {
+      const ex = list[idx];
+      const exReady = Boolean(ex.downloadUrl || (ex as any).r2Key || ex.storagePath || ex.dataUrl || ex.isChunkedInFirestore || Number((ex as any).uploadProgress) >= 100 || (ex as any).isUploading === false);
+      const itemReady = Boolean(item.downloadUrl || (item as any).r2Key || item.storagePath || item.dataUrl || item.isChunkedInFirestore || Number((item as any).uploadProgress) >= 100 || (item as any).isUploading === false);
+      const isDone = exReady || itemReady;
       list[idx] = {
-        ...list[idx],
+        ...ex,
         ...item,
-        id: item.id || list[idx].id,
-        downloadUrl: item.downloadUrl || list[idx].downloadUrl,
-        storagePath: item.storagePath || list[idx].storagePath,
-        dataUrl: item.dataUrl || list[idx].dataUrl,
-        thumbnailUrl: item.thumbnailUrl || list[idx].thumbnailUrl,
-        isChunkedInFirestore: Boolean(item.isChunkedInFirestore || list[idx].isChunkedInFirestore),
-        chunkCount: Number(item.chunkCount || list[idx].chunkCount || 0),
-        uploadedAt: list[idx].uploadedAt || item.uploadedAt,
-        uploaderId: item.uploaderId || list[idx].uploaderId,
-        uploaderName: item.uploaderName || list[idx].uploaderName,
-        uploaderColor: item.uploaderColor || list[idx].uploaderColor,
-      };
+        id: item.id || ex.id,
+        downloadUrl: item.downloadUrl || ex.downloadUrl,
+        storagePath: ex.storagePath || item.storagePath,
+        r2Key: (ex as any).r2Key || (item as any).r2Key,
+        dataUrl: item.dataUrl || ex.dataUrl,
+        thumbnailUrl: item.thumbnailUrl || ex.thumbnailUrl,
+        isChunkedInFirestore: Boolean(item.isChunkedInFirestore || ex.isChunkedInFirestore),
+        chunkCount: Number(item.chunkCount || ex.chunkCount || 0),
+        uploadedAt: ex.uploadedAt || item.uploadedAt,
+        uploaderId: item.uploaderId || ex.uploaderId,
+        uploaderName: item.uploaderName || ex.uploaderName,
+        uploaderColor: item.uploaderColor || ex.uploaderColor,
+        isUploading: isDone ? false : Boolean((item as any).isUploading),
+        uploadProgress: isDone ? 100 : Number((item as any).uploadProgress ?? 0),
+      } as ServerFileInfo;
     } else {
       list.push(item);
     }
@@ -653,11 +766,26 @@ async function startServer() {
   // Trust reverse proxy so client IP and protocol are accurate
   app.set("trust proxy", true);
 
-  // Production Security Headers
-  app.use((_req, res, next) => {
+  // Production Security Headers (allow AI Studio Preview iframe on *.run.app / localhost)
+  app.use((req, res, next) => {
+    const host = String(req.headers.host || req.hostname || "").toLowerCase();
+    const isAiStudioOrLocal =
+      process.env.NODE_ENV !== "production" ||
+      host.includes("localhost") ||
+      host.includes("127.0.0.1") ||
+      host.endsWith(".run.app") ||
+      host.includes(".run.app:");
+
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "SAMEORIGIN");
-    res.setHeader("X-XSS-Protection", "1; mode=block");
+    if (isAiStudioOrLocal) {
+      res.setHeader(
+        "Content-Security-Policy",
+        "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com"
+      );
+    } else {
+      res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+    }
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     next();
@@ -700,15 +828,33 @@ async function startServer() {
     return BLOCKED_FILE_EXTENSIONS.has(ext);
   }
 
-  // Enable CORS and robust keep-alive headers for all networks (Wi-Fi and mobile data)
+  // Strict CORS, Security Headers & Keep-Alive (Production allowlist — never wildcard on authenticated routes)
   app.use((req, res, next) => {
-    res.header("Access-Control-Allow-Origin", "*");
-    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD");
-    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-anonymous-user-id, x-folder-name, x-client-version, x-is-host, x-uploader-id, Range");
-    res.header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Content-Disposition");
-    res.header("Connection", "keep-alive");
+    const origin = req.headers.origin;
+    if (origin) {
+      if (isAllowedOrigin(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Vary", "Origin");
+      } else if (req.method === "OPTIONS") {
+        return res.status(403).json({ error: "Origin not allowed by CORS policy." });
+      }
+    }
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-admin-token, x-anonymous-user-id, x-host-token, x-room-token, x-room-password, x-folder-name, x-client-version, x-is-host, x-uploader-id, x-uploader-name, x-uploader-color, x-file-id, x-file-name, x-file-size, x-mime-type, x-chunk-index, x-total-chunks, x-chunk-offset, Range"
+    );
+    res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Content-Disposition, X-RateLimit-Remaining");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("X-XSS-Protection", "0");
+    if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    res.setHeader("Connection", "keep-alive");
     if (req.method === "OPTIONS") {
-      return res.sendStatus(200);
+      return res.sendStatus(204);
     }
     next();
   });
@@ -721,80 +867,43 @@ async function startServer() {
     res.status(200).json({ status: "healthy", timestamp: Date.now() });
   });
 
-  // Body parser with 50mb limit and raw body capture for webhook signature verification
+  // Strict global body size limit (2MB) with rawBody preservation for Cashfree webhook HMAC verification
   app.use(express.json({
-    limit: "50mb",
+    limit: "2mb",
     verify: (req: any, _res, buf) => {
       req.rawBody = buf.toString('utf-8');
     }
   }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  app.use(express.urlencoded({ limit: "2mb", extended: true }));
 
-  // Dedicated direct file download with ?download=1 on /uploads/:filename with path traversal protection
-  app.get("/uploads/:filename", (req, res, next) => {
-    if (req.query.download === "1" || req.query.dl === "1") {
-      const filename = path.basename(req.params.filename);
-      if (filename.includes('..') || filename.includes('\0')) {
-        return res.status(400).json({ error: "Invalid filename request" });
-      }
-      const filePath = path.resolve(uploadsDir, filename);
-      if (!filePath.startsWith(path.resolve(uploadsDir))) {
-        return res.status(403).json({ error: "Access denied" });
-      }
-      if (fs.existsSync(filePath)) {
-        const originalName = req.query.name ? String(req.query.name) : filename;
-        try {
-          const stat = fs.statSync(filePath);
-          trackFileDownload(filename, stat.size || 0);
-        } catch {}
-        return res.download(filePath, originalName);
-      }
-    }
-    next();
-  });
-
-  // Serve static uploads with 404 protection (NEVER fall through to Vite SPA index.html)
-  app.use("/uploads", express.static(uploadsDir, {
-    setHeaders: (res, filePath) => {
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Accept-Ranges", "bytes");
-      const ext = path.extname(filePath).toLowerCase();
-      if (ext === '.mp4') res.setHeader('Content-Type', 'video/mp4');
-      else if (ext === '.webm') res.setHeader('Content-Type', 'video/webm');
-      else if (ext === '.mov') res.setHeader('Content-Type', 'video/quicktime');
-      else if (ext === '.mkv') res.setHeader('Content-Type', 'video/x-matroska');
-      else if (ext === '.avi') res.setHeader('Content-Type', 'video/x-msvideo');
-      else if (ext === '.3gp') res.setHeader('Content-Type', 'video/3gpp');
-      else if (ext === '.ogv') res.setHeader('Content-Type', 'video/ogg');
-      else if (ext === '.mp3') res.setHeader('Content-Type', 'audio/mpeg');
-      else if (ext === '.wav') res.setHeader('Content-Type', 'audio/wav');
-      else if (ext === '.m4a' || ext === '.aac') res.setHeader('Content-Type', 'audio/mp4');
-    }
-  }));
-
-  // Resilient route for campaign visual assets with memory and disk fallbacks
+  // Public visual assets ONLY for advertiser campaign wallpapers (private room uploads are NEVER served publicly!)
   app.get("/uploads/campaigns/:filename", (req, res) => {
-    const filename = path.basename(req.params.filename.split('?')[0]);
-    if (filename.includes('..') || filename.includes('\0')) {
+    const filename = sanitizeFilename(req.params.filename.split('?')[0]);
+    if (!filename || filename.includes('..') || filename.includes('\0')) {
       return res.status(400).json({ error: "Invalid filename" });
     }
     const cached = getCachedVisual(filename);
     if (cached) {
-      res.setHeader("Content-Type", cached.mimeType);
+      res.setHeader("Content-Type", isInlineSafeMime(cached.mimeType) ? cached.mimeType : "image/jpeg");
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "public, max-age=86400");
       return res.send(cached.buffer);
     }
-    const diskPath = path.join(uploadsDir, 'campaigns', filename);
-    if (fs.existsSync(diskPath)) {
+    const campaignsDir = path.join(uploadsDir, 'campaigns');
+    const diskPath = path.resolve(campaignsDir, filename);
+    if (isSafeResolvedPath(campaignsDir, diskPath) && fs.existsSync(diskPath)) {
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "public, max-age=86400");
       return res.sendFile(diskPath);
     }
-    // Universal vibrant fallback wallpaper if file is missing
     return res.redirect('https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop');
   });
 
+  // Block direct unauthenticated access to private room files in /uploads/*
   app.all("/uploads/*", (_req, res) => {
-    res.status(404).json({ error: "File not found or expired on this server" });
+    res.status(403).json({
+      error: "Direct access to private upload storage is disabled. Use authorized room download endpoints.",
+    });
   });
 
   // Production-Ready AirShare Admin Panel API
@@ -805,181 +914,219 @@ async function startServer() {
   app.use("/api/cashfree", createCashfreeRouter());
 
 
-  function findDiskFileByFileId(fileId: string, file?: ServerFileInfo): string | null {
-    if (!fileId) return null;
-    if (file?.storagePath && fs.existsSync(file.storagePath)) {
-      const safePath = path.resolve(file.storagePath);
-      if (safePath.startsWith(path.resolve(uploadsDir))) return safePath;
-    }
-    if (file?.downloadUrl) {
-      let rel = file.downloadUrl;
-      if (rel.startsWith("http")) {
-        try {
-          rel = new URL(rel).pathname;
-        } catch {}
+  // Strictly resolve disk path ONLY for an already-authorized ServerFileInfo belonging to the room
+  function findDiskFileForAuthorizedRoomFile(file: ServerFileInfo): string | null {
+    if (!file) return null;
+    if (file.storagePath && !file.storagePath.startsWith("r2:")) {
+      const candidate = path.resolve(file.storagePath);
+      if (isSafeResolvedPath(uploadsDir, candidate) && fs.existsSync(candidate)) {
+        return candidate;
       }
-      if (rel.startsWith("/uploads/")) {
-        const fn = path.basename(rel.split("?")[0]);
-        if (!fn.includes("..") && !fn.includes("\0")) {
-          const diskPath = path.resolve(uploadsDir, fn);
-          if (diskPath.startsWith(path.resolve(uploadsDir)) && fs.existsSync(diskPath)) {
-            return diskPath;
-          }
+    }
+    if (file.downloadUrl && file.downloadUrl.startsWith("/uploads/")) {
+      const fn = path.basename(file.downloadUrl.split("?")[0]);
+      if (fn && !fn.includes("..") && !fn.includes("\0")) {
+        const candidate = path.resolve(uploadsDir, fn);
+        if (isSafeResolvedPath(uploadsDir, candidate) && fs.existsSync(candidate)) {
+          return candidate;
         }
       }
     }
-    try {
-      const entries = fs.readdirSync(uploadsDir);
-      const matched = entries.find((fn) => fn.includes(fileId) && !fn.endsWith(".tmp") && fn !== "rooms_data.json");
-      if (matched) {
-        const diskPath = path.resolve(uploadsDir, matched);
-        if (diskPath.startsWith(path.resolve(uploadsDir)) && fs.existsSync(diskPath)) {
-          return diskPath;
-        }
-      }
-    } catch {}
     return null;
   }
 
-  // Dedicated download endpoint with Strict IDOR & Room Authorization Protection
-  app.get("/api/rooms/:code/files/:fileId/download", async (req, res) => {
-    const rawCode = req.params.code ? String(req.params.code).trim().toUpperCase() : "";
-    const fileId = req.params.fileId;
+  function hasRoomFileDownloadAuthorization(room: ServerRoom, fileId: string, req: express.Request): boolean {
+    if (hasRoomReadAccess(room, req)) return true;
+    const dlToken = String(req.query.dlToken || req.headers["x-download-token"] || "").trim();
+    if (dlToken && verifyFileDownloadToken(dlToken, room.code, fileId)) return true;
+    return false;
+  }
 
-    if (!rawCode || !/^[A-Z0-9_-]{4,16}$/.test(rawCode)) {
-      return res.status(400).json({ error: "Invalid room code format" });
+  const r2InitLimiter = createRateLimiter({
+    name: "r2_multipart_init",
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 60,
+    message: "Too many multipart upload initializations. Please wait a moment.",
+  });
+
+  const r2SignPartLimiter = createRateLimiter({
+    name: "r2_multipart_sign",
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 1500,
+    message: "Too many part signing requests. Please slow down.",
+  });
+
+  const r2CompleteLimiter = createRateLimiter({
+    name: "r2_multipart_complete",
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 120,
+    message: "Too many multipart completion requests.",
+  });
+
+  const downloadLimiter = createRateLimiter({
+    name: "room_file_download",
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 240,
+    message: "Too many file download requests. Please wait a moment.",
+  });
+
+  // Periodic abandoned R2 multipart cleanup (aborts orphaned uploads older than 2 hours)
+  setInterval(async () => {
+    try {
+      const expired = getExpiredMultipartSessions();
+      for (const s of expired) {
+        await abortR2MultipartUpload(s.r2Key, s.uploadId).catch(() => {});
+        closeMultipartSession(s.sessionId, "aborted");
+      }
+    } catch {}
+  }, 15 * 60 * 1000);
+
+  // Dedicated download endpoint with Strict Room Ownership, Password/Token Auth & Anti-IDOR Protection
+  app.get("/api/rooms/:code/files/:fileId/download", downloadLimiter, async (req, res) => {
+    const rawCode = req.params.code ? String(req.params.code).trim().toUpperCase() : "";
+    const fileId = String(req.params.fileId || "").trim();
+
+    if (!isValidRoomCode(rawCode) || !isValidFileId(fileId)) {
+      return res.status(400).json({ error: "Invalid room code or file identifier" });
     }
 
     const room = getOrLoadRoom(rawCode);
-    if (room && checkRoomExpiration(room)) {
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+    if (room.isEnded || checkRoomExpiration(room)) {
       return res.status(410).json({ error: "This room session has expired or been closed", isEnded: true });
     }
 
-    const isHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true";
-    if (room && room.isPaused && !isHost) {
-      return res.status(403).json({ error: "File transfers and downloads are currently paused by the room host", isPaused: true });
+    // Enforce room password / room-token / signed dlToken authorization
+    if (!hasRoomFileDownloadAuthorization(room, fileId, req)) {
+      return res.status(403).json({
+        error: "Unauthorized: valid room access or password authentication is required to download this file.",
+        requiresPassword: Boolean(room.isPasswordProtected),
+      });
     }
 
-    const file = room?.files?.find(
-      (f) => f.id === fileId || f.downloadUrl?.includes(fileId) || f.storagePath?.includes(fileId)
-    );
+    const isVerifiedHost = isRequestVerifiedHost(room, req);
+    if (room.isPaused && !isVerifiedHost) {
+      return res.status(403).json({
+        error: "File transfers and downloads are currently paused by the room host",
+        isPaused: true,
+      });
+    }
 
-    if (file && (file as any).r2Key) {
+    // Strict room-to-file binding: file MUST exist inside THIS room's files array (blocks cross-room IDOR!)
+    const file = (room.files || []).find((f) => f.id === fileId);
+    if (!file) {
+      return res.status(404).json({ error: "File not found in this room" });
+    }
+
+    const safeDownloadName = sanitizeFilename(file.name || "download");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+
+    if ((file as any).r2Key) {
       try {
-        const presignedUrl = await getR2DownloadUrl((file as any).r2Key, file.name);
+        // Short-lived (5-minute) presigned R2 URL issued strictly AFTER authorization
+        const presignedUrl = await getR2DownloadUrl((file as any).r2Key, safeDownloadName, false, file.type, 300);
         if (presignedUrl) {
-          trackFileDownload(file.id || fileId, file.size || 0);
-          return res.redirect(presignedUrl);
+          trackFileDownload(file.id, file.size || 0);
+          return res.redirect(302, presignedUrl);
         }
-      } catch (err) {
-        console.warn("R2 download presigned URL fallback:", err);
+      } catch {
+        // Fallback to disk below if present
       }
     }
 
-    const diskPath = findDiskFileByFileId(fileId, file);
+    const diskPath = findDiskFileForAuthorizedRoomFile(file);
     if (diskPath) {
-      const downloadName = file?.name || (req.query.name ? String(req.query.name) : path.basename(diskPath));
       try {
         const stat = fs.statSync(diskPath);
-        trackFileDownload(file?.id || fileId, file?.size || stat.size || 0);
+        trackFileDownload(file.id, file.size || stat.size || 0);
       } catch {}
-      return res.download(diskPath, downloadName);
+      res.setHeader("Content-Type", "application/octet-stream");
+      return res.download(diskPath, safeDownloadName);
     }
 
-    if (file?.dataUrl && file.dataUrl.startsWith("data:")) {
+    if (file.dataUrl && file.dataUrl.startsWith("data:")) {
       try {
         const matches = file.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
         if (matches && matches.length === 3) {
-          const mimeType = matches[1];
           const buffer = Buffer.from(matches[2], "base64");
-          res.setHeader("Content-Type", mimeType);
-          res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.name || "download")}"`);
-          trackFileDownload(file.id || fileId, buffer.length);
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${safeDownloadName.replace(/"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(safeDownloadName)}`
+          );
+          trackFileDownload(file.id, buffer.length);
           return res.send(buffer);
         }
       } catch {}
     }
 
-    if (file?.downloadUrl && file.downloadUrl.startsWith("http")) {
-      try {
-        const response = await fetch(file.downloadUrl);
-        if (response.ok) {
-          res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.name || "download")}"`);
-          const contentType = response.headers.get("content-type") || "application/octet-stream";
-          res.setHeader("Content-Type", contentType);
-          const buffer = Buffer.from(await response.arrayBuffer());
-          trackFileDownload(file.id || fileId, file.size || buffer.length);
-          return res.send(buffer);
-        }
-      } catch {
-        return res.redirect(file.downloadUrl);
-      }
-    }
-
-    res.status(404).json({ error: "File binary not available on server" });
+    return res.status(404).json({ error: "File binary not available on server" });
   });
 
-  // Dedicated inline file preview endpoint with Strict IDOR & Room Authorization Protection
-  app.get("/api/rooms/:code/files/:fileId/view", async (req, res) => {
+  // Dedicated inline file preview endpoint with Strict Room Auth, Anti-IDOR & Safe Content-Type Enforcement
+  app.get("/api/rooms/:code/files/:fileId/view", downloadLimiter, async (req, res) => {
     const rawCode = req.params.code ? String(req.params.code).trim().toUpperCase() : "";
-    const fileId = req.params.fileId;
+    const fileId = String(req.params.fileId || "").trim();
 
-    if (!rawCode || !/^[A-Z0-9_-]{4,16}$/.test(rawCode)) {
-      return res.status(400).json({ error: "Invalid room code format" });
+    if (!isValidRoomCode(rawCode) || !isValidFileId(fileId)) {
+      return res.status(400).json({ error: "Invalid room code or file identifier" });
     }
 
     const room = getOrLoadRoom(rawCode);
-    if (room && checkRoomExpiration(room)) {
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+    if (room.isEnded || checkRoomExpiration(room)) {
       return res.status(410).json({ error: "This room session has expired or been closed", isEnded: true });
     }
 
-    const file = room?.files?.find(
-      (f) => f.id === fileId || f.downloadUrl?.includes(fileId) || f.storagePath?.includes(fileId)
-    );
-
-    if (file && (file as any).r2Key) {
-      try {
-        const inlineR2Url = await getR2DownloadUrl((file as any).r2Key, file.name, true);
-        if (inlineR2Url) {
-          return res.redirect(inlineR2Url);
-        }
-      } catch (err) {
-        console.warn("R2 inline view presigned URL fallback:", err);
-      }
+    if (!hasRoomFileDownloadAuthorization(room, fileId, req)) {
+      return res.status(403).json({
+        error: "Unauthorized: valid room access or password authentication is required to preview this file.",
+        requiresPassword: Boolean(room.isPasswordProtected),
+      });
     }
 
-    const serveStreamWithRanges = (filePath: string, fallbackMime?: string) => {
-      const safePath = path.resolve(filePath);
-      if (!safePath.startsWith(path.resolve(uploadsDir))) return false;
-      if (!fs.existsSync(safePath)) return false;
+    const isVerifiedHost = isRequestVerifiedHost(room, req);
+    if (room.isPaused && !isVerifiedHost) {
+      return res.status(403).json({ error: "Room is paused by host", isPaused: true });
+    }
 
-      const stat = fs.statSync(safePath);
+    const file = (room.files || []).find((f) => f.id === fileId);
+    if (!file) {
+      return res.status(404).json({ error: "File not found in this room" });
+    }
+
+    const safeName = sanitizeFilename(file.name || "file");
+    const validated = validateUploadedFile(safeName, file.type);
+    const safeMime = isInlineSafeMime(validated.serverMime) ? validated.serverMime : "application/octet-stream";
+    const allowInline = isInlineSafeMime(safeMime);
+
+    if ((file as any).r2Key) {
+      try {
+        const inlineR2Url = await getR2DownloadUrl((file as any).r2Key, safeName, allowInline, safeMime, 300);
+        if (inlineR2Url) {
+          return res.redirect(302, inlineR2Url);
+        }
+      } catch {}
+    }
+
+    const diskPath = findDiskFileForAuthorizedRoomFile(file);
+    if (diskPath) {
+      const stat = fs.statSync(diskPath);
       const fileSize = stat.size;
-      const ext = path.extname(safePath).toLowerCase();
-
-      let mimeType = fallbackMime || "application/octet-stream";
-      if (ext === ".mp4") mimeType = "video/mp4";
-      else if (ext === ".webm") mimeType = "video/webm";
-      else if (ext === ".mov") mimeType = "video/quicktime";
-      else if (ext === ".mkv") mimeType = "video/x-matroska";
-      else if (ext === ".avi") mimeType = "video/x-msvideo";
-      else if (ext === ".3gp") mimeType = "video/3gpp";
-      else if (ext === ".ogv") mimeType = "video/ogg";
-      else if (ext === ".mp3") mimeType = "audio/mpeg";
-      else if (ext === ".wav") mimeType = "audio/wav";
-      else if (ext === ".ogg") mimeType = "audio/ogg";
-      else if (ext === ".m4a" || ext === ".aac") mimeType = "audio/mp4";
-      else if (ext === ".flac") mimeType = "audio/flac";
-      else if (ext === ".png") mimeType = "image/png";
-      else if (ext === ".jpg" || ext === ".jpeg") mimeType = "image/jpeg";
-      else if (ext === ".webp") mimeType = "image/webp";
-      else if (ext === ".gif") mimeType = "image/gif";
-      else if (ext === ".svg") mimeType = "image/svg+xml";
-      else if (ext === ".pdf") mimeType = "application/pdf";
 
       res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
       res.setHeader("Accept-Ranges", "bytes");
-      res.setHeader("Content-Type", mimeType);
+      res.setHeader("Content-Type", safeMime);
+      res.setHeader(
+        "Content-Disposition",
+        `${allowInline ? "inline" : "attachment"}; filename="${safeName.replace(/"/g, "_")}"`
+      );
 
       const range = req.headers.range;
       if (range) {
@@ -987,9 +1134,8 @@ async function startServer() {
         const start = parseInt(parts[0], 10);
         const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
 
-        if (start >= fileSize || end >= fileSize || start > end) {
-          res.status(416).setHeader("Content-Range", `bytes */${fileSize}`).end();
-          return true;
+        if (isNaN(start) || isNaN(end) || start < 0 || start >= fileSize || end >= fileSize || start > end) {
+          return res.status(416).setHeader("Content-Range", `bytes */${fileSize}`).end();
         }
 
         const chunksize = end - start + 1;
@@ -997,43 +1143,38 @@ async function startServer() {
         res.setHeader("Content-Range", `bytes ${start}-${end}/${fileSize}`);
         res.setHeader("Content-Length", chunksize);
 
-        const stream = fs.createReadStream(safePath, { start, end });
+        const stream = fs.createReadStream(diskPath, { start, end });
         stream.on("error", () => {
           if (!res.headersSent) res.status(500).end();
         });
-        stream.pipe(res);
-        return true;
-      } else {
-        res.setHeader("Content-Length", fileSize);
-        const stream = fs.createReadStream(safePath);
-        stream.on("error", () => {
-          if (!res.headersSent) res.status(500).end();
-        });
-        stream.pipe(res);
-        return true;
+        return stream.pipe(res);
       }
-    };
 
-    const diskPath = findDiskFileByFileId(fileId, file);
-    if (diskPath && serveStreamWithRanges(diskPath, file?.type)) return;
+      res.setHeader("Content-Length", fileSize);
+      const stream = fs.createReadStream(diskPath);
+      stream.on("error", () => {
+        if (!res.headersSent) res.status(500).end();
+      });
+      return stream.pipe(res);
+    }
 
-    if (file?.dataUrl && file.dataUrl.startsWith("data:")) {
+    if (file.dataUrl && file.dataUrl.startsWith("data:")) {
       try {
         const matches = file.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
         if (matches && matches.length === 3) {
-          const mimeType = matches[1];
           const buffer = Buffer.from(matches[2], "base64");
-          res.setHeader("Content-Type", mimeType);
-          res.setHeader("Accept-Ranges", "bytes");
+          res.setHeader("X-Content-Type-Options", "nosniff");
+          res.setHeader("Content-Type", safeMime);
+          res.setHeader("Content-Disposition", `${allowInline ? "inline" : "attachment"}; filename="${safeName.replace(/"/g, "_")}"`);
           return res.send(buffer);
         }
       } catch {}
     }
 
-    res.status(404).json({ error: "File preview not found" });
+    return res.status(404).json({ error: "File preview not found" });
   });
 
-  // Storage Engine Capabilities Discovery (enables 10GB+ direct-to-R2 browser uploads when configured)
+  // Storage Engine Capabilities Discovery
   app.get("/api/storage/capabilities", (_req, res) => {
     const cfg = getStorageConfig();
     res.json({
@@ -1045,94 +1186,199 @@ async function startServer() {
     });
   });
 
-  // Direct R2 download proxy redirect
-  app.get("/api/storage/r2/download/:storageKey", async (req, res) => {
-    try {
-      const storageKey = decodeURIComponent(req.params.storageKey || "");
-      if (!storageKey || storageKey.includes("..")) {
-        return res.status(400).json({ error: "Invalid storage key" });
-      }
-      const signedUrl = await getR2DownloadUrl(storageKey);
-      if (!signedUrl) {
-        return res.status(404).json({ error: "R2 storage not configured or file missing" });
-      }
-      return res.redirect(signedUrl);
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message || "Failed to resolve R2 download URL" });
-    }
+  // HARDENED: Arbitrary storageKey R2 download proxy is DISABLED to prevent bucket-wide IDOR.
+  // All private room file downloads must be authorized through /api/rooms/:code/files/:fileId/download.
+  app.get("/api/storage/r2/download/*", (_req, res) => {
+    return res.status(403).json({
+      error: "Direct R2 storage key access is disabled for security. Use /api/rooms/:code/files/:fileId/download.",
+    });
   });
 
-  // 10GB+ Direct Browser-to-R2 Multipart Upload: 1. Init
-  app.post("/api/storage/r2/multipart/init", async (req, res) => {
+  // Helper: Resolve verified owner identity for R2 multipart uploads (never trusts spoofed anonymous IDs)
+  function resolveMultipartOwner(req: express.Request): {
+    ok: boolean;
+    ownerId: string;
+    ip: string;
+    status?: number;
+    error?: string;
+  } {
+    const ip = getClientIp(req);
+    const ua = req.headers["user-agent"] || "";
+    const anonHeader = (req.headers["x-anonymous-user-id"] as string) || (req.body?.anonymousUserId as string);
+    const sessionCheck = resolveSignedAnonymousSession(anonHeader, ip, ua, false);
+    if (!sessionCheck.ok) {
+      return {
+        ok: false,
+        ownerId: "",
+        ip,
+        status: sessionCheck.forgedAttempt ? 401 : 401,
+        error: sessionCheck.error || "Valid signed anonymous session required. Call GET /api/anonymous/session first.",
+      };
+    }
+    return {
+      ok: true,
+      ownerId: sessionCheck.canonicalId,
+      ip,
+    };
+  }
+
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 1. Init (Server-controlled sessionId, r2Key & uploadId)
+  app.post("/api/storage/r2/multipart/init", r2InitLimiter, async (req, res) => {
     try {
       if (!isR2Configured()) {
         return res.status(400).json({ error: "Cloudflare R2 direct storage is not configured" });
       }
-      const { roomCode, fileId, fileName, fileSize, mimeType } = req.body || {};
-      const cleanCode = String(roomCode || "").trim().toUpperCase();
-      if (!cleanCode || !/^[A-Z0-9_-]{4,16}$/.test(cleanCode)) {
-        return res.status(400).json({ error: "Invalid room code" });
-      }
-      if (!fileName || isBlockedFileType(String(fileName))) {
-        return res.status(400).json({ error: "Invalid or blocked file type" });
+
+      const owner = resolveMultipartOwner(req);
+      if (!owner.ok) {
+        return res.status(owner.status || 401).json({ error: owner.error });
       }
 
-      const anonId = (req.headers["x-anonymous-user-id"] as string) || req.body?.anonymousUserId;
-      const ip = req.ip || req.socket.remoteAddress || "unknown";
-      const ua = req.headers["user-agent"] || "";
-      const anonUser = getOrCreateAnonymousUser(anonId, ip, ua);
-      const quotaCheck = checkAnonymousQuota(anonUser.anonymousUserId, Number(fileSize) || 0);
+      const { roomCode, fileName, fileSize, mimeType } = req.body || {};
+      const cleanCode = String(roomCode || "").trim().toUpperCase();
+      if (!isValidRoomCode(cleanCode)) {
+        return res.status(400).json({ error: "Invalid room code format" });
+      }
+
+      const room = getOrLoadRoom(cleanCode);
+      if (!room) {
+        return res.status(404).json({ error: "Room not found" });
+      }
+      if (room.isEnded || checkRoomExpiration(room)) {
+        return res.status(410).json({ error: "Room session has ended", isEnded: true });
+      }
+      if (room.isPaused && !isRequestVerifiedHost(room, req)) {
+        return res.status(403).json({ error: "Uploads are paused by the room host", isPaused: true });
+      }
+      if (!hasRoomUploadAccess(room, req)) {
+        return res.status(403).json({
+          error: "Unauthorized: you do not have upload permission for this room.",
+        });
+      }
+
+      const numericFileSize = Number(fileSize);
+      const maxDirectBytes = 10 * 1024 * 1024 * 1024; // 10 GB
+      if (!Number.isFinite(numericFileSize) || numericFileSize <= 0 || numericFileSize > maxDirectBytes) {
+        return res.status(400).json({
+          error: "File size must be greater than 0 bytes and within the 10 GB direct upload limit.",
+        });
+      }
+
+      const validation = validateUploadedFile(String(fileName || ""), String(mimeType || ""));
+      if (!validation.valid) {
+        return res.status(400).json({ error: validation.reason || "Blocked file type" });
+      }
+
+      // Enforce per-session + IP-aggregate storage quota BEFORE allocating storage
+      const quotaCheck = checkAnonymousQuota(owner.ownerId, numericFileSize, owner.ip);
       if (!quotaCheck.allowed) {
         return res.status(403).json({ error: quotaCheck.message || "Storage quota exceeded" });
       }
 
-      const room = getOrLoadRoom(cleanCode);
-      if (room?.isEnded) {
-        return res.status(410).json({ error: "Room session has ended", isEnded: true });
+      if (getActiveMultipartSessionCountForOwner(owner.ownerId) >= 12) {
+        return res.status(429).json({ error: "Too many concurrent active uploads. Complete or abort existing uploads first." });
       }
 
-      const safeFileId = String(fileId || `file_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "_");
-      const sanitizedName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
-      const r2Key = `rooms/${cleanCode}/${safeFileId}/${sanitizedName}`;
+      // Server generates authoritative fileId and storage key (never trusts client-provided r2Key!)
+      const serverFileId = `file_${Date.now()}_${crypto.randomBytes(6).toString("hex")}`;
+      const safeStorageName = sanitizeStorageSegment(validation.safeName);
+      const r2Key = `rooms/${cleanCode}/${serverFileId}/${crypto.randomBytes(4).toString("hex")}_${safeStorageName}`;
+      const minPartSize = 5 * 1024 * 1024; // S3/R2 minimum 5 MB per non-final part
+      const maxParts = Math.min(10000, Math.max(1, Math.ceil(numericFileSize / minPartSize) + 2));
 
-      const initRes = await initR2MultipartUpload(r2Key, String(mimeType || "application/octet-stream"));
+      const initRes = await initR2MultipartUpload(r2Key, validation.serverMime);
       if (!initRes) {
         return res.status(500).json({ error: "Could not initialize R2 multipart upload" });
       }
-      return res.json({ success: true, uploadId: initRes.uploadId, r2Key: initRes.key });
+
+      const session = createMultipartSession({
+        uploadId: initRes.uploadId,
+        r2Key: initRes.key,
+        roomCode: cleanCode,
+        fileId: serverFileId,
+        fileName: validation.safeName,
+        expectedSize: numericFileSize,
+        mimeType: validation.serverMime,
+        ownerId: owner.ownerId,
+        ownerIp: owner.ip,
+        maxParts,
+      });
+
+      return res.json({
+        success: true,
+        sessionId: session.sessionId,
+        fileId: session.fileId,
+        maxParts: session.maxParts,
+        recommendedChunkBytes: 16 * 1024 * 1024,
+      });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "R2 multipart init error" });
+      return res.status(500).json({ error: sanitizePublicError(err, "R2 multipart init error") });
     }
   });
 
-  // 10GB+ Direct Browser-to-R2 Multipart Upload: 2. Sign Part URL
-  app.post("/api/storage/r2/multipart/sign-part", async (req, res) => {
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 2. Sign Part URL (Strictly verifies session ownership!)
+  app.post("/api/storage/r2/multipart/sign-part", r2SignPartLimiter, async (req, res) => {
     try {
-      const { r2Key, uploadId, partNumber } = req.body || {};
-      if (!r2Key || !uploadId || !partNumber || String(r2Key).includes("..")) {
-        return res.status(400).json({ error: "Missing r2Key, uploadId, or partNumber" });
+      const owner = resolveMultipartOwner(req);
+      if (!owner.ok) {
+        return res.status(owner.status || 401).json({ error: owner.error });
       }
-      const url = await signR2MultipartPart(String(r2Key), String(uploadId), Number(partNumber));
+
+      const { sessionId, partNumber } = req.body || {};
+      if (!sessionId || typeof sessionId !== "string") {
+        return res.status(400).json({ error: "Valid server-issued sessionId is required." });
+      }
+
+      const session = getMultipartSession(sessionId);
+      if (!session || session.status !== "active") {
+        return res.status(404).json({ error: "Upload session not found or expired." });
+      }
+      if (session.expiresAt <= Date.now()) {
+        await abortR2MultipartUpload(session.r2Key, session.uploadId).catch(() => {});
+        closeMultipartSession(session.sessionId, "aborted");
+        return res.status(410).json({ error: "Upload session has expired." });
+      }
+
+      // Strict ownership verification: prevent unauthorized users from signing parts for another user's upload
+      if (session.ownerId !== owner.ownerId) {
+        return res.status(403).json({ error: "Forbidden: you do not own this upload session." });
+      }
+
+      // Verify room is still active and accessible
+      const room = getOrLoadRoom(session.roomCode);
+      if (!room || room.isEnded || checkRoomExpiration(room)) {
+        return res.status(410).json({ error: "Room session is no longer active." });
+      }
+
+      const pn = Number(partNumber);
+      if (!Number.isInteger(pn) || pn < 1 || pn > session.maxParts || pn > 10000) {
+        return res.status(400).json({
+          error: `Invalid partNumber. Must be an integer between 1 and ${session.maxParts}.`,
+        });
+      }
+
+      const url = await signR2MultipartPart(session.r2Key, session.uploadId, pn);
       if (!url) {
         return res.status(500).json({ error: "Failed to sign R2 part URL" });
       }
-      return res.json({ success: true, url });
+
+      markMultipartPartSigned(session.sessionId, pn);
+      return res.json({ success: true, url, partNumber: pn });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "R2 sign-part error" });
+      return res.status(500).json({ error: sanitizePublicError(err, "R2 sign-part error") });
     }
   });
 
-  // 10GB+ Direct Browser-to-R2 Multipart Upload: 3. Complete & Register File in Room
-  app.post("/api/storage/r2/multipart/complete", async (req, res) => {
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 3. Complete (Verifies ownership, ETags, & actual object size!)
+  app.post("/api/storage/r2/multipart/complete", r2CompleteLimiter, async (req, res) => {
     try {
+      const owner = resolveMultipartOwner(req);
+      if (!owner.ok) {
+        return res.status(owner.status || 401).json({ error: owner.error });
+      }
+
       const {
-        roomCode,
-        fileId,
-        fileName,
-        fileSize,
-        mimeType,
-        r2Key,
-        uploadId,
+        sessionId,
         parts,
         folderName,
         uploaderId,
@@ -1141,70 +1387,110 @@ async function startServer() {
         thumbnailUrl,
       } = req.body || {};
 
-      const cleanCode = String(roomCode || "").trim().toUpperCase();
-      if (!cleanCode || !r2Key || !uploadId || !Array.isArray(parts) || parts.length === 0) {
-        return res.status(400).json({ error: "Invalid multipart completion payload" });
+      if (!sessionId || typeof sessionId !== "string" || !Array.isArray(parts) || parts.length === 0) {
+        return res.status(400).json({ error: "Valid sessionId and non-empty parts array are required." });
       }
 
-      const r2Url = await completeR2MultipartUpload(String(r2Key), String(uploadId), parts);
-      if (!r2Url) {
+      const session = getMultipartSession(sessionId);
+      if (!session || session.status !== "active") {
+        return res.status(404).json({ error: "Upload session not found or already closed." });
+      }
+
+      // Strict ownership check
+      if (session.ownerId !== owner.ownerId) {
+        return res.status(403).json({ error: "Forbidden: you do not own this upload session." });
+      }
+
+      const room = getOrLoadRoom(session.roomCode);
+      if (!room || room.isEnded || checkRoomExpiration(room)) {
+        await abortR2MultipartUpload(session.r2Key, session.uploadId).catch(() => {});
+        closeMultipartSession(session.sessionId, "aborted");
+        return res.status(410).json({ error: "Room session has ended." });
+      }
+
+      // Prevent duplicate registration
+      if ((room.files || []).some((f) => f.id === session.fileId)) {
+        return res.status(409).json({ error: "This upload has already been registered." });
+      }
+
+      // Validate part numbers and real ETags strictly (never allow invented "part-N" ETags!)
+      if (parts.length > session.maxParts || parts.length > 10000) {
+        return res.status(400).json({ error: "Parts count exceeds session limit." });
+      }
+      const seenPartNums = new Set<number>();
+      for (const p of parts) {
+        const pn = Number(p?.PartNumber);
+        if (!Number.isInteger(pn) || pn < 1 || pn > session.maxParts || seenPartNums.has(pn)) {
+          return res.status(400).json({ error: `Invalid or duplicate part number: ${p?.PartNumber}` });
+        }
+        if (!isValidEtag(p?.ETag)) {
+          return res.status(400).json({ error: `Invalid ETag supplied for part ${pn}. Real R2 ETag is required.` });
+        }
+        seenPartNums.add(pn);
+      }
+
+      // Complete multipart upload using ONLY server-controlled r2Key & uploadId
+      const completed = await completeR2MultipartUpload(session.r2Key, session.uploadId, parts);
+      if (!completed) {
         return res.status(500).json({ error: "Failed to complete R2 multipart upload" });
       }
 
-      let room = getOrLoadRoom(cleanCode);
-      if (!room) {
-        room = {
-          code: cleanCode,
-          isPaused: false,
-          isEnded: false,
-          allowMemberUploads: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          files: [],
-        };
-        rooms.set(cleanCode, room);
+      // Verify actual completed object size on R2 against expectedSize & user quota!
+      const verifiedSize = completed.actualSize >= 0 ? completed.actualSize : session.expectedSize;
+      const maxDirectBytes = 10 * 1024 * 1024 * 1024;
+      const quotaRecheck = checkAnonymousQuota(owner.ownerId, verifiedSize, owner.ip);
+      if (
+        verifiedSize <= 0 ||
+        verifiedSize > maxDirectBytes ||
+        verifiedSize > session.expectedSize + 1024 * 1024 ||
+        !quotaRecheck.allowed
+      ) {
+        // Tampered or oversized completed object: immediately delete from R2 and reject!
+        await deleteFromCloudflareR2(session.r2Key).catch(() => {});
+        closeMultipartSession(session.sessionId, "aborted");
+        return res.status(403).json({
+          error: !quotaRecheck.allowed
+            ? quotaRecheck.message || "Completed object exceeds storage quota."
+            : "Completed object size does not match declared upload size.",
+        });
       }
 
-      const safeFileId = String(fileId || `file_${Date.now()}`);
-      const safeName = String(fileName || "file");
-      const safeMime = String(mimeType || "application/octet-stream");
-      const downloadUrl = `/api/rooms/${cleanCode}/files/${safeFileId}/download`;
+      closeMultipartSession(session.sessionId, "completed");
+
+      const downloadUrl = `/api/rooms/${session.roomCode}/files/${session.fileId}/download`;
+      const safeFolder = typeof folderName === "string" && folderName.trim() ? sanitizeFilename(folderName).slice(0, 80) : undefined;
+      const safeThumb =
+        typeof thumbnailUrl === "string" && thumbnailUrl.startsWith("data:image/") && thumbnailUrl.length <= 200_000
+          ? thumbnailUrl
+          : undefined;
 
       const fileItem: ServerFileInfo = {
-        id: safeFileId,
-        name: safeName,
-        folderName: folderName || undefined,
-        size: Number(fileSize) || 0,
-        type: safeMime,
-        category: getServerFileCategory(safeName, safeMime),
+        id: session.fileId,
+        name: session.fileName,
+        folderName: safeFolder,
+        size: verifiedSize,
+        type: session.mimeType,
+        category: getServerFileCategory(session.fileName, session.mimeType),
         uploadedAt: Date.now(),
         downloadUrl,
-        storagePath: `r2:${r2Key}`,
-        thumbnailUrl: thumbnailUrl || undefined,
-        uploaderId: uploaderId || "",
-        uploaderName: uploaderName || "",
-        uploaderColor: uploaderColor || "",
+        storagePath: `r2:${session.r2Key}`,
+        thumbnailUrl: safeThumb,
+        uploaderId: typeof uploaderId === "string" ? uploaderId.slice(0, 80) : owner.ownerId,
+        uploaderName: typeof uploaderName === "string" ? uploaderName.slice(0, 60) : "",
+        uploaderColor: typeof uploaderColor === "string" ? uploaderColor.slice(0, 30) : "",
       };
-      (fileItem as any).r2Key = String(r2Key);
+      (fileItem as any).r2Key = session.r2Key;
 
-      const existingIdx = room.files.findIndex((f) => f.id === safeFileId);
-      if (existingIdx >= 0) {
-        room.files[existingIdx] = { ...room.files[existingIdx], ...fileItem };
-      } else {
-        room.files.push(fileItem);
-      }
+      room.files.push(fileItem);
       room.updatedAt = Date.now();
       room.lastHostActivityTimestamp = Date.now();
       saveRoomsToDisk();
 
-      const anonId = (req.headers["x-anonymous-user-id"] as string) || req.body?.anonymousUserId;
-      const ip = req.ip || req.socket.remoteAddress || "unknown";
-      const ua = req.headers["user-agent"] || "";
-      const anonUser = getOrCreateAnonymousUser(anonId, ip, ua);
-      recordAnonymousUpload(anonUser.anonymousUserId, Number(fileSize) || 0);
+      recordAnonymousUpload(owner.ownerId, verifiedSize);
 
-      broadcastToRoom(cleanCode, "files_updated", {
-        files: room.files,
+      const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
+      broadcastToRoom(session.roomCode, "files_updated", {
+        files: clientFiles,
         room: {
           code: room.code,
           isPaused: room.isPaused,
@@ -1213,49 +1499,54 @@ async function startServer() {
           hostId: room.hostId,
           hostName: room.hostName,
           members: room.members || [],
-          files: room.files,
+          files: clientFiles,
           updatedAt: room.updatedAt,
         },
       });
 
-      return res.json({ success: true, file: fileItem });
+      return res.json({
+        success: true,
+        file: attachSignedDownloadTokensIfProtected(room, [fileItem])[0],
+      });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "R2 multipart complete error" });
+      return res.status(500).json({ error: sanitizePublicError(err, "R2 multipart complete error") });
     }
   });
 
-  // 10GB+ Direct Browser-to-R2 Multipart Upload: 4. Abort
-  app.post("/api/storage/r2/multipart/abort", async (req, res) => {
+  // 10GB+ Direct Browser-to-R2 Multipart Upload: 4. Abort (Strictly verifies session ownership!)
+  app.post("/api/storage/r2/multipart/abort", r2CompleteLimiter, async (req, res) => {
     try {
-      const { r2Key, uploadId } = req.body || {};
-      if (r2Key && uploadId) {
-        await abortR2MultipartUpload(String(r2Key), String(uploadId));
+      const owner = resolveMultipartOwner(req);
+      if (!owner.ok) {
+        return res.status(owner.status || 401).json({ error: owner.error });
       }
+
+      const { sessionId } = req.body || {};
+      if (!sessionId || typeof sessionId !== "string") {
+        return res.status(400).json({ error: "Valid server-issued sessionId is required." });
+      }
+
+      const session = getMultipartSession(sessionId);
+      if (!session) {
+        return res.status(404).json({ error: "Upload session not found." });
+      }
+      if (session.ownerId !== owner.ownerId) {
+        return res.status(403).json({ error: "Forbidden: you do not own this upload session." });
+      }
+
+      await abortR2MultipartUpload(session.r2Key, session.uploadId);
+      closeMultipartSession(session.sessionId, "aborted");
       return res.json({ success: true });
-    } catch {
-      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ error: sanitizePublicError(err, "R2 multipart abort error") });
     }
   });
 
-  // Dedicated direct file download by filename with path traversal protection
-  app.get("/api/download/:filename", (req, res) => {
-    const filename = path.basename(req.params.filename.split('?')[0]);
-    if (filename.includes('..') || filename.includes('\0')) {
-      return res.status(400).json({ error: "Invalid filename" });
-    }
-    const safePath = path.resolve(uploadsDir, filename);
-    if (!safePath.startsWith(path.resolve(uploadsDir))) {
-      return res.status(403).json({ error: "Access denied" });
-    }
-    if (!fs.existsSync(safePath)) {
-      return res.status(404).json({ error: "File not found on server" });
-    }
-    const originalName = req.query.name ? String(req.query.name) : filename;
-    try {
-      const stat = fs.statSync(safePath);
-      trackFileDownload(filename, stat.size || 0);
-    } catch {}
-    res.download(safePath, originalName);
+  // HARDENED: Legacy direct filename download is disabled (prevents bypassing room membership/password checks)
+  app.get("/api/download/*", (_req, res) => {
+    return res.status(403).json({
+      error: "Direct filename download is disabled. Use authorized room file download endpoints.",
+    });
   });
 
   // Active in-memory tracking for chunk uploads to eliminate intermediate part files and disk re-reading
@@ -1303,51 +1594,76 @@ async function startServer() {
     }
   });
 
-  // POST /api/rooms/:code/chunk-upload - High-speed zero-copy streaming chunked upload
+  // POST /api/rooms/:code/chunk-upload - High-speed streaming chunked upload (Hardened auth, quota & validation)
   app.post("/api/rooms/:code/chunk-upload", async (req, res) => {
     try {
       const code = req.params.code.trim().toUpperCase();
-      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const clientIp = getClientIp(req);
 
-      // Rate limit check for chunk uploads: max 3000 chunks / minute for gigabit throughput
-      if (!checkRateLimitGuard('chunk_up_' + clientIp, 3000, 60000)) {
+      if (!isValidRoomCode(code)) {
+        return res.status(400).json({ error: "Invalid room code format" });
+      }
+
+      // Rate limit check for chunk uploads: max 1500 chunks / minute per IP
+      if (!checkRateLimitGuard('chunk_up_' + clientIp, 1500, 60000)) {
         return res.status(429).json({ error: "Upload rate limit exceeded. Please wait a moment." });
       }
 
-      const fileId = req.headers["x-file-id"] as string;
-      const fileName = decodeURIComponent((req.headers["x-file-name"] as string) || "file");
+      // Require valid HMAC-signed anonymous session (anti-spoofing)
+      const anonHeader = req.headers["x-anonymous-user-id"] as string | undefined;
+      const ua = req.headers["user-agent"] || "";
+      const resolvedAnon = resolveSignedAnonymousSession(anonHeader, clientIp, ua, false);
+      if (!resolvedAnon.ok) {
+        return res.status(401).json({ error: resolvedAnon.error || "Valid signed anonymous session required." });
+      }
+
+      const fileId = String(req.headers["x-file-id"] || "").trim();
+      const rawFileName = decodeURIComponent((req.headers["x-file-name"] as string) || "file");
       const chunkIndex = parseInt(req.headers["x-chunk-index"] as string, 10);
       const totalChunks = parseInt(req.headers["x-total-chunks"] as string, 10);
       const fileSize = parseInt(req.headers["x-file-size"] as string, 10);
-      const mimeType = (req.headers["x-mime-type"] as string) || "application/octet-stream";
+      const declaredMime = (req.headers["x-mime-type"] as string) || "application/octet-stream";
       const headerOffset = parseInt(req.headers["x-chunk-offset"] as string, 10);
 
       const rawUploaderId = req.headers["x-uploader-id"] as string;
       const rawUploaderName = req.headers["x-uploader-name"] as string;
       const rawUploaderColor = req.headers["x-uploader-color"] as string;
       const rawFolderName = req.headers["x-folder-name"] as string;
-      const uploaderId = rawUploaderId ? decodeURIComponent(rawUploaderId) : undefined;
-      const uploaderName = rawUploaderName ? decodeURIComponent(rawUploaderName) : undefined;
-      const uploaderColor = rawUploaderColor ? decodeURIComponent(rawUploaderColor) : undefined;
-      const folderName = rawFolderName ? decodeURIComponent(rawFolderName) : undefined;
+      const uploaderId = rawUploaderId ? decodeURIComponent(rawUploaderId).slice(0, 80) : resolvedAnon.canonicalId;
+      const uploaderName = rawUploaderName ? decodeURIComponent(rawUploaderName).slice(0, 60) : undefined;
+      const uploaderColor = rawUploaderColor ? decodeURIComponent(rawUploaderColor).slice(0, 30) : undefined;
+      const folderName = rawFolderName ? sanitizeFilename(decodeURIComponent(rawFolderName)).slice(0, 80) : undefined;
 
-      if (!fileId || isNaN(chunkIndex) || isNaN(totalChunks)) {
-        return res.status(400).json({ error: "Missing chunk upload headers" });
+      if (!isValidFileId(fileId) || isNaN(chunkIndex) || isNaN(totalChunks) || chunkIndex < 0 || totalChunks < 1 || totalChunks > 10000 || chunkIndex >= totalChunks) {
+        return res.status(400).json({ error: "Invalid or missing chunk upload headers" });
       }
 
-      // Block hazardous/dangerous executable files
-      if (isBlockedFileType(fileName)) {
-        return res.status(400).json({ error: "Executable or hazardous file extensions are not permitted for security reasons." });
+      const validation = validateUploadedFile(rawFileName, declaredMime);
+      if (!validation.valid) {
+        return res.status(400).json({ error: validation.reason || "Executable or hazardous file extensions are not permitted." });
       }
+      const fileName = validation.safeName;
+      const mimeType = validation.serverMime;
 
-      let room = rooms.get(code);
+      const room = getOrLoadRoom(code);
       if (!room) {
-        loadRoomsFromDisk();
-        room = rooms.get(code);
+        return res.status(404).json({ error: "Room not found" });
+      }
+      if (room.isEnded || checkRoomExpiration(room)) {
+        return res.status(410).json({ error: "Room session has ended. Cannot upload files.", isEnded: true });
+      }
+      if (room.isPaused && !isRequestVerifiedHost(room, req)) {
+        return res.status(403).json({ error: "Uploads are paused by the room host.", isPaused: true });
+      }
+      if (!hasRoomUploadAccess(room, req)) {
+        return res.status(403).json({ error: "Unauthorized: you do not have upload permission in this room." });
       }
 
-      if (room && room.isEnded) {
-        return res.status(410).json({ error: "Room session has ended. Cannot upload files.", isEnded: true });
+      if (chunkIndex === 0 && Number.isFinite(fileSize) && fileSize > 0) {
+        const quotaCheck = checkAnonymousQuota(resolvedAnon.canonicalId, fileSize, clientIp);
+        if (!quotaCheck.allowed) {
+          return res.status(403).json({ error: quotaCheck.message || "Storage quota exceeded" });
+        }
       }
 
       if (!fs.existsSync(uploadsDir)) {
@@ -1355,7 +1671,10 @@ async function startServer() {
       }
 
       const sessionKey = `${code}_${fileId}`;
-      const inProgressFilePath = path.join(uploadsDir, `temp_${code}_${fileId}.tmp`);
+      const inProgressFilePath = path.resolve(uploadsDir, `temp_${sanitizeStorageSegment(code)}_${sanitizeStorageSegment(fileId)}.tmp`);
+      if (!isSafeResolvedPath(uploadsDir, inProgressFilePath)) {
+        return res.status(400).json({ error: "Invalid upload session path" });
+      }
 
       // Ensure temporary file exists synchronously on disk before fileHandle open
       if (!fs.existsSync(inProgressFilePath)) {
@@ -1397,45 +1716,67 @@ async function startServer() {
 
       await new Promise<void>((resolve, reject) => {
         req.pipe(writeStream);
-        req.on('end', () => resolve());
+        writeStream.on('finish', () => resolve());
         req.on('error', (err) => reject(err));
         writeStream.on('error', (err) => reject(err));
       });
 
       session.receivedChunks.add(chunkIndex);
 
-      // When all chunks have safely arrived, instantaneously rename and register
+      // When all chunks have safely arrived, inspect magic bytes, rename, and register securely
       if (session.receivedChunks.size === totalChunks) {
         activeChunkSessions.delete(sessionKey);
 
-        const sanitizedName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const finalFileName = `${Date.now()}-${fileId}-${sanitizedName}`;
-        const finalFilePath = path.join(uploadsDir, finalFileName);
+        // Read first 4KB header to verify file magic bytes against dangerous payloads
+        let headBuf = Buffer.alloc(0);
+        try {
+          const fd = fs.openSync(inProgressFilePath, "r");
+          const tmp = Buffer.alloc(4096);
+          const bytesRead = fs.readSync(fd, tmp, 0, 4096, 0);
+          fs.closeSync(fd);
+          headBuf = tmp.subarray(0, bytesRead);
+        } catch {}
+
+        const assembledValidation = validateUploadedFile(fileName, mimeType, headBuf);
+        if (!assembledValidation.valid) {
+          try { fs.unlinkSync(inProgressFilePath); } catch {}
+          return res.status(400).json({ error: assembledValidation.reason || "Uploaded file content failed security validation." });
+        }
+
+        const actualSize = fs.existsSync(inProgressFilePath) ? fs.statSync(inProgressFilePath).size : fileSize;
+        const finalQuotaCheck = checkAnonymousQuota(resolvedAnon.canonicalId, actualSize, clientIp);
+        if (!finalQuotaCheck.allowed) {
+          try { fs.unlinkSync(inProgressFilePath); } catch {}
+          return res.status(403).json({ error: finalQuotaCheck.message || "Storage quota exceeded." });
+        }
+
+        const sanitizedName = sanitizeStorageSegment(assembledValidation.safeName);
+        const finalFileName = `${Date.now()}-${sanitizeStorageSegment(fileId)}-${sanitizedName}`;
+        const finalFilePath = path.resolve(uploadsDir, finalFileName);
+        if (!isSafeResolvedPath(uploadsDir, finalFilePath)) {
+          try { fs.unlinkSync(inProgressFilePath); } catch {}
+          return res.status(400).json({ error: "Invalid destination path" });
+        }
 
         if (fs.existsSync(finalFilePath)) {
           try { fs.unlinkSync(finalFilePath); } catch {}
         }
         fs.renameSync(inProgressFilePath, finalFilePath);
 
-        const downloadUrl = `/uploads/${finalFileName}`;
-        const category = getServerFileCategory(fileName, mimeType);
-
-        if (!room) {
-          room = { code, isPaused: false, isEnded: false, allowMemberUploads: false, createdAt: Date.now(), updatedAt: Date.now(), files: [] };
-          rooms.set(code, room);
-        }
+        const downloadUrl = `/api/rooms/${code}/files/${encodeURIComponent(fileId)}/download`;
+        const category = getServerFileCategory(assembledValidation.safeName, assembledValidation.serverMime);
 
         const finalFolderName = folderName || session.folderName;
-        const finalUploaderId = uploaderId || session.uploaderId || '';
+        const finalUploaderId = uploaderId || session.uploaderId || resolvedAnon.canonicalId;
         const finalUploaderName = uploaderName || session.uploaderName || '';
         const finalUploaderColor = uploaderColor || session.uploaderColor || '';
 
         const fileItem: ServerFileInfo = {
           id: fileId,
-          name: fileName,
+          name: assembledValidation.safeName,
           folderName: finalFolderName,
-          size: fileSize || fs.statSync(finalFilePath).size,
-          type: mimeType,
+          size: actualSize,
+          type: assembledValidation.serverMime,
           category,
           uploadedAt: Date.now(),
           downloadUrl,
@@ -1445,18 +1786,15 @@ async function startServer() {
           uploaderColor: finalUploaderColor,
         };
 
-        // Hybrid Engine: If Cloudflare R2 is configured, asynchronously offload to R2 edge for zero-egress global speed
+        // Hybrid Engine: If Cloudflare R2 is configured, asynchronously offload to R2 edge while keeping authorized download proxy URL
         const storageCfg = getStorageConfig();
         if (storageCfg.provider === 'cloudflare_r2') {
-          const r2Key = `rooms/${code}/${fileId}/${sanitizedName}`;
+          const r2Key = `rooms/${code}/${sanitizeStorageSegment(fileId)}/${sanitizedName}`;
           (fileItem as any).r2Key = r2Key;
-          uploadToCloudflareR2(finalFilePath, r2Key, mimeType)
-            .then((r2Url) => {
-              if (r2Url) {
-                fileItem.downloadUrl = r2Url;
-                saveRoomsToDisk();
-                console.log(`[StorageEngine] File ${fileId} offloaded to Cloudflare R2 successfully.`);
-              }
+          uploadToCloudflareR2(finalFilePath, r2Key, assembledValidation.serverMime)
+            .then(() => {
+              saveRoomsToDisk();
+              console.log(`[StorageEngine] File ${fileId} offloaded to Cloudflare R2 successfully.`);
             })
             .catch((e) => console.warn('[StorageEngine] Background R2 sync notice:', e));
         }
@@ -1476,10 +1814,14 @@ async function startServer() {
         room.updatedAt = Date.now();
         room.lastHostActivityTimestamp = Date.now();
         saveRoomsToDisk();
+        recordAnonymousUpload(resolvedAnon.canonicalId, actualSize);
+
+        const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
+        const clientFileItem = attachSignedDownloadTokensIfProtected(room, [fileItem])[0];
 
         // Broadcast to room
         broadcastToRoom(code, "files_updated", {
-          files: room.files,
+          files: clientFiles,
           room: {
             code: room.code,
             isPaused: room.isPaused,
@@ -1488,7 +1830,7 @@ async function startServer() {
             hostId: room.hostId,
             hostName: room.hostName,
             members: room.members || [],
-            files: room.files,
+            files: clientFiles,
             updatedAt: room.updatedAt
           }
         });
@@ -1496,7 +1838,7 @@ async function startServer() {
         return res.json({
           success: true,
           complete: true,
-          file: fileItem
+          file: clientFileItem
         });
       }
 
@@ -1563,6 +1905,15 @@ async function startServer() {
     const merged: ServerFileInfo[] = [];
 
     for (const f of clean) {
+      const fIsCompleted =
+        (f as any).isUploading !== true &&
+        Boolean(f.downloadUrl || f.storagePath || (f as any).r2Key || f.dataUrl || f.isChunkedInFirestore);
+      if (fIsCompleted) {
+        // Completed file ALWAYS wins over any stale leftover chunk session!
+        activeUploadingMap.delete(f.id);
+        merged.push(f);
+        continue;
+      }
       if (activeUploadingMap.has(f.id)) {
         merged.push(activeUploadingMap.get(f.id)!);
         activeUploadingMap.delete(f.id);
@@ -1586,15 +1937,33 @@ async function startServer() {
     return merged;
   }
 
-  // GET /api/anonymous/session
-  app.get("/api/anonymous/session", (req, res) => {
-    const anonIdHeader = req.headers["x-anonymous-user-id"] as string;
-    const ip = req.ip || req.socket.remoteAddress || "unknown";
+  // GET /api/anonymous/session - Issues or verifies an HMAC-signed anonymous session (anti-spoofing + IP cap)
+  const anonSessionLimiter = createRateLimiter({
+    name: "anonymous_session_init",
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 60,
+    message: "Too many anonymous session requests. Please wait a few minutes.",
+  });
+
+  app.get("/api/anonymous/session", anonSessionLimiter, (req, res) => {
+    const anonIdHeader = req.headers["x-anonymous-user-id"] as string | undefined;
+    const ip = getClientIp(req);
     const ua = req.headers["user-agent"] || "";
-    const user = getOrCreateAnonymousUser(anonIdHeader, ip, ua);
-    res.json({
+    const resolved = resolveSignedAnonymousSession(anonIdHeader, ip, ua, true);
+
+    if (!resolved.ok || !resolved.user) {
+      return res.status(resolved.rateLimited ? 429 : 403).json({
+        success: false,
+        error: resolved.error || "Unable to issue anonymous session.",
+      });
+    }
+
+    const user = resolved.user;
+    return res.json({
       success: true,
-      anonymousUserId: user.anonymousUserId,
+      anonymousUserId: resolved.signedToken,
+      anonymousId: resolved.signedToken,
+      canonicalId: resolved.canonicalId,
       storageUsedBytes: user.storageUsedBytes,
       storageQuotaBytes: user.storageQuotaBytes,
       fileCount: user.fileCount,
@@ -1605,96 +1974,120 @@ async function startServer() {
     });
   });
 
-  // POST /api/rooms/:code/upload - Upload files via multipart/form-data
+  // POST /api/rooms/:code/upload - Upload files via multipart/form-data (Hardened auth, magic-byte & quota checks)
   app.post("/api/rooms/:code/upload", upload.array("files"), (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const clientIp = getClientIp(req);
 
-    // Rate limit check for standard uploads: max 300 requests / minute
-    if (!checkRateLimitGuard('std_up_' + clientIp, 300, 60000)) {
-      return res.status(429).json({ error: "Upload rate limit reached. Please wait a moment." });
-    }
+    const cleanupUploadedDisk = (files?: Express.Multer.File[]) => {
+      for (const f of files || []) {
+        try { fs.unlinkSync(f.path); } catch {}
+      }
+    };
 
     const uploadedFiles = req.files as Express.Multer.File[];
+    if (!isValidRoomCode(code)) {
+      cleanupUploadedDisk(uploadedFiles);
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
+
+    // Rate limit check for standard uploads: max 120 requests / minute per IP
+    if (!checkRateLimitGuard('std_up_' + clientIp, 120, 60000)) {
+      cleanupUploadedDisk(uploadedFiles);
+      return res.status(429).json({ error: "Upload rate limit reached. Please wait a moment." });
+    }
 
     if (!uploadedFiles || uploadedFiles.length === 0) {
       return res.status(400).json({ error: "No files uploaded" });
     }
 
-    // Check for blocked dangerous executable files
-    for (const f of uploadedFiles) {
-      if (isBlockedFileType(f.originalname)) {
-        for (const fileToDelete of uploadedFiles) {
-          try { fs.unlinkSync(fileToDelete.path); } catch {}
-        }
-        return res.status(400).json({ error: "Executable or hazardous file extensions are not permitted for security reasons." });
-      }
+    // Require valid HMAC-signed anonymous session (prevents anonymous ID spoofing & quota bypass!)
+    const anonHeader = (req.headers["x-anonymous-user-id"] as string) || req.body?.anonymousUserId;
+    const ua = req.headers["user-agent"] || "";
+    const resolvedAnon = resolveSignedAnonymousSession(anonHeader, clientIp, ua, false);
+    if (!resolvedAnon.ok) {
+      cleanupUploadedDisk(uploadedFiles);
+      return res.status(401).json({
+        error: resolvedAnon.error || "Valid signed anonymous session required.",
+      });
     }
 
-    const anonId = (req.headers["x-anonymous-user-id"] as string) || req.body.anonymousUserId;
-    const ip = req.ip || req.socket.remoteAddress || "unknown";
-    const ua = req.headers["user-agent"] || "";
-    const anonUser = getOrCreateAnonymousUser(anonId, ip, ua);
+    let room = getOrLoadRoom(code);
+    if (!room) {
+      cleanupUploadedDisk(uploadedFiles);
+      return res.status(404).json({ error: "Room not found" });
+    }
+    if (room.isEnded || checkRoomExpiration(room)) {
+      cleanupUploadedDisk(uploadedFiles);
+      return res.status(410).json({ error: "Room session has ended. Cannot upload files.", isEnded: true });
+    }
+    if (room.isPaused && !isRequestVerifiedHost(room, req)) {
+      cleanupUploadedDisk(uploadedFiles);
+      return res.status(403).json({ error: "Uploads are paused by the room host.", isPaused: true });
+    }
+    if (!hasRoomUploadAccess(room, req)) {
+      cleanupUploadedDisk(uploadedFiles);
+      return res.status(403).json({ error: "Unauthorized: you do not have upload permission in this room." });
+    }
+
+    // Validate filename, extension AND magic bytes on every uploaded file (never trust client MIME!)
+    const validatedList: Array<{ file: Express.Multer.File; safeName: string; serverMime: string }> = [];
+    for (const f of uploadedFiles) {
+      let headerBuf: Buffer | null = null;
+      try {
+        const fd = fs.openSync(f.path, "r");
+        const buf = Buffer.alloc(512);
+        const bytesRead = fs.readSync(fd, buf, 0, 512, 0);
+        fs.closeSync(fd);
+        headerBuf = buf.subarray(0, bytesRead);
+      } catch {}
+
+      const validation = validateUploadedFile(f.originalname, f.mimetype, headerBuf);
+      if (!validation.valid) {
+        cleanupUploadedDisk(uploadedFiles);
+        return res.status(400).json({ error: validation.reason || "Executable or hazardous files are not permitted." });
+      }
+      validatedList.push({ file: f, safeName: validation.safeName, serverMime: validation.serverMime });
+    }
 
     const totalIncomingBytes = uploadedFiles.reduce((acc, f) => acc + f.size, 0);
-    const quotaCheck = checkAnonymousQuota(anonUser.anonymousUserId, totalIncomingBytes);
+    const quotaCheck = checkAnonymousQuota(resolvedAnon.canonicalId, totalIncomingBytes, clientIp);
     if (!quotaCheck.allowed) {
-      for (const f of uploadedFiles) {
-        try { fs.unlinkSync(f.path); } catch {}
-      }
+      cleanupUploadedDisk(uploadedFiles);
       return res.status(403).json({ error: quotaCheck.message || "Storage quota exceeded" });
     }
 
-    let room = rooms.get(code);
-    if (!room) {
-      loadRoomsFromDisk();
-      room = rooms.get(code);
-    }
-    if (!room) {
-      room = {
-        code,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: []
-      };
-      rooms.set(code, room);
-    }
+    const clientFileId =
+      typeof req.body.fileId === 'string' && isValidFileId(req.body.fileId) ? req.body.fileId.trim() : null;
+    const uploaderId = typeof req.body.uploaderId === 'string' ? req.body.uploaderId.slice(0, 80) : resolvedAnon.canonicalId;
+    const uploaderName = typeof req.body.uploaderName === 'string' ? req.body.uploaderName.slice(0, 60) : '';
+    const uploaderColor = typeof req.body.uploaderColor === 'string' ? req.body.uploaderColor.slice(0, 30) : '';
+    const folderName =
+      typeof req.body.folderName === 'string' && req.body.folderName.trim()
+        ? sanitizeFilename(req.body.folderName).slice(0, 80)
+        : undefined;
+    const thumbnailUrl =
+      typeof req.body.thumbnailUrl === 'string' &&
+      req.body.thumbnailUrl.startsWith('data:image/') &&
+      req.body.thumbnailUrl.length <= 200_000
+        ? req.body.thumbnailUrl
+        : '';
 
-    if (room.isEnded) {
-      for (const f of uploadedFiles) {
-        try { fs.unlinkSync(f.path); } catch {}
-      }
-      return res.status(410).json({ error: "Room session has ended. Cannot upload files.", isEnded: true });
-    }
-
-    const clientFileId = typeof req.body.fileId === 'string' && req.body.fileId ? req.body.fileId : null;
-    const uploaderId = typeof req.body.uploaderId === 'string' ? req.body.uploaderId : '';
-    const uploaderName = typeof req.body.uploaderName === 'string' ? req.body.uploaderName : '';
-    const uploaderColor = typeof req.body.uploaderColor === 'string' ? req.body.uploaderColor : '';
-    const folderName = typeof req.body.folderName === 'string' && req.body.folderName ? req.body.folderName : undefined;
-    const thumbnailUrl = typeof req.body.thumbnailUrl === 'string' ? req.body.thumbnailUrl : '';
-
-    if (req.body.allowMemberUploads !== undefined) {
-      room.allowMemberUploads = req.body.allowMemberUploads === true || req.body.allowMemberUploads === 'true';
-    }
-
-    const newFileItems: ServerFileInfo[] = uploadedFiles.map((file, idx) => {
-      const fileId = (clientFileId && (uploadedFiles.length === 1 || idx === 0))
-        ? clientFileId
-        : `file_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-      const downloadUrl = `/uploads/${file.filename}`;
-      const category = getServerFileCategory(file.originalname, file.mimetype);
-      const uploadedAt = req.body.uploadedAt ? Number(req.body.uploadedAt) : Date.now();
+    const newFileItems: ServerFileInfo[] = validatedList.map(({ file, safeName, serverMime }, idx) => {
+      const fileId =
+        clientFileId && (validatedList.length === 1 || idx === 0)
+          ? clientFileId
+          : `file_${Date.now()}_${crypto.randomBytes(5).toString("hex")}`;
+      const downloadUrl = `/api/rooms/${code}/files/${fileId}/download`;
+      const category = getServerFileCategory(safeName, serverMime);
+      const uploadedAt = Date.now();
 
       const fileItem: ServerFileInfo = {
         id: fileId,
-        name: file.originalname,
-        folderName: folderName || (file.originalname.includes('/') ? file.originalname.split('/')[0] : undefined),
+        name: safeName,
+        folderName,
         size: file.size,
-        type: file.mimetype || 'application/octet-stream',
+        type: serverMime,
         category,
         uploadedAt,
         downloadUrl,
@@ -1706,18 +2099,18 @@ async function startServer() {
       };
 
       const storageCfg = getStorageConfig();
-      if (storageCfg.provider === 'cloudflare_r2') {
-        const sanitized = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const r2Key = `rooms/${code}/${fileId}/${sanitized}`;
+      if (storageCfg.provider === 'cloudflare_r2' && isR2Configured()) {
+        const safeSeg = sanitizeStorageSegment(safeName);
+        const r2Key = `rooms/${code}/${fileId}/${crypto.randomBytes(4).toString("hex")}_${safeSeg}`;
         (fileItem as any).r2Key = r2Key;
-        uploadToCloudflareR2(file.path, r2Key, file.mimetype)
-          .then((r2Url) => {
-            if (r2Url) {
-              fileItem.downloadUrl = r2Url;
+        uploadToCloudflareR2(file.path, r2Key, serverMime)
+          .then((uploadedKey) => {
+            if (uploadedKey) {
+              fileItem.storagePath = `r2:${uploadedKey}`;
               saveRoomsToDisk();
             }
           })
-          .catch((e) => console.warn('[StorageEngine] Multipart R2 sync notice:', e));
+          .catch(() => {});
       }
 
       return fileItem;
@@ -1729,12 +2122,12 @@ async function startServer() {
     saveRoomsToDisk();
 
     for (const file of uploadedFiles) {
-      recordAnonymousUpload(anonUser.anonymousUserId, file.size);
+      recordAnonymousUpload(resolvedAnon.canonicalId, file.size);
     }
 
-    // Broadcast file update to all connected devices in this room in real-time
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
     broadcastToRoom(code, "files_updated", {
-      files: room.files,
+      files: clientFiles,
       room: {
         code: room.code,
         isPaused: room.isPaused,
@@ -1743,14 +2136,14 @@ async function startServer() {
         hostId: room.hostId,
         hostName: room.hostName,
         members: room.members || [],
-        files: room.files,
+        files: clientFiles,
         updatedAt: room.updatedAt
       }
     });
 
     res.json({
       success: true,
-      files: newFileItems,
+      files: attachSignedDownloadTokensIfProtected(room, newFileItems),
       room: {
         code: room.code,
         isPaused: room.isPaused,
@@ -1758,7 +2151,7 @@ async function startServer() {
         allowMemberUploads: room.allowMemberUploads === true,
         createdAt: room.createdAt,
         updatedAt: room.updatedAt,
-        files: room.files
+        files: clientFiles
       }
     });
   });
@@ -1766,41 +2159,45 @@ async function startServer() {
   // GET /api/rooms/:code/events - Real-Time Server-Sent Events (SSE) stream for multi-device instant sync
   app.get("/api/rooms/:code/events", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    let room = rooms.get(code);
+    const origin = req.headers.origin;
+    const sseCorsHeaders: Record<string, string> =
+      origin && isAllowedOrigin(origin)
+        ? { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }
+        : {};
 
-    if (!room) {
-      loadRoomsFromDisk();
-      room = rooms.get(code);
+    if (!isValidRoomCode(code)) {
+      return res.status(400).json({ error: "Invalid room code format" });
     }
+
+    let room = getOrLoadRoom(code);
 
     if (!room) {
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache, no-transform",
         "Connection": "close",
-        "Access-Control-Allow-Origin": "*"
+        ...sseCorsHeaders,
       });
       res.write(`event: room_not_found\ndata: ${JSON.stringify({ code, error: "Room not found" })}\n\n`);
       res.end();
       return;
     }
 
+    // Protect password-protected rooms from unauthorized SSE eavesdropping
+    if (!hasRoomReadAccess(room, req)) {
+      return res.status(403).json({ error: "Room password or access token required.", requiresPassword: true });
+    }
+
     if (room.isEnded) {
-      // If room session duration is still valid, reactivate it so the client connects cleanly
-      if (!checkRoomExpiration(room)) {
-        room.isEnded = false;
-        saveRoomsToDisk();
-      } else {
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache, no-transform",
-          "Connection": "close",
-          "Access-Control-Allow-Origin": "*"
-        });
-        res.write(`event: room_ended\ndata: ${JSON.stringify({ code, isEnded: true, message: "Room session expired" })}\n\n`);
-        res.end();
-        return;
-      }
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "close",
+        ...sseCorsHeaders,
+      });
+      res.write(`event: room_ended\ndata: ${JSON.stringify({ code, isEnded: true, message: "Room session expired" })}\n\n`);
+      res.end();
+      return;
     }
 
     res.writeHead(200, {
@@ -1808,7 +2205,7 @@ async function startServer() {
       "Cache-Control": "no-cache, no-transform",
       "Connection": "keep-alive",
       "X-Accel-Buffering": "no",
-      "Access-Control-Allow-Origin": "*"
+      ...sseCorsHeaders,
     });
 
     if (!roomClients.has(code)) {
@@ -1824,6 +2221,10 @@ async function startServer() {
     // Send immediate initial sync state to client upon connection
     pruneStaleMembers(room);
     ensureHostInRoom(room);
+    const syncedFiles = attachSignedDownloadTokensIfProtected(
+      room,
+      getMergedRoomFiles(room.code, room.files || [])
+    );
     const initialSyncData = {
       code: room.code,
       roomName: room.roomName || `Room #${room.code}`,
@@ -1833,7 +2234,7 @@ async function startServer() {
       hostId: room.hostId,
       hostName: room.hostName,
       members: room.members || [],
-      files: getMergedRoomFiles(room.code, room.files || []),
+      files: syncedFiles,
       createdAt: room.createdAt,
       updatedAt: room.updatedAt
     };
@@ -1925,9 +2326,26 @@ async function startServer() {
     });
   });
 
-  // GET /api/rooms/:code - Fetch room details & files
-  app.get("/api/rooms/:code", (req, res) => {
+  const roomLookupLimiter = createRateLimiter({
+    name: "room_code_lookup",
+    windowMs: 5 * 60 * 1000,
+    maxRequests: 180,
+    message: "Too many room lookups. Please wait a moment.",
+  });
+
+  const roomPasswordJoinLimiter = createRateLimiter({
+    name: "room_password_join",
+    windowMs: 10 * 60 * 1000,
+    maxRequests: 30,
+    message: "Too many room join attempts. Please wait a few minutes.",
+  });
+
+  // GET /api/rooms/:code - Fetch room details & files (Never exposes password or hostSecret; enforces password lock!)
+  app.get("/api/rooms/:code", roomLookupLimiter, (req, res) => {
     const code = req.params.code.trim().toUpperCase();
+    if (!isValidRoomCode(code)) {
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
 
     if (expiredEmptyRooms.has(code)) {
       return res.status(410).json({
@@ -1937,97 +2355,112 @@ async function startServer() {
       });
     }
 
-    let room = getOrLoadRoom(code);
+    const room = getOrLoadRoom(code);
 
     if (!room) {
       return res.status(404).json({ error: "Room not found", code });
     }
 
-    if (checkRoomExpiration(room)) {
+    if (room.isEnded || checkRoomExpiration(room)) {
       return res.status(410).json({
-        error: "This room session has expired.",
+        error: "This room session has expired or ended.",
         isEnded: true,
         code
       });
     }
 
-    // Room is valid; host or peer is viewing/accessing the room
-    room.isEnded = false;
+    const isProtected = Boolean(room.isPasswordProtected && (room.roomPasswordHash || room.roomPassword));
+    const authorized = hasRoomReadAccess(room, req);
+
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    // If password-protected and caller lacks valid roomToken/hostToken, return ONLY locked shell (zero files/members/password leaked!)
+    if (isProtected && !authorized) {
+      return res.status(200).json({
+        code: room.code,
+        roomName: room.roomName || `Room #${room.code}`,
+        isPaused: room.isPaused,
+        isEnded: false,
+        isPasswordProtected: true,
+        requiresPassword: true,
+        allowMemberUploads: false,
+        members: [],
+        files: [],
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+      });
+    }
+
     room.lastHostActivityTimestamp = Date.now();
-    room.hostDisconnectedAt = undefined; // Reset 5-minute timer since host/peer returned
+    room.hostDisconnectedAt = undefined;
     saveRoomsToDisk();
 
     pruneStaleMembers(room);
     ensureHostInRoom(room);
-    // Always clean duplicates and purge any deleted files
     if (room.deletedFileIds && room.deletedFileIds.length > 0) {
       const deletedSet = new Set(room.deletedFileIds);
       room.files = room.files.filter((f) => !deletedSet.has(f.id));
     }
     room.files = cleanFileDuplicates(room.files);
 
-    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    res.set("Pragma", "no-cache");
-    res.set("Expires", "0");
+    const mergedFiles = attachSignedDownloadTokensIfProtected(room, getMergedRoomFiles(code, room.files));
 
-    res.json({
+    return res.json({
       code: room.code,
       roomName: room.roomName || `Room #${room.code}`,
       isPaused: room.isPaused,
       isEnded: false,
       allowMemberUploads: room.allowMemberUploads === true,
-      isPasswordProtected: Boolean((room as any).isPasswordProtected),
-      roomPassword: (room as any).roomPassword || '',
+      isPasswordProtected: isProtected,
       customBranding: (room as any).customBranding,
       hostId: room.hostId,
       hostName: room.hostName,
       hostUserId: room.hostUserId,
-      hostEmail: room.hostEmail,
       members: sanitizeMembers(room.members),
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
-      files: getMergedRoomFiles(code, room.files)
+      files: mergedFiles,
     });
   });
 
-  // POST /api/rooms - Register or join room
-  app.post("/api/rooms", (req, res) => {
+  // POST /api/rooms - Create, update (host-verified), or join room (password-verified)
+  app.post("/api/rooms", roomPasswordJoinLimiter, (req, res) => {
     const isJoin = req.body.isJoin === true;
     const rawCode = req.body.code ? String(req.body.code).trim().toUpperCase() : "";
     const allowMemberUploads = req.body.allowMemberUploads === true;
-    const hostUserId = typeof req.body.hostUserId === 'string' && req.body.hostUserId.trim() ? req.body.hostUserId.trim() : undefined;
-    const hostEmail = typeof req.body.hostEmail === 'string' && req.body.hostEmail.trim() ? req.body.hostEmail.trim().toLowerCase() : undefined;
+    const hostUserId = typeof req.body.hostUserId === 'string' && req.body.hostUserId.trim() ? req.body.hostUserId.trim().slice(0, 80) : undefined;
+    const hostEmail = typeof req.body.hostEmail === 'string' && req.body.hostEmail.trim() ? req.body.hostEmail.trim().toLowerCase().slice(0, 120) : undefined;
 
-    // If receiver is joining with a code
+    // 1. Receiver joining an existing room
     if (isJoin) {
-      if (!rawCode) {
-        return res.status(400).json({ error: "Room code is required to join" });
+      if (!isValidRoomCode(rawCode)) {
+        return res.status(400).json({ error: "Valid room code is required to join" });
       }
 
-      let room = getOrLoadRoom(rawCode);
-
+      const room = getOrLoadRoom(rawCode);
       if (!room) {
         return res.status(404).json({
           error: "Room not found. Please verify the 6-digit code or ask the host.",
           code: rawCode
         });
       }
-      
-      if (checkRoomExpiration(room)) {
+
+      if (room.isEnded || checkRoomExpiration(room)) {
         return res.status(410).json({
-          error: "This room session has expired.",
+          error: "This room session has expired or ended.",
           isEnded: true,
           code: rawCode
         });
       }
 
-      // Check Password Protection
-      const isPassProtected = Boolean((room as any).isPasswordProtected);
-      const expectedPassword = String((room as any).roomPassword || "").trim();
+      const isPassProtected = Boolean(room.isPasswordProtected && (room.roomPasswordHash || room.roomPassword));
+      const storedPass = room.roomPasswordHash || room.roomPassword || "";
       const providedPassword = String(req.body.password || req.body.roomPassword || "").trim();
 
-      if (isPassProtected && expectedPassword) {
-        if (!providedPassword || providedPassword !== expectedPassword) {
+      if (isPassProtected && storedPass) {
+        if (!providedPassword || !verifyPasswordSecret(providedPassword, storedPass)) {
           return res.status(401).json({
             error: "Password required to enter this room",
             isPasswordProtected: true,
@@ -2037,8 +2470,6 @@ async function startServer() {
         }
       }
 
-      // Re-activate room if not expired
-      room.isEnded = false;
       room.lastHostActivityTimestamp = Date.now();
       room.hostDisconnectedAt = undefined;
       expiredEmptyRooms.delete(rawCode);
@@ -2046,9 +2477,13 @@ async function startServer() {
       ensureHostInRoom(room);
       room.files = cleanFileDuplicates(room.files);
 
+      const roomToken = createRoomAccessToken(room.code, getRoomPasswordVersion(room));
+      const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
+
       return res.json({
         success: true,
         isNew: false,
+        roomToken,
         room: {
           code: room.code,
           roomName: room.roomName || `Room #${room.code}`,
@@ -2056,49 +2491,61 @@ async function startServer() {
           isEnded: false,
           allowMemberUploads: room.allowMemberUploads === true,
           isPasswordProtected: isPassProtected,
-          roomPassword: expectedPassword,
           customBranding: (room as any).customBranding,
           sessionDurationDays: room.sessionDurationDays || 1,
           hostId: room.hostId,
           hostName: room.hostName,
           hostUserId: room.hostUserId,
-          hostEmail: room.hostEmail,
-          members: room.members || [],
+          members: sanitizeMembers(room.members),
           createdAt: room.createdAt,
           updatedAt: room.updatedAt,
-          files: room.files
+          files: clientFiles
         }
       });
     }
 
-    // Sender creating or generating a room
-    const code = rawCode || generateRoomCode();
+    // 2. Host creating a new room or syncing an existing room
+    const code = rawCode ? rawCode : generateRoomCode();
+    if (!isValidRoomCode(code)) {
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
     expiredEmptyRooms.delete(code);
     const incomingFiles: ServerFileInfo[] = Array.isArray(req.body.files) ? req.body.files : [];
-    const sessionDurationDays = typeof req.body.sessionDurationDays === 'number' && req.body.sessionDurationDays > 0 ? req.body.sessionDurationDays : 1;
+    const sessionDurationDays = typeof req.body.sessionDurationDays === 'number' && req.body.sessionDurationDays > 0 && req.body.sessionDurationDays <= 30 ? req.body.sessionDurationDays : 1;
     const customRoomName = typeof req.body.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim().slice(0, 60) : `Room #${code}`;
 
     let room = getOrLoadRoom(code);
 
-    if (room && checkRoomExpiration(room)) {
+    if (room && (room.isEnded || checkRoomExpiration(room))) {
       return res.status(410).json({
-        error: "This room session has expired.",
+        error: "This room session has expired or ended.",
         isEnded: true,
         code
       });
     }
 
     if (room) {
-      // If room exists, re-activate if needed and ALWAYS preserve existing files and members
-      room.isEnded = false;
+      // Existing room mutation requires verified host token! (Prevents room hijacking!)
+      if (room.hostSecret && !isRequestVerifiedHost(room, req)) {
+        return res.status(403).json({
+          error: "Forbidden: valid host authorization is required to modify an existing room.",
+        });
+      }
+      if (!room.hostSecret) {
+        room.hostSecret = generateRoomHostSecret();
+      }
+
       room.lastHostActivityTimestamp = Date.now();
-      room.hostDisconnectedAt = undefined; // Reset 5-minute timer since host is actively in/resumed room
+      room.hostDisconnectedAt = undefined;
       expiredEmptyRooms.delete(code);
+
       if (req.body.isPasswordProtected !== undefined) {
-        (room as any).isPasswordProtected = Boolean(req.body.isPasswordProtected);
+        room.isPasswordProtected = Boolean(req.body.isPasswordProtected);
       }
       if (req.body.roomPassword !== undefined) {
-        (room as any).roomPassword = String(req.body.roomPassword || '').trim();
+        const plain = String(req.body.roomPassword || "").trim();
+        room.roomPasswordHash = plain ? hashPasswordSecret(plain) : undefined;
+        room.roomPassword = undefined;
       }
       if (req.body.customBranding !== undefined) {
         (room as any).customBranding = req.body.customBranding;
@@ -2118,7 +2565,7 @@ async function startServer() {
       if (req.body.deletedFileIds && Array.isArray(req.body.deletedFileIds)) {
         if (!room.deletedFileIds) room.deletedFileIds = [];
         req.body.deletedFileIds.forEach((id: string) => {
-          if (!room.deletedFileIds!.includes(id)) room.deletedFileIds!.push(id);
+          if (typeof id === "string" && !room!.deletedFileIds!.includes(id)) room!.deletedFileIds!.push(id);
         });
       }
 
@@ -2127,7 +2574,6 @@ async function startServer() {
         room.files = room.files.filter((f) => !deletedSet.has(f.id));
       }
 
-      // Handle file synchronization or appending while preserving server-side storagePath & downloadUrl
       if (req.body.replaceFiles === true) {
         const deletedSet = new Set(room.deletedFileIds || []);
         const existingMap = new Map<string, ServerFileInfo>();
@@ -2135,15 +2581,15 @@ async function startServer() {
           if (ef && ef.id) existingMap.set(ef.id, ef);
         }
         room.files = incomingFiles
-          .filter((f) => !deletedSet.has(f.id))
+          .filter((f) => f && f.id && !deletedSet.has(f.id))
           .map((f) => {
             const ex = existingMap.get(f.id);
             if (!ex) return f;
             return {
               ...ex,
               ...f,
-              downloadUrl: f.downloadUrl || ex.downloadUrl,
-              storagePath: f.storagePath || ex.storagePath,
+              downloadUrl: ex.downloadUrl || f.downloadUrl,
+              storagePath: ex.storagePath || f.storagePath,
               dataUrl: f.dataUrl || ex.dataUrl,
               isChunkedInFirestore: Boolean(f.isChunkedInFirestore || ex.isChunkedInFirestore),
               chunkCount: Number(f.chunkCount || ex.chunkCount || 0),
@@ -2151,7 +2597,7 @@ async function startServer() {
           });
       } else if (incomingFiles.length > 0) {
         const deletedSet = new Set(room.deletedFileIds || []);
-        const filteredIncoming = incomingFiles.filter((f) => !deletedSet.has(f.id));
+        const filteredIncoming = incomingFiles.filter((f) => f && f.id && !deletedSet.has(f.id));
         room.files = deduplicateServerFiles(room.files, filteredIncoming);
       }
 
@@ -2159,32 +2605,41 @@ async function startServer() {
       room.files = cleanFileDuplicates(room.files);
       room.updatedAt = Date.now();
       saveRoomsToDisk();
+
+      const hostToken = createHostToken(room.code, room.hostSecret);
+      const roomToken = createRoomAccessToken(room.code, getRoomPasswordVersion(room));
+      const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
+
       return res.json({
         success: true,
         isNew: false,
+        hostToken,
+        roomToken,
         room: {
           code: room.code,
           roomName: room.roomName || `Room #${room.code}`,
           isPaused: room.isPaused,
           isEnded: room.isEnded,
           allowMemberUploads: room.allowMemberUploads === true,
-          isPasswordProtected: Boolean((room as any).isPasswordProtected),
-          roomPassword: (room as any).roomPassword || '',
+          isPasswordProtected: Boolean(room.isPasswordProtected && room.roomPasswordHash),
           customBranding: (room as any).customBranding,
           sessionDurationDays: room.sessionDurationDays || 1,
           hostId: room.hostId,
           hostName: room.hostName,
           hostUserId: room.hostUserId,
-          hostEmail: room.hostEmail,
-          members: room.members || [],
+          members: sanitizeMembers(room.members),
           createdAt: room.createdAt,
           updatedAt: room.updatedAt,
-          files: room.files
+          files: clientFiles
         }
       });
     }
 
-    // Create brand new room
+    // Create brand new room with cryptographic hostSecret & hashed password
+    const hostSecret = generateRoomHostSecret();
+    const initialPlainPassword = String(req.body.roomPassword || "").trim();
+    const isProtected = Boolean(req.body.isPasswordProtected && initialPlainPassword);
+
     room = {
       code,
       roomName: customRoomName,
@@ -2192,8 +2647,9 @@ async function startServer() {
       isEnded: false,
       allowMemberUploads,
       sessionDurationDays,
-      isPasswordProtected: Boolean(req.body.isPasswordProtected),
-      roomPassword: String(req.body.roomPassword || '').trim(),
+      isPasswordProtected: isProtected,
+      roomPasswordHash: isProtected ? hashPasswordSecret(initialPlainPassword) : undefined,
+      hostSecret,
       customBranding: req.body.customBranding,
       hostUserId,
       hostEmail,
@@ -2208,27 +2664,31 @@ async function startServer() {
     rooms.set(code, room);
     saveRoomsToDisk();
 
-    res.status(201).json({
+    const hostToken = createHostToken(room.code, hostSecret);
+    const roomToken = createRoomAccessToken(room.code, getRoomPasswordVersion(room));
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
+
+    return res.status(201).json({
       success: true,
       isNew: true,
+      hostToken,
+      roomToken,
       room: {
         code: room.code,
         roomName: room.roomName || `Room #${room.code}`,
         isPaused: room.isPaused,
         isEnded: room.isEnded,
         allowMemberUploads: room.allowMemberUploads === true,
-        isPasswordProtected: Boolean((room as any).isPasswordProtected),
-        roomPassword: (room as any).roomPassword || '',
+        isPasswordProtected: isProtected,
         customBranding: (room as any).customBranding,
         sessionDurationDays: room.sessionDurationDays || 1,
         hostId: room.hostId,
         hostName: room.hostName,
         hostUserId: room.hostUserId,
-        hostEmail: room.hostEmail,
-        members: room.members || [],
+        members: sanitizeMembers(room.members),
         createdAt: room.createdAt,
         updatedAt: room.updatedAt,
-        files: room.files
+        files: clientFiles
       }
     });
   });
@@ -2302,12 +2762,15 @@ async function startServer() {
     });
   });
 
-  // PATCH /api/rooms/:code/name - Rename room
+  // PATCH /api/rooms/:code/name - Rename room (Host-only)
   app.patch("/api/rooms/:code/name", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const room = getOrLoadRoom(code);
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
+    }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can rename this room." });
     }
     const newName = typeof req.body.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim().slice(0, 60) : `Room #${code}`;
     room.roomName = newName;
@@ -2316,9 +2779,12 @@ async function startServer() {
     res.json({ success: true, roomName: room.roomName });
   });
 
-  // POST /api/rooms/:code/files - Upload new files
+  // POST /api/rooms/:code/files - Register file metadata (Strictly verifies room upload permission & filename)
   app.post("/api/rooms/:code/files", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
+    if (!isValidRoomCode(code)) {
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
     let incomingFiles: ServerFileInfo[] = [];
 
     if (Array.isArray(req.body.files)) {
@@ -2331,50 +2797,58 @@ async function startServer() {
       return res.status(400).json({ error: "No files provided in request body" });
     }
 
-    let room = getOrLoadRoom(code);
+    const room = getOrLoadRoom(code);
     if (!room) {
-      room = {
-        code,
-        roomName: `Room #${code}`,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: req.body.allowMemberUploads === true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: [],
-        members: [],
-      };
-      ensureHostInRoom(room);
-      rooms.set(code, room);
-      saveRoomsToDisk();
+      return res.status(404).json({ error: "Room not found" });
     }
 
-    if (room.isEnded) {
+    if (room.isEnded || checkRoomExpiration(room)) {
       return res.status(410).json({ error: "Room session ended by host", isEnded: true });
     }
+    if (room.isPaused && !isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Room is paused by host", isPaused: true });
+    }
+    if (!hasRoomUploadAccess(room, req)) {
+      return res.status(403).json({ error: "Forbidden: you do not have upload permission in this room." });
+    }
 
-    if (req.body.allowMemberUploads !== undefined) {
+    if (req.body.allowMemberUploads !== undefined && isRequestVerifiedHost(room, req)) {
       room.allowMemberUploads = req.body.allowMemberUploads === true || req.body.allowMemberUploads === 'true';
     }
 
-    // Ensure folderName and uploader metadata are retained
-    incomingFiles = incomingFiles.map((f: any) => ({
-      ...f,
-      folderName: f.folderName || undefined,
-      uploaderId: f.uploaderId || '',
-      uploaderName: f.uploaderName || '',
-      uploaderColor: f.uploaderColor || '',
-    }));
+    // Validate and sanitize file metadata strictly (prevents XSS/metadata injection)
+    const sanitizedIncoming: ServerFileInfo[] = [];
+    for (const f of incomingFiles.slice(0, 100)) {
+      const check = validateUploadedFile(String(f?.name || "file"), String(f?.type || ""));
+      if (!check.valid) {
+        return res.status(400).json({ error: check.reason || "Blocked file type in metadata" });
+      }
+      const fid = isValidFileId(f?.id) ? String(f.id) : `file_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
+      const isReady = Boolean(f?.downloadUrl || f?.dataUrl || f?.isChunkedInFirestore || Number((f as any)?.uploadProgress) >= 100);
+      sanitizedIncoming.push({
+        ...f,
+        id: fid,
+        name: check.safeName,
+        type: check.serverMime,
+        size: Math.max(0, Number(f?.size) || 0),
+        folderName: f?.folderName ? sanitizeFilename(String(f.folderName)).slice(0, 80) : undefined,
+        uploaderId: String(f?.uploaderId || "").slice(0, 80),
+        uploaderName: String(f?.uploaderName || "").slice(0, 60),
+        uploaderColor: String(f?.uploaderColor || "").slice(0, 30),
+        isUploading: isReady ? false : Boolean((f as any)?.isUploading),
+        uploadProgress: isReady ? 100 : Number((f as any)?.uploadProgress ?? 0),
+      } as ServerFileInfo);
+    }
 
-    // Deduplicate and append
-    room.files = deduplicateServerFiles(room.files, incomingFiles);
+    room.files = deduplicateServerFiles(room.files, sanitizedIncoming);
     room.files = cleanFileDuplicates(room.files);
     room.updatedAt = Date.now();
     room.lastHostActivityTimestamp = Date.now();
     saveRoomsToDisk();
 
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
     broadcastToRoom(code, "files_updated", {
-      files: room.files,
+      files: clientFiles,
       room: {
         code: room.code,
         isPaused: room.isPaused,
@@ -2383,7 +2857,7 @@ async function startServer() {
         hostId: room.hostId,
         hostName: room.hostName,
         members: room.members || [],
-        files: room.files,
+        files: clientFiles,
         updatedAt: room.updatedAt
       }
     });
@@ -2397,35 +2871,28 @@ async function startServer() {
         allowMemberUploads: room.allowMemberUploads === true,
         createdAt: room.createdAt,
         updatedAt: room.updatedAt,
-        files: room.files
+        files: clientFiles
       },
-      files: room.files
+      files: clientFiles
     });
   });
 
-  // PATCH /api/rooms/:code/allow-uploads - Toggle or set member uploads permission
-  app.patch("/api/rooms/:code/allow-uploads", (req, res) => {
+  // PATCH /api/rooms/:code/allow-uploads - Toggle or set member uploads permission (Host-only!)
+  app.patch("/api/rooms/:code/allow-uploads", async (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    let room = getOrLoadRoom(code);
+    const room = getOrLoadRoom(code);
 
     if (!room) {
-      room = {
-        code,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: typeof req.body.allowMemberUploads === "boolean" ? req.body.allowMemberUploads : true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: [],
-        members: []
-      };
-      rooms.set(code, room);
+      return res.status(404).json({ error: "Room not found" });
+    }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can modify upload permissions." });
+    }
+
+    if (typeof req.body.allowMemberUploads === "boolean") {
+      room.allowMemberUploads = req.body.allowMemberUploads;
     } else {
-      if (typeof req.body.allowMemberUploads === "boolean") {
-        room.allowMemberUploads = req.body.allowMemberUploads;
-      } else {
-        room.allowMemberUploads = !Boolean(room.allowMemberUploads);
-      }
+      room.allowMemberUploads = !Boolean(room.allowMemberUploads);
     }
 
     if (!room.deletedFileIds) room.deletedFileIds = [];
@@ -2437,7 +2904,6 @@ async function startServer() {
       }
     }
 
-    // If client supplied authoritative list of kept files, use them
     if (Array.isArray(req.body.files)) {
       const deletedSet = new Set(room.deletedFileIds || []);
       room.files = req.body.files.filter((f: any) => f && f.id && !deletedSet.has(f.id));
@@ -2446,7 +2912,6 @@ async function startServer() {
       room.files = (room.files || []).filter((f) => f && f.id && !deletedSet.has(f.id));
     }
 
-    // When disabling member uploads, ALWAYS prune all member uploaded files - strictly host files remain
     if (room.allowMemberUploads === false) {
       const isHostServerFile = (f: any) => {
         if (f.uploaderId && f.uploaderId !== 'host' && f.uploaderId !== 'host_default' && (!room.hostId || f.uploaderId !== room.hostId)) {
@@ -2467,29 +2932,15 @@ async function startServer() {
       };
 
       const memberFilesToDelete = (room.files || []).filter((f) => !isHostServerFile(f));
-
       for (const f of memberFilesToDelete) {
         if (f.id && !room.deletedFileIds.includes(f.id)) room.deletedFileIds.push(f.id);
-        if (f.downloadUrl && !room.deletedFileIds.includes(f.downloadUrl)) room.deletedFileIds.push(f.downloadUrl);
-        if (f.storagePath) {
-          if (!room.deletedFileIds.includes(f.storagePath)) room.deletedFileIds.push(f.storagePath);
-          if (fs.existsSync(f.storagePath)) {
-            try { fs.unlinkSync(f.storagePath); } catch {}
-          }
-        }
-        if (f.name && f.size) {
-          const sig = `${f.name}_${f.size}`;
-          if (!room.deletedFileIds.includes(sig)) room.deletedFileIds.push(sig);
-        }
+        await cleanupRoomFileObject(f);
       }
 
       room.files = (room.files || []).filter((f) => isHostServerFile(f));
-
-      // Filter members to host only when member collaboration is disabled
       room.members = (room.members || []).filter((m: any) => m.isHost || m.id === "host" || (room.hostId && m.id === room.hostId));
     }
 
-    // Final purge of any deleted files
     if (room.deletedFileIds && room.deletedFileIds.length > 0) {
       const deletedSet = new Set(room.deletedFileIds);
       room.files = (room.files || []).filter((f) => f && f.id && !deletedSet.has(f.id));
@@ -2499,7 +2950,7 @@ async function startServer() {
     room.lastHostActivityTimestamp = Date.now();
     saveRoomsToDisk();
 
-    // Broadcast instant update across all devices connected to the room
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
     const syncPayload = {
       code: room.code,
       isPaused: room.isPaused,
@@ -2509,7 +2960,7 @@ async function startServer() {
       hostId: room.hostId,
       hostName: room.hostName,
       members: room.members || [],
-      files: room.files,
+      files: clientFiles,
       updatedAt: room.updatedAt
     };
     broadcastToRoom(code, "room_update", {
@@ -2518,18 +2969,9 @@ async function startServer() {
       room: syncPayload
     });
     broadcastToRoom(code, "sync", syncPayload);
-    broadcastToRoom(code, "files_updated", {
-      files: room.files,
-      room: {
-        code: room.code,
-        files: room.files
-      }
-    });
+    broadcastToRoom(code, "files_updated", { files: clientFiles, room: { code: room.code, files: clientFiles } });
 
     res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-    res.set("Pragma", "no-cache");
-    res.set("Expires", "0");
-
     res.json({
       success: true,
       allowMemberUploads: room.allowMemberUploads === true,
@@ -2545,40 +2987,56 @@ async function startServer() {
         updatedAt: room.updatedAt,
         sessionDurationDays: room.sessionDurationDays,
         storageLimitGb: room.storageLimitGb,
-        files: room.files
+        files: clientFiles
       }
     });
   });
 
-  // PATCH /api/rooms/:code/settings - Update room duration and storage limit
+  // PATCH /api/rooms/:code/settings - Update room settings (Host-only!)
   app.patch("/api/rooms/:code/settings", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    let room = rooms.get(code);
+    const room = getOrLoadRoom(code);
 
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
     }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can change room settings." });
+    }
 
-    const { sessionDurationDays, storageLimitGb, isPasswordProtected, roomPassword, customBranding, planTier } = req.body;
-    if (sessionDurationDays !== undefined) room.sessionDurationDays = Number(sessionDurationDays);
-    if (storageLimitGb !== undefined) room.storageLimitGb = Number(storageLimitGb);
-    if (isPasswordProtected !== undefined) (room as any).isPasswordProtected = Boolean(isPasswordProtected);
-    if (roomPassword !== undefined) (room as any).roomPassword = String(roomPassword || '');
+    const { sessionDurationDays, storageLimitGb, isPasswordProtected, roomPassword, customBranding } = req.body || {};
+    if (sessionDurationDays !== undefined) {
+      const days = Number(sessionDurationDays);
+      if (Number.isFinite(days) && days > 0 && days <= 30) room.sessionDurationDays = days;
+    }
+    if (storageLimitGb !== undefined) {
+      const gb = Number(storageLimitGb);
+      if (Number.isFinite(gb) && gb > 0 && gb <= 10) room.storageLimitGb = gb;
+    }
+    if (isPasswordProtected !== undefined) room.isPasswordProtected = Boolean(isPasswordProtected);
+    if (roomPassword !== undefined) {
+      const plain = String(roomPassword || "").trim();
+      room.roomPasswordHash = plain ? hashPasswordSecret(plain) : undefined;
+      room.roomPassword = undefined;
+      if (!plain) room.isPasswordProtected = false;
+    }
     if (customBranding !== undefined) (room as any).customBranding = customBranding;
-    if (planTier !== undefined) (room as any).planTier = planTier;
 
     room.updatedAt = Date.now();
     room.lastHostActivityTimestamp = Date.now();
     saveRoomsToDisk();
 
+    const newRoomToken = createRoomAccessToken(room.code, getRoomPasswordVersion(room));
     broadcastToRoom(code, "room_updated", {
-      isPasswordProtected: Boolean((room as any).isPasswordProtected),
+      isPasswordProtected: Boolean(room.isPasswordProtected && room.roomPasswordHash),
       allowMemberUploads: room.allowMemberUploads === true,
       customBranding: (room as any).customBranding,
     });
 
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
     res.json({
       success: true,
+      roomToken: newRoomToken,
       room: {
         code: room.code,
         isPaused: room.isPaused,
@@ -2591,21 +3049,23 @@ async function startServer() {
         updatedAt: room.updatedAt,
         sessionDurationDays: room.sessionDurationDays,
         storageLimitGb: room.storageLimitGb,
-        isPasswordProtected: (room as any).isPasswordProtected,
+        isPasswordProtected: Boolean(room.isPasswordProtected && room.roomPasswordHash),
         customBranding: (room as any).customBranding,
-        planTier: (room as any).planTier,
-        files: room.files
+        files: clientFiles
       }
     });
   });
 
-  // PATCH /api/rooms/:code/pause - Toggle or set pause state
+  // PATCH /api/rooms/:code/pause - Toggle or set pause state (Host-only!)
   app.patch("/api/rooms/:code/pause", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    const room = rooms.get(code);
+    const room = getOrLoadRoom(code);
 
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
+    }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can pause or resume transfers." });
     }
 
     if (typeof req.body.isPaused === "boolean") {
@@ -2617,6 +3077,7 @@ async function startServer() {
     room.updatedAt = Date.now();
     saveRoomsToDisk();
 
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
     broadcastToRoom(code, "room_update", {
       isPaused: room.isPaused,
       room: {
@@ -2627,7 +3088,7 @@ async function startServer() {
         hostId: room.hostId,
         hostName: room.hostName,
         members: room.members || [],
-        files: room.files,
+        files: clientFiles,
         updatedAt: room.updatedAt
       }
     });
@@ -2641,28 +3102,32 @@ async function startServer() {
         isEnded: room.isEnded,
         createdAt: room.createdAt,
         updatedAt: room.updatedAt,
-        files: room.files
+        files: clientFiles
       }
     });
   });
 
-  // DELETE /api/rooms/:code/files/:fileId - Delete a single file (strictly folder owner only)
-  app.delete("/api/rooms/:code/files/:fileId", (req, res) => {
+  // DELETE /api/rooms/:code/files/:fileId - Delete a single file (verified host or folder owner only)
+  app.delete("/api/rooms/:code/files/:fileId", async (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const fileId = req.params.fileId;
-    let room = getOrLoadRoom(code);
+    const room = getOrLoadRoom(code);
 
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
     }
+    if (!hasRoomReadAccess(room, req)) {
+      return res.status(403).json({ error: "Forbidden: room access required." });
+    }
 
-    const requesterId = (req.headers["x-uploader-id"] as string) || (req.query.uploaderId as string) || req.body?.uploaderId;
-    const isRequesterHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true" || req.body?.isHost === true;
+    const isVerifiedHost = isRequestVerifiedHost(room, req);
+    const anonHeader = req.headers["x-anonymous-user-id"] as string | undefined;
+    const verifiedAnon = anonHeader ? verifySignedAnonymousId(anonHeader) : null;
+    const requesterId = verifiedAnon?.canonicalId || String((req.headers["x-uploader-id"] as string) || (req.query.uploaderId as string) || req.body?.uploaderId || "").trim();
 
     const targetFile = room.files.find(f => f.id === fileId);
     if (!targetFile) {
-      // File may already be deleted, return success with current state
-      return res.json({ success: true, fileId, files: room.files });
+      return res.json({ success: true, fileId, files: attachSignedDownloadTokensIfProtected(room, room.files) });
     }
 
     const isTargetHostFile =
@@ -2674,20 +3139,27 @@ async function startServer() {
       (room.hostId && targetFile.uploaderId === room.hostId) ||
       (room.hostName && targetFile.uploaderName === room.hostName);
 
-    // Strict folder ownership enforcement:
-    // "jiske bhi folder me hai files sirf wahi apne folder se delete kr sakta hai koi or kisi ke folder se kush nai delete kr sakta host bhi nai"
-    if (isRequesterHost && !isTargetHostFile) {
+    // Strict ownership enforcement using server-verified host token or matching uploader ID
+    if (isVerifiedHost && !isTargetHostFile) {
       return res.status(403).json({
         error: "Permission denied: Only the folder owner can delete their files. Host cannot delete member files.",
         protected: true
       });
     }
 
-    if (!isRequesterHost && requesterId && targetFile.uploaderId && targetFile.uploaderId !== requesterId) {
-      return res.status(403).json({
-        error: "Permission denied: You can only delete files from your own personal folder.",
-        protected: true
-      });
+    if (!isVerifiedHost) {
+      if (isTargetHostFile) {
+        return res.status(403).json({
+          error: "Permission denied: Only the verified room host can delete host files.",
+          protected: true
+        });
+      }
+      if (!requesterId || !targetFile.uploaderId || targetFile.uploaderId !== requesterId) {
+        return res.status(403).json({
+          error: "Permission denied: You can only delete files from your own personal folder.",
+          protected: true
+        });
+      }
     }
 
     const sessionKey = `${code}_${fileId}`;
@@ -2699,9 +3171,8 @@ async function startServer() {
       }
     }
 
-    if (targetFile?.storagePath && fs.existsSync(targetFile.storagePath)) {
-      try { fs.unlinkSync(targetFile.storagePath); } catch {}
-    }
+    // Delete both local disk file and Cloudflare R2 object
+    await cleanupRoomFileObject(targetFile);
 
     if (!room.deletedFileIds) room.deletedFileIds = [];
     if (!room.deletedFileIds.includes(fileId)) {
@@ -2725,16 +3196,18 @@ async function startServer() {
     room.updatedAt = Date.now();
     saveRoomsToDisk();
 
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
+
     // 1. Explicit file_deleted event for instant cross-device removal
     broadcastToRoom(code, "file_deleted", {
       fileId,
       deletedFileId: fileId,
-      files: room.files
+      files: clientFiles
     });
 
     // 2. Updated full room sync event
     broadcastToRoom(code, "files_updated", {
-      files: room.files,
+      files: clientFiles,
       deletedFileId: fileId,
       room: {
         code: room.code,
@@ -2744,7 +3217,7 @@ async function startServer() {
         hostId: room.hostId,
         hostName: room.hostName,
         members: room.members || [],
-        files: room.files,
+        files: clientFiles,
         updatedAt: room.updatedAt
       }
     });
@@ -2752,32 +3225,40 @@ async function startServer() {
     res.json({
       success: true,
       fileId,
-      files: room.files
+      files: clientFiles
     });
   });
 
-  // DELETE /api/rooms/:code/files - Delete all files or bulk list of files (strictly filtered to requester's own folder)
-  app.delete("/api/rooms/:code/files", (req, res) => {
+  // DELETE /api/rooms/:code/files - Delete all files or bulk list of files (strictly filtered to verified host/owner)
+  app.delete("/api/rooms/:code/files", async (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    let room = getOrLoadRoom(code);
+    const room = getOrLoadRoom(code);
 
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
     }
+    if (!hasRoomReadAccess(room, req)) {
+      return res.status(403).json({ error: "Forbidden: room access required." });
+    }
 
-    const requesterId = (req.headers["x-uploader-id"] as string) || (req.query.uploaderId as string) || req.body?.uploaderId;
-    const isRequesterHost = req.headers["x-is-host"] === "true" || req.query.isHost === "true" || req.body?.isHost === true;
+    const isVerifiedHost = isRequestVerifiedHost(room, req);
+    const anonHeader = req.headers["x-anonymous-user-id"] as string | undefined;
+    const verifiedAnon = anonHeader ? verifySignedAnonymousId(anonHeader) : null;
+    const requesterId = verifiedAnon?.canonicalId || String((req.headers["x-uploader-id"] as string) || (req.query.uploaderId as string) || req.body?.uploaderId || "").trim();
+
+    if (!isVerifiedHost && !requesterId) {
+      return res.status(403).json({ error: "Forbidden: host verification or owner ID is required to delete files." });
+    }
 
     const { fileIds } = req.body || {};
     const idsToDelete = Array.isArray(fileIds) && fileIds.length > 0 ? new Set(fileIds) : null;
 
     // Filter candidate files
-    let candidateFiles = idsToDelete
+    const candidateFiles = idsToDelete
       ? room.files.filter((f) => idsToDelete.has(f.id))
       : [...room.files];
 
-    // Ownership filter: Host can ONLY delete host files. Member can ONLY delete their own files.
-    // Nobody can delete someone else's files!
+    // Ownership filter: Verified host can ONLY delete host files. Member can ONLY delete their own files.
     const filesToRemove = candidateFiles.filter((f) => {
       const isHostFile =
         !f.uploaderId ||
@@ -2788,18 +3269,16 @@ async function startServer() {
         (room.hostId && f.uploaderId === room.hostId) ||
         (room.hostName && f.uploaderName === room.hostName);
 
-      if (isRequesterHost) {
+      if (isVerifiedHost) {
         return isHostFile;
       } else if (requesterId) {
-        return f.uploaderId === requesterId;
+        return !isHostFile && f.uploaderId === requesterId;
       }
       return false;
     });
 
     for (const targetFile of filesToRemove) {
-      if (targetFile?.storagePath && fs.existsSync(targetFile.storagePath)) {
-        try { fs.unlinkSync(targetFile.storagePath); } catch {}
-      }
+      await cleanupRoomFileObject(targetFile);
     }
 
     if (!room.deletedFileIds) room.deletedFileIds = [];
@@ -2821,8 +3300,10 @@ async function startServer() {
     room.updatedAt = Date.now();
     saveRoomsToDisk();
 
+    const clientFiles = attachSignedDownloadTokensIfProtected(room, room.files);
+
     broadcastToRoom(code, "files_updated", {
-      files: room.files,
+      files: clientFiles,
       deletedFileIds: Array.from(removedIds),
       allFilesDeleted: false,
       room: {
@@ -2833,7 +3314,7 @@ async function startServer() {
         hostId: room.hostId,
         hostName: room.hostName,
         members: room.members || [],
-        files: room.files,
+        files: clientFiles,
         updatedAt: room.updatedAt
       }
     });
@@ -2841,60 +3322,62 @@ async function startServer() {
     res.json({
       success: true,
       deletedCount: filesToRemove.length,
-      files: room.files
+      files: clientFiles
     });
   });
 
-  // POST /api/rooms/:code/members - Join or update member profile in server room
+  // POST /api/rooms/:code/members - Join or update member profile in server room (with room access & host-privilege protection)
   app.post("/api/rooms/:code/members", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    const { id, name, color, isHost, allowMemberUploads } = req.body;
+    const { id, name, color } = req.body || {};
 
-    if (!id || !name) {
+    if (!isValidRoomCode(code)) {
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
+    if (!id || typeof id !== "string" || !name || typeof name !== "string") {
       return res.status(400).json({ error: "Member ID and name required" });
     }
 
-    let room = rooms.get(code);
+    const room = getOrLoadRoom(code);
     if (!room) {
-      room = {
-        code,
-        isPaused: false,
-        isEnded: false,
-        allowMemberUploads: allowMemberUploads !== undefined ? Boolean(allowMemberUploads) : true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        files: [],
-        members: []
-      };
-      rooms.set(code, room);
-    } else if (allowMemberUploads === true) {
-      room.allowMemberUploads = true;
+      return res.status(404).json({ error: "Room not found" });
     }
+    if (room.isEnded || checkRoomExpiration(room)) {
+      return res.status(410).json({ error: "Room session has ended", isEnded: true });
+    }
+    if (!hasRoomReadAccess(room, req)) {
+      return res.status(403).json({ error: "Room password or access token required.", requiresPassword: true });
+    }
+
+    const verifiedHost = isRequestVerifiedHost(room, req);
+    const safeMemberId = id.trim().slice(0, 80);
+    const safeName = name.trim().slice(0, 60) || "Guest";
+    const safeColor = typeof color === "string" ? color.trim().slice(0, 30) : "purple";
 
     if (!room.members) room.members = [];
 
-    const existingIndex = room.members.findIndex(m => m.id === id);
+    const existingIndex = room.members.findIndex(m => m.id === safeMemberId);
     if (existingIndex < 0 && room.members.length >= 10) {
       return res.status(400).json({ error: "Room is full (maximum 10 members allowed)" });
     }
     if (existingIndex >= 0) {
       const existing = room.members[existingIndex];
-      const finalName = name && (name !== "Guest" || !existing.name || existing.name === "Guest") ? name : existing.name;
+      const finalName = safeName && (safeName !== "Guest" || !existing.name || existing.name === "Guest") ? safeName : existing.name;
       room.members[existingIndex] = {
         ...existing,
-        name: finalName || name || "Guest",
-        color: color || existing.color,
-        isHost: isHost !== undefined ? Boolean(isHost) : existing.isHost,
+        name: finalName || safeName || "Guest",
+        color: safeColor || existing.color,
+        isHost: existing.isHost || verifiedHost,
         lastSeen: Date.now()
       };
     } else {
       room.members.push({
-        id,
-        name: name || "Guest",
-        color: color || "purple",
-        isHost: Boolean(isHost),
+        id: safeMemberId,
+        name: safeName,
+        color: safeColor,
+        isHost: verifiedHost,
         joinedAt: Date.now(),
-        canUpload: true,
+        canUpload: room.allowMemberUploads === true || verifiedHost,
         lastSeen: Date.now()
       });
     }
@@ -3032,15 +3515,18 @@ async function startServer() {
     });
   });
 
-  // PATCH /api/rooms/:code/members/:memberId - Toggle member upload permission
+  // PATCH /api/rooms/:code/members/:memberId - Toggle member upload permission (Host-only!)
   app.patch("/api/rooms/:code/members/:memberId", (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const memberId = req.params.memberId;
-    const { canUpload } = req.body;
+    const { canUpload } = req.body || {};
 
-    const room = rooms.get(code);
+    const room = getOrLoadRoom(code);
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
+    }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can manage member permissions." });
     }
 
     if (room.members) {
@@ -3068,33 +3554,31 @@ async function startServer() {
     });
   });
 
-
-
-  // DELETE /api/rooms/:code/members/:memberId - Delete member folder & all their files
-  app.delete("/api/rooms/:code/members/:memberId", (req, res) => {
+  // DELETE /api/rooms/:code/members/:memberId - Remove member & their files (Host-only!)
+  app.delete("/api/rooms/:code/members/:memberId", async (req, res) => {
     const code = req.params.code.trim().toUpperCase();
     const memberId = req.params.memberId;
 
-    const room = rooms.get(code);
+    const room = getOrLoadRoom(code);
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
+    }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can remove members." });
     }
 
     if (memberId === room.hostId || memberId === "host") {
       return res.status(400).json({ error: "Host folder cannot be deleted" });
     }
 
-    // Delete physical files
     const filesToDelete = room.files.filter(f => f.uploaderId === memberId);
     for (const f of filesToDelete) {
-      if (f.storagePath && fs.existsSync(f.storagePath)) {
-        try { fs.unlinkSync(f.storagePath); } catch {}
-      }
+      await cleanupRoomFileObject(f);
     }
 
     room.files = room.files.filter(f => f.uploaderId !== memberId);
     if (room.members) {
-      room.members = room.members.filter(m => m.id !== memberId && !m.isHost ? true : m.id !== memberId);
+      room.members = room.members.filter(m => m.id !== memberId || m.isHost);
     }
     ensureHostInRoom(room);
     room.updatedAt = Date.now();
@@ -3113,39 +3597,7 @@ async function startServer() {
     });
   });
 
-  // DELETE /api/rooms/:code/files - Clear all files
-  app.delete("/api/rooms/:code/files", (req, res) => {
-    const code = req.params.code.trim().toUpperCase();
-    const room = rooms.get(code);
-
-    if (!room) {
-      return res.status(404).json({ error: "Room not found" });
-    }
-
-    room.files = [];
-    room.updatedAt = Date.now();
-    saveRoomsToDisk();
-
-    broadcastToRoom(code, "files_updated", {
-      files: [],
-      room: {
-        code: room.code,
-        files: [],
-        members: room.members,
-        allowMemberUploads: room.allowMemberUploads === true,
-        isPaused: room.isPaused,
-        updatedAt: room.updatedAt
-      }
-    });
-
-    res.json({
-      success: true,
-      files: [],
-      message: "All files removed from room"
-    });
-  });
-
-  // In-memory WebRTC signals map: roomCode -> signalData
+  // In-memory WebRTC signals map: roomCode -> signalData (Rate-limited & size-bounded)
   const roomSignals = new Map<string, {
     offer?: any;
     answer?: any;
@@ -3154,14 +3606,40 @@ async function startServer() {
     updatedAt: number;
   }>();
 
-  // POST /api/rooms/:code/signal - Post WebRTC signal (offer, answer, or candidate)
-  app.post("/api/rooms/:code/signal", (req, res) => {
+  const signalLimiter = createRateLimiter({
+    name: "webrtc_signal",
+    windowMs: 60 * 1000,
+    maxRequests: 120,
+    message: "WebRTC signaling rate limit exceeded.",
+  });
+
+  // POST /api/rooms/:code/signal - Post WebRTC signal (requires room access & prevents flooding)
+  app.post("/api/rooms/:code/signal", signalLimiter, (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    const { offer, answer, senderCandidate, receiverCandidate, reset } = req.body;
+    if (!isValidRoomCode(code)) {
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
+    const room = getOrLoadRoom(code);
+    if (!room || room.isEnded) {
+      return res.status(404).json({ error: "Active room not found" });
+    }
+    if (!hasRoomReadAccess(room, req)) {
+      return res.status(403).json({ error: "Unauthorized: room access required for signaling." });
+    }
+
+    const { offer, answer, senderCandidate, receiverCandidate, reset } = req.body || {};
 
     if (reset) {
       roomSignals.delete(code);
       return res.json({ success: true, reset: true });
+    }
+
+    // Cap SDP payload sizes to prevent memory exhaustion
+    if (offer && JSON.stringify(offer).length > 65536) {
+      return res.status(413).json({ error: "Offer payload too large" });
+    }
+    if (answer && JSON.stringify(answer).length > 65536) {
+      return res.status(413).json({ error: "Answer payload too large" });
     }
 
     let signal = roomSignals.get(code);
@@ -3176,132 +3654,162 @@ async function startServer() {
 
     if (offer) signal.offer = offer;
     if (answer) signal.answer = answer;
-    if (senderCandidate) signal.senderCandidates.push(senderCandidate);
-    if (receiverCandidate) signal.receiverCandidates.push(receiverCandidate);
+    if (senderCandidate && signal.senderCandidates.length < 100) {
+      signal.senderCandidates.push(senderCandidate);
+    }
+    if (receiverCandidate && signal.receiverCandidates.length < 100) {
+      signal.receiverCandidates.push(receiverCandidate);
+    }
     signal.updatedAt = Date.now();
 
-    // Broadcast instant WebRTC signal to all peers in the room over SSE
     broadcastToRoom(code, "webrtc_signal", { signal });
 
-    res.json({
+    return res.json({
       success: true,
       signal
     });
   });
 
-  // GET /api/rooms/:code/signal - Get current WebRTC signal state
-  app.get("/api/rooms/:code/signal", (req, res) => {
+  // GET /api/rooms/:code/signal - Get current WebRTC signal state (requires room access)
+  app.get("/api/rooms/:code/signal", signalLimiter, (req, res) => {
     const code = req.params.code.trim().toUpperCase();
+    if (!isValidRoomCode(code)) {
+      return res.status(400).json({ error: "Invalid room code format" });
+    }
+    const room = getOrLoadRoom(code);
+    if (!room || room.isEnded) {
+      return res.status(404).json({ error: "Active room not found" });
+    }
+    if (!hasRoomReadAccess(room, req)) {
+      return res.status(403).json({ error: "Unauthorized: room access required for signaling." });
+    }
     const signal = roomSignals.get(code) || {
       senderCandidates: [],
       receiverCandidates: [],
       updatedAt: Date.now()
     };
-    res.json(signal);
+    return res.json(signal);
   });
 
-  // POST /api/rooms/:code/regenerate - Regenerate room code
+  // POST /api/rooms/:code/regenerate - Regenerate room code (Host-only!)
   app.post("/api/rooms/:code/regenerate", (req, res) => {
     const oldCode = req.params.code.trim().toUpperCase();
-    const oldRoom = rooms.get(oldCode);
+    const oldRoom = getOrLoadRoom(oldCode);
+
+    if (!oldRoom) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+    if (!isRequestVerifiedHost(oldRoom, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can regenerate the room code." });
+    }
 
     const newCode = generateRoomCode();
-    let files: ServerFileInfo[] = [];
-    let isPaused = false;
+    const files: ServerFileInfo[] = [...oldRoom.files];
+    const isPaused = oldRoom.isPaused;
 
-    if (oldRoom) {
-      // Mark old room as ended (disconnects receivers automatically)
-      oldRoom.isEnded = true;
-      oldRoom.updatedAt = Date.now();
-      files = [...oldRoom.files];
-      isPaused = oldRoom.isPaused;
+    oldRoom.isEnded = true;
+    oldRoom.updatedAt = Date.now();
 
-      // Invalidate and purge all temporary chunk upload sessions on the old invalidated code
-      for (const [key, session] of activeChunkSessions.entries()) {
-        if (key.startsWith(oldCode + '_')) {
-          activeChunkSessions.delete(key);
-          try {
-            if (fs.existsSync(session.inProgressFilePath)) {
-              fs.unlinkSync(session.inProgressFilePath);
-            }
-          } catch {}
-        }
+    for (const [key, session] of activeChunkSessions.entries()) {
+      if (key.startsWith(oldCode + '_')) {
+        activeChunkSessions.delete(key);
+        try {
+          if (fs.existsSync(session.inProgressFilePath)) {
+            fs.unlinkSync(session.inProgressFilePath);
+          }
+        } catch {}
       }
     }
 
+    const newHostSecret = generateRoomHostSecret();
     const newRoom: ServerRoom = {
       code: newCode,
+      roomName: oldRoom.roomName,
       isPaused,
       isEnded: false,
+      allowMemberUploads: oldRoom.allowMemberUploads,
+      isPasswordProtected: oldRoom.isPasswordProtected,
+      roomPasswordHash: oldRoom.roomPasswordHash,
+      hostSecret: newHostSecret,
+      hostId: oldRoom.hostId,
+      hostName: oldRoom.hostName,
+      hostUserId: oldRoom.hostUserId,
+      hostEmail: oldRoom.hostEmail,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      files
+      files: files.map((f) => ({ ...f, downloadUrl: `/api/rooms/${newCode}/files/${f.id}/download` })),
     };
 
     rooms.set(newCode, newRoom);
     saveRoomsToDisk();
 
-    // Notify all receivers on the old room code that room was regenerated
-    broadcastToRoom(oldCode, "room_regenerated", {
-      oldCode,
-      newCode
-    });
+    broadcastToRoom(oldCode, "room_regenerated", { oldCode, newCode });
 
-    res.json({
+    const hostToken = createHostToken(newCode, newHostSecret);
+    const roomToken = createRoomAccessToken(newCode, getRoomPasswordVersion(newRoom));
+
+    return res.json({
       success: true,
       oldCode,
+      hostToken,
+      roomToken,
       room: {
         code: newRoom.code,
         isPaused: newRoom.isPaused,
         isEnded: newRoom.isEnded,
         createdAt: newRoom.createdAt,
         updatedAt: newRoom.updatedAt,
-        files: newRoom.files
+        files: attachSignedDownloadTokensIfProtected(newRoom, newRoom.files)
       }
     });
   });
 
-  // POST /api/rooms/:code/end - End session
-  app.post("/api/rooms/:code/end", (req, res) => {
+  // POST /api/rooms/:code/end - End session (Host-only!)
+  app.post("/api/rooms/:code/end", async (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    const room = rooms.get(code);
-    if (room) {
-      room.isEnded = true;
-      room.files = [];
-      room.members = [];
-      room.updatedAt = Date.now();
-      saveRoomsToDisk();
+    const room = getOrLoadRoom(code);
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
     }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can end this room." });
+    }
+    for (const file of room.files || []) {
+      await cleanupRoomFileObject(file);
+    }
+    room.isEnded = true;
+    room.files = [];
+    room.members = [];
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
     broadcastToRoom(code, "room_ended", { code, isEnded: true, message: "Room session ended by host" });
-    res.json({ success: true, message: "Room session ended", code });
+    return res.json({ success: true, message: "Room session ended", code });
   });
 
-  app.delete("/api/rooms/:code", (req, res) => {
+  // DELETE /api/rooms/:code - Permanently end room and clean up R2 + disk files (Host-only!)
+  app.delete("/api/rooms/:code", async (req, res) => {
     const code = req.params.code.trim().toUpperCase();
-    const room = rooms.get(code);
+    const room = getOrLoadRoom(code);
 
-    if (room) {
-      // Physically remove all stored files for this room
-      if (Array.isArray(room.files)) {
-        for (const file of room.files) {
-          if (file.storagePath && fs.existsSync(file.storagePath)) {
-            try {
-              fs.unlinkSync(file.storagePath);
-            } catch (unlinkErr) {
-              console.warn("Could not delete file on session end:", unlinkErr);
-            }
-          }
-        }
-      }
-
-      room.isEnded = true;
-      room.files = [];
-      room.members = [];
-      room.updatedAt = Date.now();
-      saveRoomsToDisk();
+    if (!room) {
+      return res.status(404).json({ error: "Room not found" });
+    }
+    if (!isRequestVerifiedHost(room, req)) {
+      return res.status(403).json({ error: "Forbidden: only the room host can delete this room." });
     }
 
-    // Immediately alert all connected devices & tabs that host ended the room session
+    if (Array.isArray(room.files)) {
+      for (const file of room.files) {
+        await cleanupRoomFileObject(file);
+      }
+    }
+
+    room.isEnded = true;
+    room.files = [];
+    room.members = [];
+    room.updatedAt = Date.now();
+    saveRoomsToDisk();
+
     broadcastToRoom(code, "room_ended", {
       code,
       isEnded: true,
@@ -3315,16 +3823,19 @@ async function startServer() {
       members: []
     });
 
-    res.json({
+    return res.json({
       success: true,
       message: "Room session ended and all files deleted",
       code
     });
   });
 
-  // POST /api/rooms/end-all - End all active rooms
-  app.post("/api/rooms/end-all", (_req, res) => {
+  // POST /api/rooms/end-all - End all active rooms (STRICTLY Super Admin only!)
+  app.post("/api/rooms/end-all", requireAdmin, requireSuperAdmin, async (_req, res) => {
     for (const [code, room] of rooms.entries()) {
+      for (const file of room.files || []) {
+        await cleanupRoomFileObject(file);
+      }
       room.isEnded = true;
       room.files = [];
       room.members = [];
@@ -3333,7 +3844,7 @@ async function startServer() {
       broadcastToRoom(code, "room_ended", {
         code,
         isEnded: true,
-        message: "All rooms ended by system"
+        message: "All rooms ended by system administrator"
       });
       broadcastToRoom(code, "sync", {
         code,
@@ -3346,7 +3857,7 @@ async function startServer() {
     rooms.clear();
     saveRoomsToDisk();
 
-    res.json({
+    return res.json({
       success: true,
       message: "All active rooms have been ended."
     });
@@ -3685,64 +4196,71 @@ async function startServer() {
   initCampaignStore();
 
   // ==================== USER REGISTRATION & SYNC API ====================
+  // Strips privileged fields so clients CANNOT self-upgrade subscription/plan/quota/role!
   app.post("/api/users/sync", (req, res) => {
     try {
-      const user = req.body;
-      if (!user || !user.uid) {
+      const user = req.body || {};
+      if (!user || typeof user.uid !== "string" || !user.uid.trim()) {
         return res.status(400).json({ error: "Missing required uid" });
       }
-      const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "";
+      const clientIp = getClientIp(req);
       const userAgent = req.headers["user-agent"] || "";
       const synced = syncRegisteredUser({
-        ...user,
-        ipAddress: String(clientIp).split(",")[0].trim(),
-        userAgent: String(userAgent),
+        uid: user.uid.trim().slice(0, 128),
+        email: typeof user.email === "string" ? user.email.trim().toLowerCase().slice(0, 160) : "",
+        displayName: typeof user.displayName === "string" ? user.displayName.trim().slice(0, 100) : "",
+        photoURL: typeof user.photoURL === "string" && user.photoURL.startsWith("https://") ? user.photoURL.slice(0, 500) : "",
+        ipAddress: clientIp,
+        userAgent: String(userAgent).slice(0, 300),
       });
-      res.json({ success: true, user: synced });
+      return res.json({ success: true, user: synced });
     } catch (err: any) {
-      console.error("Error syncing registered user:", err);
-      res.status(500).json({ error: err.message || "Failed to sync user profile" });
+      return res.status(500).json({ error: sanitizePublicError(err, "Failed to sync user profile") });
     }
   });
 
-  app.get("/api/users/registered", (_req, res) => {
+  // Protected: User directory contains PII — Admin only!
+  app.get("/api/users/registered", requireAdmin, (_req, res) => {
     try {
       const users = getRegisteredUsersList();
-      res.json({ success: true, total: users.length, users });
+      return res.json({ success: true, total: users.length, users });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to retrieve registered users" });
+      return res.status(500).json({ error: sanitizePublicError(err, "Failed to retrieve registered users") });
     }
   });
 
   // ==================== ADVERTISER & WALLPAPER CAMPAIGNS API ====================
-  // Get all active campaigns & wallpapers (Used by main background shuffler & advertiser dashboard)
   app.get("/api/campaigns", (_req, res) => {
     try {
       const campaigns = getAllCampaigns();
       res.setHeader("Cache-Control", "no-cache");
-      res.json({ success: true, campaigns });
+      return res.json({ success: true, campaigns });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to fetch campaigns" });
+      return res.status(500).json({ error: sanitizePublicError(err, "Failed to fetch campaigns") });
     }
   });
 
-  // Create or update a campaign / wallpaper flight
+  // Public campaign submissions are forced to 'pending_approval'; only verified admins can publish directly
   app.post("/api/campaigns", (req, res) => {
     try {
       const campaign = req.body;
       if (!campaign || !campaign.id || !campaign.title) {
         return res.status(400).json({ error: "Missing required campaign fields (id, title)" });
       }
-      const updatedList = saveCampaign(campaign);
-      res.json({ success: true, campaigns: updatedList, campaign });
+      const isAdmin = isRequestVerifiedAdmin(req);
+      const safeCampaign = {
+        ...campaign,
+        status: isAdmin ? (campaign.status || "active") : "pending_approval",
+      };
+      const updatedList = saveCampaign(safeCampaign);
+      return res.json({ success: true, campaigns: updatedList, campaign: safeCampaign });
     } catch (err: any) {
-      console.error("Error saving campaign:", err);
-      res.status(500).json({ error: err.message || "Failed to save campaign" });
+      return res.status(500).json({ error: sanitizePublicError(err, "Failed to save campaign") });
     }
   });
 
-  // Toggle campaign status (active vs paused vs pending_approval vs rejected)
-  app.patch("/api/campaigns/:id/status", (req, res) => {
+  // Toggle campaign status — Admin only!
+  app.patch("/api/campaigns/:id/status", requireAdmin, (req, res) => {
     try {
       const { id } = req.params;
       const { status } = req.body;
@@ -3750,72 +4268,84 @@ async function startServer() {
       if (!updated) {
         return res.status(404).json({ error: "Campaign not found" });
       }
-      res.json({ success: true, campaign: updated });
+      return res.json({ success: true, campaign: updated });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to update campaign status" });
+      return res.status(500).json({ error: sanitizePublicError(err, "Failed to update campaign status") });
     }
   });
 
-  // Delete a campaign
-  app.delete("/api/campaigns/:id", (req, res) => {
+  // Delete a campaign — Super Admin only!
+  app.delete("/api/campaigns/:id", requireAdmin, requireSuperAdmin, (req, res) => {
     try {
       const { id } = req.params;
       const remaining = deleteCampaign(id);
-      res.json({ success: true, campaigns: remaining });
+      return res.json({ success: true, campaigns: remaining });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to delete campaign" });
+      return res.status(500).json({ error: sanitizePublicError(err, "Failed to delete campaign") });
     }
   });
 
-  // Track flight impressions
   app.post("/api/campaigns/:id/impression", (req, res) => {
     try {
       recordImpression(req.params.id);
-      res.json({ success: true });
+      return res.json({ success: true });
     } catch {
-      res.json({ success: false });
+      return res.json({ success: false });
     }
   });
 
-  // Track flight clicks
   app.post("/api/campaigns/:id/click", (req, res) => {
     try {
       recordClick(req.params.id);
-      res.json({ success: true });
+      return res.json({ success: true });
     } catch {
-      res.json({ success: false });
+      return res.json({ success: false });
     }
   });
 
-  // Upload artwork visual for ad wallpaper (supports multipart file or base64 JSON)
-  app.post("/api/campaigns/upload", upload.single("image"), async (req, res) => {
+  // Upload artwork visual for ad wallpaper (scoped 10MB body limit, validates image magic bytes)
+  app.post("/api/campaigns/upload", express.json({ limit: "10mb" }), upload.single("image"), async (req, res) => {
     try {
-      // 1. Multipart file upload
       if (req.file) {
         const fileBuffer = fs.readFileSync(req.file.path);
-        const imageUrl = await saveUploadedVisual(fileBuffer, req.file.originalname, req.file.mimetype);
-        // Clean up temp file
+        const check = validateUploadedFile(req.file.originalname, req.file.mimetype, fileBuffer.subarray(0, 512));
         try { fs.unlinkSync(req.file.path); } catch {}
+        if (!check.valid || !check.serverMime.startsWith("image/")) {
+          return res.status(400).json({ error: "Only valid static image files (JPEG, PNG, WebP, GIF) are allowed." });
+        }
+        const imageUrl = await saveUploadedVisual(fileBuffer, check.safeName, check.serverMime);
         return res.json({ success: true, imageUrl });
       }
 
-      // 2. Base64 payload upload
-      const { imageBase64, filename } = req.body;
+      const { imageBase64, filename } = req.body || {};
       if (imageBase64 && typeof imageBase64 === "string") {
-        const imageUrl = await saveUploadedVisualBase64(imageBase64, filename);
+        if (!/^data:image\/(jpeg|jpg|png|webp|gif|avif);base64,/i.test(imageBase64)) {
+          return res.status(400).json({ error: "Only valid static image data URLs are allowed." });
+        }
+        const imageUrl = await saveUploadedVisualBase64(imageBase64, sanitizeFilename(filename || "campaign.jpg"));
         return res.json({ success: true, imageUrl });
       }
 
       return res.status(400).json({ error: "No image file or imageBase64 data provided" });
     } catch (err: any) {
-      console.error("Error uploading campaign visual:", err);
-      res.status(500).json({ error: err.message || "Failed to process image upload" });
+      return res.status(500).json({ error: sanitizePublicError(err, "Failed to process image upload") });
     }
   });
 
   // API 404 catch-all (prevents unmatched API routes from returning HTML)
   app.all("/api/*", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found" });
+  });
+
+  // Global error handler — NEVER exposes stack traces or internal server details
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const status = typeof err?.status === "number" && err.status >= 400 && err.status < 600 ? err.status : 500;
+    if (err?.type === "entity.too.large") {
+      return res.status(413).json({ error: "Request payload exceeds allowed size limit." });
+    }
+    return res.status(status).json({
+      error: sanitizePublicError(err, "Internal server error."),
+    });
   });
 
   // Explicitly serve static public assets (including uploaded logo.png) with correct MIME types
@@ -3855,9 +4385,18 @@ async function startServer() {
     });
   }
 
+  if (process.env.AIRSHARE_NO_AUTO_LISTEN === "true") {
+    return app;
+  }
+
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`AirShare Server running on http://0.0.0.0:${PORT}`);
   });
+  return app;
 }
 
-startServer();
+export { startServer };
+
+if (process.env.AIRSHARE_NO_AUTO_LISTEN !== "true") {
+  startServer();
+}

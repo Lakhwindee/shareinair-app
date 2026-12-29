@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Lock, Mail, AlertCircle, Eye, EyeOff, KeyRound, ArrowRight } from 'lucide-react';
-import { loginAdmin } from '../../services/adminApi';
+import { loginAdmin, getAdminAuthStatus, bootstrapAdminPassword } from '../../services/adminApi';
 import { AdminUser } from '../../types/admin';
 import { auth } from '../../services/firebase';
 
@@ -20,7 +20,15 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [needsSetup, setNeedsSetup] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    getAdminAuthStatus()
+      .then((st) => setNeedsSetup(Boolean(st.needsInitialSetup)))
+      .catch(() => setNeedsSetup(false));
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -35,11 +43,15 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
     setError(null);
 
     try {
+      if (needsSetup) {
+        await bootstrapAdminPassword(email.trim(), password.trim());
+        setNeedsSetup(false);
+      }
       const res = await loginAdmin(email.trim(), password.trim());
+      setPassword('');
       onSuccess(res.admin);
     } catch (err: any) {
-      console.error('Admin authentication error:', err);
-      setError(err.message || 'Access denied: Incorrect admin password or secret key.');
+      setError(err.message || 'Access denied: Incorrect admin credentials.');
     } finally {
       setIsLoading(false);
     }
@@ -54,9 +66,13 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           <div className="w-14 h-14 bg-white/15 border border-white/25 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg shadow-black/10 backdrop-blur-sm">
             <Lock className="w-7 h-7 text-white" />
           </div>
-          <h2 className="text-xl font-extrabold text-white tracking-tight">Admin Console Access</h2>
+          <h2 className="text-xl font-extrabold text-white tracking-tight">
+            {needsSetup ? 'Initialize Admin Password' : 'Admin Console Access'}
+          </h2>
           <p className="text-xs text-indigo-100/90 mt-1 max-w-xs mx-auto">
-            Protected area. Please enter the master admin password or secret security key.
+            {needsSetup
+              ? 'First-run setup: set a strong master password (12+ characters) to lock the admin console.'
+              : 'Protected area. Enter your configured admin secret key to authenticate.'}
           </p>
         </div>
 

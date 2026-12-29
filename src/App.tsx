@@ -8,6 +8,7 @@ import { motion, AnimatePresence, type Variants } from 'motion/react';
 import { Folder, Loader2, HelpCircle } from 'lucide-react';
 import { FileItem, Room, RoomMember, ToastMessage, HostedRoomSummary, CustomBranding } from './types';
 import { safeFetchJson, isStaticDeployment } from './utils/apiUtils';
+import { apiFetch } from './services/sessionSecurity';
 import { generateFileId, getFileCategory, readFileAsDataUrl, processUploadedFiles, formatFileSize } from './utils/fileUtils';
 import {
   getHostedRooms,
@@ -2750,7 +2751,39 @@ export default function App() {
               clientUploadingIdsRef.current.has(prevLocalFile.id) ||
               (fsFile ? clientUploadingIdsRef.current.has(fsFile.id) : false);
 
-            const isRemoteUploading = !isLocalUploading && fsFile?.isUploading === true && !fsFile.error;
+            const hasReadyMedia = (item: any) =>
+              Boolean(
+                item &&
+                (item.downloadUrl ||
+                  item.dataUrl ||
+                  item.isChunkedInFirestore)
+              );
+
+            const pickBestDownloadUrl = (a?: string, b?: string): string => {
+              if (!a) return b || '';
+              if (!b) return a || '';
+              if (a.includes('dlToken=')) return a;
+              if (b.includes('dlToken=')) return b;
+              if (a.startsWith('http') && !a.includes('/api/rooms/')) return a;
+              if (b.startsWith('http') && !b.includes('/api/rooms/')) return b;
+              return a.startsWith('/') ? a : b;
+            };
+
+            const prevCompleted =
+              prevLocalFile.isUploading === false &&
+              (Number(prevLocalFile.uploadProgress ?? 0) >= 100 || hasReadyMedia(prevLocalFile));
+            const fsCompleted =
+              Boolean(fsFile) &&
+              (fsFile.isUploading === false ||
+                Number(fsFile.uploadProgress ?? 0) >= 100 ||
+                hasReadyMedia(fsFile));
+
+            const isRemoteUploading =
+              !isLocalUploading &&
+              !prevCompleted &&
+              !fsCompleted &&
+              fsFile?.isUploading === true &&
+              !fsFile.error;
 
             const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
@@ -2789,7 +2822,7 @@ export default function App() {
                 id: prevLocalFile.id || fsFile.id,
                 name: prevLocalFile.name || fsFile.name,
                 folderName: fsFile.folderName || prevLocalFile.folderName || undefined,
-                downloadUrl: fsFile.downloadUrl || prevLocalFile?.downloadUrl || '',
+                downloadUrl: pickBestDownloadUrl(fsFile.downloadUrl, prevLocalFile?.downloadUrl),
                 storagePath: fsFile.storagePath || prevLocalFile?.storagePath || '',
                 dataUrl: fsFile.dataUrl || prevLocalFile?.dataUrl || undefined,
                 isChunkedInFirestore: Boolean(fsFile.isChunkedInFirestore || prevLocalFile?.isChunkedInFirestore),
@@ -2836,7 +2869,8 @@ export default function App() {
               continue;
             }
             const cachedBlob = blobUrlCacheRef.current.get(fsFile.id);
-            const isFsUploading = fsFile.isUploading === true && (fsFile.uploadProgress === undefined || fsFile.uploadProgress < 100);
+            const fsHasReady = Boolean(fsFile.downloadUrl || fsFile.dataUrl || fsFile.isChunkedInFirestore);
+            const isFsUploading = !fsHasReady && fsFile.isUploading === true && (fsFile.uploadProgress === undefined || fsFile.uploadProgress < 100);
             mergedFiles.push({
               ...fsFile,
               blobUrl: cachedBlob && cachedBlob.startsWith('blob:') ? cachedBlob : undefined,
@@ -2949,6 +2983,16 @@ export default function App() {
             ? firestoreRoom.roomPassword
             : (prev.roomPassword || '');
 
+          const normUrl = (u?: string) => {
+            if (!u) return '';
+            try {
+              const p = new URL(u, window.location.origin);
+              return p.pathname + (p.searchParams.has('dlToken') ? '?dlToken' : '');
+            } catch {
+              return u.split('?')[0];
+            }
+          };
+
           if (
             prev.files.length === resultFiles.length &&
             prev.files.every((f, idx) => {
@@ -2957,7 +3001,8 @@ export default function App() {
                 f.id === rf.id &&
                 f.uploadProgress === rf.uploadProgress &&
                 f.isUploading === rf.isUploading &&
-                f.downloadUrl === rf.downloadUrl &&
+                normUrl(f.downloadUrl) === normUrl(rf.downloadUrl) &&
+                Boolean(f.isChunkedInFirestore) === Boolean(rf.isChunkedInFirestore) &&
                 f.name === rf.name &&
                 f.size === rf.size
               );
@@ -3129,7 +3174,34 @@ export default function App() {
             clientUploadingIdsRef.current.has(prevLocalFile.id) ||
             (sFile ? clientUploadingIdsRef.current.has(sFile.id) : false);
 
-          const isRemoteUploading = !isLocalUploading && sFile?.isUploading === true && !sFile.error;
+          const hasReadyMedia = (item: any) =>
+            Boolean(item && (item.downloadUrl || item.dataUrl || item.isChunkedInFirestore));
+
+          const pickBestDownloadUrl = (a?: string, b?: string): string => {
+            if (!a) return b || '';
+            if (!b) return a || '';
+            if (a.includes('dlToken=')) return a;
+            if (b.includes('dlToken=')) return b;
+            if (a.startsWith('http') && !a.includes('/api/rooms/')) return a;
+            if (b.startsWith('http') && !b.includes('/api/rooms/')) return b;
+            return a.startsWith('/') ? a : b;
+          };
+
+          const prevCompleted =
+            prevLocalFile.isUploading === false &&
+            (Number(prevLocalFile.uploadProgress ?? 0) >= 100 || hasReadyMedia(prevLocalFile));
+          const serverCompleted =
+            Boolean(sFile) &&
+            (sFile.isUploading === false ||
+              Number(sFile.uploadProgress ?? 0) >= 100 ||
+              hasReadyMedia(sFile));
+
+          const isRemoteUploading =
+            !isLocalUploading &&
+            !prevCompleted &&
+            !serverCompleted &&
+            sFile?.isUploading === true &&
+            !sFile.error;
 
           const isActivelyUploading = isLocalUploading || isRemoteUploading;
 
@@ -3171,7 +3243,7 @@ export default function App() {
               type: prevLocalFile.type || sFile.type || 'application/octet-stream',
               category: prevLocalFile.category || sFile.category || getFileCategory(sFile.name, sFile.type),
               uploadedAt: prevLocalFile.uploadedAt || sFile.uploadedAt || Date.now(),
-              downloadUrl: sFile.downloadUrl || prevLocalFile?.downloadUrl || '',
+              downloadUrl: pickBestDownloadUrl(sFile.downloadUrl, prevLocalFile?.downloadUrl),
               storagePath: sFile.storagePath || prevLocalFile?.storagePath || '',
               dataUrl: sFile.dataUrl || prevLocalFile?.dataUrl || undefined,
               isChunkedInFirestore: Boolean(sFile.isChunkedInFirestore || prevLocalFile?.isChunkedInFirestore),
@@ -3217,7 +3289,8 @@ export default function App() {
             continue;
           }
           const cachedBlob = blobUrlCacheRef.current.get(sFile.id);
-          const isSUploading = sFile.isUploading === true && (sFile.uploadProgress === undefined || sFile.uploadProgress < 100);
+          const sHasReady = Boolean(sFile.downloadUrl || sFile.dataUrl || sFile.isChunkedInFirestore);
+          const isSUploading = !sHasReady && sFile.isUploading === true && (sFile.uploadProgress === undefined || sFile.uploadProgress < 100);
           mergedFiles.push({
             id: sFile.id,
             name: sFile.name,
@@ -3316,6 +3389,16 @@ export default function App() {
           ? serverRoom.roomPassword
           : (prev.roomPassword || '');
 
+        const normUrl = (u?: string) => {
+          if (!u) return '';
+          try {
+            const p = new URL(u, window.location.origin);
+            return p.pathname + (p.searchParams.has('dlToken') ? '?dlToken' : '');
+          } catch {
+            return u.split('?')[0];
+          }
+        };
+
         if (
           prev.files.length === resultFiles.length &&
           prev.files.every((f, idx) => {
@@ -3324,7 +3407,8 @@ export default function App() {
               f.id === rf.id &&
               f.uploadProgress === rf.uploadProgress &&
               f.isUploading === rf.isUploading &&
-              f.downloadUrl === rf.downloadUrl &&
+              normUrl(f.downloadUrl) === normUrl(rf.downloadUrl) &&
+              Boolean(f.isChunkedInFirestore) === Boolean(rf.isChunkedInFirestore) &&
               f.name === rf.name &&
               f.size === rf.size
             );
@@ -3357,7 +3441,17 @@ export default function App() {
     const connectSSE = () => {
       if (isCleanedUp) return;
       try {
-        eventSource = new EventSource(`/api/rooms/${currentCode}/events`);
+        const savedRoomToken = (() => {
+          try {
+            return sessionStorage.getItem(`airshare_room_token_${currentCode.toUpperCase()}`) || '';
+          } catch {
+            return '';
+          }
+        })();
+        const sseUrl = savedRoomToken
+          ? `/api/rooms/${currentCode}/events?roomToken=${encodeURIComponent(savedRoomToken)}`
+          : `/api/rooms/${currentCode}/events`;
+        eventSource = new EventSource(sseUrl);
 
         eventSource.addEventListener('sync', (e) => {
           try {
@@ -3608,7 +3702,7 @@ export default function App() {
         // Skip polling during active uploads to prevent UI jitter/flickering
         if (activeUploadingFilesRef.current.size > 0) return;
 
-        const res = await fetch(`/api/rooms/${currentCode}?_t=${Date.now()}`, {
+        const res = await apiFetch(`/api/rooms/${currentCode}?_t=${Date.now()}`, {
           cache: 'no-store',
           headers: { Pragma: 'no-cache', 'Cache-Control': 'no-cache' },
         });
@@ -3916,29 +4010,22 @@ export default function App() {
             });
             results[i] = finalizedFile;
 
-            // Instantly sync individual completed file in background (non-blocking so next waiting file starts with zero delay!)
+            // Instantly register completed file on Express server (non-blocking); uploadFileUniversally already synced Firestore cleanly!
             const targetRoomCode = activeRoom.code;
-            (async () => {
-              try {
-                const latestRoomSnap = await getRoomFromFirestore(targetRoomCode);
-                const existingFsFiles = latestRoomSnap?.files || [];
-                const filteredFsFiles = existingFsFiles.filter((f) => f.id !== finalizedFile.id && f.id !== tempId);
-                const mergedFsFiles = [finalizedFile, ...filteredFsFiles];
-                createOrUpdateRoomInFirestore({
-                  ...activeRoom,
-                  files: mergedFsFiles,
-                  updatedAt: Date.now(),
-                }).catch(() => {});
-                fetch(`/api/rooms/${targetRoomCode}/files`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    files: [finalizedFile],
-                    allowMemberUploads: activeRoom.allowMemberUploads === true,
-                  }),
-                }).catch(() => {});
-              } catch {}
-            })();
+            apiFetch(`/api/rooms/${targetRoomCode}/files`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                files: [
+                  {
+                    ...finalizedFile,
+                    blobUrl: undefined,
+                    dataUrl: finalizedFile.dataUrl && !finalizedFile.isChunkedInFirestore && finalizedFile.dataUrl.length <= 250000 ? finalizedFile.dataUrl : undefined,
+                  },
+                ],
+                allowMemberUploads: activeRoomRef.current?.allowMemberUploads === true,
+              }),
+            }).catch(() => {});
 
           } catch (uploadErr: any) {
             console.error('Upload failed:', uploadErr);

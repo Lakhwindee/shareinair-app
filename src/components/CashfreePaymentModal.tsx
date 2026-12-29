@@ -250,7 +250,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         customerName: customerName.trim() || 'Customer',
         customerEmail: emailToUse,
         customerPhone: customerPhone.trim() || '9876543210',
-        environment: selectedEnvironment,
         notes: {
           title: displayTitle,
           flight: customDurationLabel || 'Subscription',
@@ -318,7 +317,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   }, [isOpen, step, activeOrderId, planKey]);
 
   // Real Server-Side Verification directly with Cashfree
-  const handleVerifyPaymentStatus = async (orderIdToVerify?: string, retries = 1, simulateSuccess = false) => {
+  const handleVerifyPaymentStatus = async (orderIdToVerify?: string, retries = 1) => {
     const id = orderIdToVerify || activeOrderId || localStorage.getItem('cashfree_last_order_id');
     if (!id) {
       setIsProcessing(false);
@@ -335,7 +334,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
 
     for (let attempt = 0; attempt < retries; attempt++) {
       try {
-        const verifyRes = await verifyCashfreeOrder(id, simulateSuccess);
+        const verifyRes = await verifyCashfreeOrder(id);
 
         if (verifyRes.success && verifyRes.isPaid) {
           setIsProcessing(false);
@@ -356,9 +355,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
         }
 
         setIsProcessing(false);
-        if (!simulateSuccess) {
-          onShowToast('Payment Status', 'Waiting for completion in the Cashfree checkout window.', 'info');
-        }
+        onShowToast('Payment Status', 'Waiting for completion in the Cashfree checkout window.', 'info');
       } catch (err: any) {
         if (attempt < retries - 1) {
           await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -680,17 +677,6 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         <span>Verify Payment Status</span>
                       </>
                     )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleVerifyPaymentStatus(activeOrderId || undefined, 1, true)}
-                    disabled={isProcessing}
-                    className="w-full sm:w-auto px-4 py-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold text-xs transition-all flex items-center justify-center gap-1 cursor-pointer"
-                    title="Instant verification for test mode"
-                  >
-                    <Zap className="w-4 h-4 text-amber-600" />
-                    <span>⚡ Test Sandbox Pass</span>
                   </button>
                 </div>
 

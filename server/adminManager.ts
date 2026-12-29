@@ -2,6 +2,13 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
+import {
+  hashPasswordSecret,
+  issueSignedAnonymousId,
+  timingSafeEqualStr,
+  verifyPasswordSecret,
+  verifySignedAnonymousId,
+} from './securityUtils.ts';
 
 const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
 const ADMIN_DATA_DIR = path.join(UPLOADS_DIR, 'admin_meta');
@@ -458,6 +465,181 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
   next();
 }
 
+// Middleware: Strictly require Super Admin role (blocks moderators and auditors)
+export function requireSuperAdmin(req: Request, res: Response, next: NextFunction): void {
+  const session = (req as any).adminSession as AdminSession | undefined;
+  if (!session) {
+    res.status(401).json({ error: 'Unauthorized: Admin authentication required.', code: 'ADMIN_AUTH_REQUIRED' });
+    return;
+  }
+  if (session.role !== 'super_admin') {
+    logAuditEvent({
+      actor: session.email,
+      action: 'PRIVILEGE_ESCALATION_BLOCKED',
+      targetType: 'system',
+      details: `Role "${session.role}" denied access to super-admin endpoint ${req.method} ${req.originalUrl}`,
+      ipAddress: req.ip,
+      severity: 'warning',
+    });
+    res.status(403).json({
+      error: 'Forbidden: This operation requires Super Administrator privileges.',
+      code: 'SUPER_ADMIN_REQUIRED',
+    });
+    return;
+  }
+  next();
+}
+
+// Middleware: Require Moderator or Super Admin (blocks read-only auditors from mutating state)
+export function requireModeratorOrHigher(req: Request, res: Response, next: NextFunction): void {
+  const session = (req as any).adminSession as AdminSession | undefined;
+  if (!session) {
+    res.status(401).json({ error: 'Unauthorized: Admin authentication required.', code: 'ADMIN_AUTH_REQUIRED' });
+    return;
+  }
+  if (session.role !== 'super_admin' && session.role !== 'moderator') {
+    res.status(403).json({
+      error: 'Forbidden: Auditor accounts have read-only access.',
+      code: 'MODERATOR_OR_HIGHER_REQUIRED',
+    });
+    return;
+  }
+  next();
+}
+
+// ---------------------------------------------------------------------------
+// Hardened Admin Credential Verification & Brute-Force Protection
+// Zero hardcoded passwords! Uses process.env.ADMIN_SECRET_KEY (preferred) or
+// a one-time first-run scrypt password claimed via /api/admin/auth/bootstrap.
+// ---------------------------------------------------------------------------
+const ADMIN_AUTH_FILE = path.join(process.cwd(), 'uploads', 'admin_auth.json');
+
+interface AdminAuthRecord {
+  passwordHash: string;
+  claimedByEmail: string;
+  claimedAt: number;
+}
+
+interface LoginAttemptState {
+  failedCount: number;
+  firstFailedAt: number;
+  lockedUntil: number;
+}
+
+const adminLoginAttempts = new Map<string, LoginAttemptState>();
+const MAX_FAILED_ADMIN_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+
+function loadBootstrapAdminAuth(): AdminAuthRecord | null {
+  try {
+    if (fs.existsSync(ADMIN_AUTH_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(ADMIN_AUTH_FILE, 'utf8'));
+      if (parsed && typeof parsed.passwordHash === 'string' && parsed.passwordHash.startsWith('scrypt:')) {
+        return parsed as AdminAuthRecord;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export function getAdminAuthStatus(): {
+  envSecretConfigured: boolean;
+  bootstrapClaimed: boolean;
+  needsInitialSetup: boolean;
+} {
+  const envKey = (process.env.ADMIN_SECRET_KEY || '').trim();
+  const envSecretConfigured = envKey.length >= 12;
+  const bootstrap = loadBootstrapAdminAuth();
+  const bootstrapClaimed = Boolean(bootstrap);
+  return {
+    envSecretConfigured,
+    bootstrapClaimed,
+    needsInitialSetup: !envSecretConfigured && !bootstrapClaimed,
+  };
+}
+
+export function bootstrapFirstRunAdminSecret(email: string, password: string): { success: boolean; error?: string } {
+  const status = getAdminAuthStatus();
+  if (status.envSecretConfigured) {
+    return { success: false, error: 'ADMIN_SECRET_KEY is configured via environment; bootstrap is disabled.' };
+  }
+  if (status.bootstrapClaimed) {
+    return { success: false, error: 'Admin password has already been initialized.' };
+  }
+  const cleanPass = (password || '').trim();
+  if (cleanPass.length < 12) {
+    return { success: false, error: 'Admin password must be at least 12 characters long.' };
+  }
+  const forbiddenWeak = ['admin123', 'admin1234567', 'password1234', 'airshare-admin-secret-2026', 'airshare-admin-2026'];
+  if (forbiddenWeak.includes(cleanPass.toLowerCase())) {
+    return { success: false, error: 'Please choose a strong, unique admin password.' };
+  }
+
+  const record: AdminAuthRecord = {
+    passwordHash: hashPasswordSecret(cleanPass),
+    claimedByEmail: (email || PRIMARY_SUPER_ADMIN_EMAIL).trim().toLowerCase(),
+    claimedAt: Date.now(),
+  };
+  safeWriteJson(ADMIN_AUTH_FILE, record);
+  return { success: true };
+}
+
+export function verifyAdminMasterSecret(inputKey: string): boolean {
+  const candidate = (inputKey || '').trim();
+  if (!candidate) return false;
+
+  const envKey = (process.env.ADMIN_SECRET_KEY || '').trim();
+  if (envKey) {
+    // Environment secret ALWAYS takes strict precedence when configured
+    return timingSafeEqualStr(candidate, envKey);
+  }
+
+  // Fallback ONLY to first-run scrypt hash if initialized (NEVER hardcoded strings!)
+  const bootstrap = loadBootstrapAdminAuth();
+  if (bootstrap?.passwordHash) {
+    return verifyPasswordSecret(candidate, bootstrap.passwordHash);
+  }
+  return false;
+}
+
+export function checkAdminBruteForce(ip: string): { locked: boolean; retryAfterSeconds?: number } {
+  const key = ip || 'unknown';
+  const state = adminLoginAttempts.get(key);
+  if (!state) return { locked: false };
+  const now = Date.now();
+  if (state.lockedUntil > now) {
+    return { locked: true, retryAfterSeconds: Math.ceil((state.lockedUntil - now) / 1000) };
+  }
+  if (now - state.firstFailedAt > ADMIN_LOCKOUT_WINDOW_MS) {
+    adminLoginAttempts.delete(key);
+    return { locked: false };
+  }
+  return { locked: false };
+}
+
+export function recordFailedAdminLogin(ip: string): { locked: boolean; attemptsRemaining: number } {
+  const key = ip || 'unknown';
+  const now = Date.now();
+  let state = adminLoginAttempts.get(key);
+  if (!state || now - state.firstFailedAt > ADMIN_LOCKOUT_WINDOW_MS) {
+    state = { failedCount: 1, firstFailedAt: now, lockedUntil: 0 };
+  } else {
+    state.failedCount += 1;
+  }
+  if (state.failedCount >= MAX_FAILED_ADMIN_ATTEMPTS) {
+    state.lockedUntil = now + ADMIN_LOCKOUT_WINDOW_MS;
+  }
+  adminLoginAttempts.set(key, state);
+  return {
+    locked: state.lockedUntil > now,
+    attemptsRemaining: Math.max(0, MAX_FAILED_ADMIN_ATTEMPTS - state.failedCount),
+  };
+}
+
+export function clearFailedAdminLogins(ip: string): void {
+  adminLoginAttempts.delete(ip || 'unknown');
+}
+
 // Getters & Mutators for Admin Data
 export function getAdminUsers(): AdminUser[] {
   return adminUsers;
@@ -587,15 +769,115 @@ export function isAuthorizedAdminEmail(email: string): AdminUser | null {
   return match || null;
 }
 
+// Track anonymous account creation per IP (prevents unlimited anonymous account creation)
+const ipAnonCreationTracker = new Map<string, { count: number; resetAt: number }>();
+const MAX_ANON_ACCOUNTS_PER_IP_PER_DAY = 5;
+
+/**
+ * Resolve & verify an anonymous session.
+ * - Accepts ONLY server-signed HMAC tokens (`anon_<hex>.<sig>`).
+ * - Rejects client-forged / unsigned `x-anonymous-user-id` values to prevent quota spoofing.
+ * - Caps new anonymous session issuance per IP per 24h.
+ */
+export function resolveSignedAnonymousSession(
+  rawToken: string | undefined,
+  ip?: string,
+  userAgent?: string,
+  allowCreate = true
+): {
+  ok: boolean;
+  signedToken: string;
+  canonicalId: string;
+  user?: AnonymousUser;
+  forgedAttempt?: boolean;
+  rateLimited?: boolean;
+  error?: string;
+} {
+  const cleanIp = (ip || 'unknown').trim();
+  const hasProvidedToken = Boolean(rawToken && rawToken.trim().length > 0);
+
+  if (hasProvidedToken) {
+    const verified = verifySignedAnonymousId(rawToken);
+    if (verified.valid && verified.canonicalId) {
+      const user = getOrCreateAnonymousUser(verified.canonicalId, cleanIp, userAgent);
+      return {
+        ok: true,
+        signedToken: rawToken!.trim(),
+        canonicalId: verified.canonicalId,
+        user,
+      };
+    }
+
+    // Client sent an unsigned or tampered anonymous ID!
+    if (!allowCreate) {
+      return {
+        ok: false,
+        signedToken: '',
+        canonicalId: '',
+        forgedAttempt: true,
+        error: 'Invalid or forged anonymous session token. Request a valid session from /api/anonymous/session.',
+      };
+    }
+  }
+
+  if (!allowCreate) {
+    return {
+      ok: false,
+      signedToken: '',
+      canonicalId: '',
+      error: 'Missing signed anonymous session token.',
+    };
+  }
+
+  // Enforce per-IP cap on creating brand-new anonymous sessions
+  const now = Date.now();
+  let ipWindow = ipAnonCreationTracker.get(cleanIp);
+  if (!ipWindow || now > ipWindow.resetAt) {
+    ipWindow = { count: 0, resetAt: now + 24 * 60 * 60 * 1000 };
+    ipAnonCreationTracker.set(cleanIp, ipWindow);
+  }
+
+  if (ipWindow.count >= MAX_ANON_ACCOUNTS_PER_IP_PER_DAY) {
+    // Reuse the most recent existing anonymous account from this IP instead of minting unlimited fresh quotas
+    const existingForIp = Array.from(anonymousUsersMap.values())
+      .filter((u) => u.ipAddress === cleanIp)
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0];
+
+    if (existingForIp) {
+      // Re-sign is not possible for legacy IDs without deterministic sig, so issue fresh only if none exists;
+      // otherwise deny new creation cleanly.
+      return {
+        ok: false,
+        signedToken: '',
+        canonicalId: existingForIp.anonymousUserId,
+        rateLimited: true,
+        error: 'Maximum anonymous session creations reached for this network today.',
+      };
+    }
+  }
+
+  ipWindow.count += 1;
+  const newSignedToken = issueSignedAnonymousId();
+  const { canonicalId } = verifySignedAnonymousId(newSignedToken);
+  const user = getOrCreateAnonymousUser(canonicalId!, cleanIp, userAgent);
+
+  return {
+    ok: true,
+    signedToken: newSignedToken,
+    canonicalId: canonicalId!,
+    user,
+  };
+}
+
 export function getOrCreateAnonymousUser(anonymousUserId?: string, ip?: string, userAgent?: string): AnonymousUser {
-  let id = anonymousUserId && anonymousUserId.startsWith('anon_') ? anonymousUserId : '';
+  let id = anonymousUserId && anonymousUserId.startsWith('anon_') ? anonymousUserId.split('.')[0] : '';
   if (!id) {
     id = 'anon_' + crypto.randomUUID().replace(/-/g, '').substring(0, 16);
   }
 
   let user = anonymousUsersMap.get(id);
   const now = Date.now();
-  const quotaBytes = (appSettings.freeStorageQuotaGb || 5) * 1024 * 1024 * 1024;
+  const quotaBytes = (appSettings.freeStorageQuotaGb || 10) * 1024 * 1024 * 1024;
 
   if (!user) {
     user = {
@@ -620,7 +902,7 @@ export function getOrCreateAnonymousUser(anonymousUserId?: string, ip?: string, 
   } else {
     user.lastActiveAt = now;
     user.storageQuotaBytes = quotaBytes;
-    if (ip) user.ipAddress = ip;
+    if (ip && ip !== 'unknown') user.ipAddress = ip;
     if (userAgent) user.userAgent = userAgent;
   }
   return user;
@@ -635,8 +917,37 @@ export function getAnonymousUsersList(): AnonymousUser[] {
   return Array.from(anonymousUsersMap.values());
 }
 
-export function checkAnonymousQuota(anonymousUserId: string, incomingBytes: number): { allowed: boolean; currentBytes: number; quotaBytes: number; message?: string } {
-  const user = getOrCreateAnonymousUser(anonymousUserId);
+/**
+ * Compute aggregate storage used across all anonymous sessions sharing the same IP
+ * (prevents quota bypass by clearing cookies / opening incognito tabs).
+ */
+export function getAggregateIpStorageBytes(ip?: string): number {
+  if (!ip || ip === 'unknown') return 0;
+  let total = 0;
+  for (const u of anonymousUsersMap.values()) {
+    if (u.ipAddress === ip) {
+      total += Math.max(0, Number(u.storageUsedBytes) || 0);
+    }
+  }
+  return total;
+}
+
+export function checkAnonymousQuota(
+  anonymousUserId: string,
+  incomingBytes: number,
+  ip?: string
+): { allowed: boolean; currentBytes: number; quotaBytes: number; message?: string } {
+  const safeIncoming = Number(incomingBytes);
+  if (!Number.isFinite(safeIncoming) || safeIncoming < 0) {
+    return {
+      allowed: false,
+      currentBytes: 0,
+      quotaBytes: 0,
+      message: 'Invalid upload size specified.',
+    };
+  }
+
+  const user = getOrCreateAnonymousUser(anonymousUserId, ip);
   if (user.status === 'blocked') {
     return {
       allowed: false,
@@ -646,8 +957,9 @@ export function checkAnonymousQuota(anonymousUserId: string, incomingBytes: numb
     };
   }
 
-  const quota = user.storageQuotaBytes || ((appSettings.freeStorageQuotaGb || 5) * 1024 * 1024 * 1024);
-  if (user.storageUsedBytes + incomingBytes > quota) {
+  const quota = user.storageQuotaBytes || (appSettings.freeStorageQuotaGb || 10) * 1024 * 1024 * 1024;
+  // Single account quota check
+  if (user.storageUsedBytes + safeIncoming > quota) {
     const usedGb = (user.storageUsedBytes / (1024 * 1024 * 1024)).toFixed(2);
     const quotaGb = (quota / (1024 * 1024 * 1024)).toFixed(0);
     return {
@@ -656,6 +968,21 @@ export function checkAnonymousQuota(anonymousUserId: string, incomingBytes: numb
       quotaBytes: quota,
       message: `You've reached your ${quotaGb} GB free storage limit (${usedGb} GB used).`,
     };
+  }
+
+  // IP-aggregate quota check (allows up to 2x single-session quota per shared NAT/Wi-Fi IP, blocking infinite bypass)
+  const ipToUse = ip && ip !== 'unknown' ? ip : user.ipAddress;
+  if (ipToUse && ipToUse !== 'unknown') {
+    const ipUsed = getAggregateIpStorageBytes(ipToUse);
+    const ipCap = quota * 2;
+    if (ipUsed + safeIncoming > ipCap) {
+      return {
+        allowed: false,
+        currentBytes: ipUsed,
+        quotaBytes: ipCap,
+        message: 'Network anonymous storage limit reached. Sign in to continue uploading.',
+      };
+    }
   }
 
   return { allowed: true, currentBytes: user.storageUsedBytes, quotaBytes: quota };

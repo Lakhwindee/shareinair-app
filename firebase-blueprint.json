@@ -2,16 +2,18 @@
   "entities": {
     "users": {
       "title": "User",
-      "description": "User account profile and preferences",
+      "description": "User account profile with server-protected subscription and RBAC fields",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "description": "Unique user identifier" },
         "email": { "type": "string", "format": "email", "description": "User email address" },
         "displayName": { "type": "string", "description": "Full name or nickname" },
         "photoURL": { "type": "string", "description": "Avatar URL" },
-        "plan": { "type": "string", "enum": ["free", "pro", "business", "agency", "enterprise"], "description": "Subscription plan tier" },
+        "role": { "type": "string", "enum": ["user", "auditor", "moderator", "admin", "super_admin"], "description": "Server-controlled RBAC role" },
+        "plan": { "type": "string", "enum": ["free", "pro", "business", "agency", "enterprise"], "description": "Server-verified subscription plan tier" },
+        "subscriptionStatus": { "type": "string", "enum": ["none", "free", "active", "expired", "cancelled"], "description": "Server-verified subscription state" },
         "storageUsedBytes": { "type": "number", "description": "Current storage consumed in bytes" },
-        "storageLimitBytes": { "type": "number", "description": "Max storage allowed in bytes" },
+        "storageLimitBytes": { "type": "number", "description": "Server-controlled max storage allowed in bytes" },
         "createdAt": { "type": "number", "description": "Timestamp of account creation" },
         "updatedAt": { "type": "number", "description": "Timestamp of last update" },
         "lastLoginAt": { "type": "number", "description": "Timestamp of last login" }
@@ -20,30 +22,71 @@
     },
     "rooms": {
       "title": "Room",
-      "description": "Temporary file transfer room session",
+      "description": "Temporary file transfer room session with host ownership protection",
       "type": "object",
       "properties": {
-        "code": { "type": "string", "description": "6-digit room code" },
+        "code": { "type": "string", "description": "Room code identifier" },
         "roomName": { "type": "string", "description": "Custom or generated room name" },
-        "hostId": { "type": "string", "description": "Host identifier" },
+        "hostId": { "type": "string", "description": "Host session identifier" },
+        "hostUserId": { "type": "string", "description": "Authenticated Firebase UID of room host (when signed in)" },
         "hostName": { "type": "string", "description": "Host display name" },
-        "isPaused": { "type": "boolean", "description": "Whether room is paused" },
-        "isEnded": { "type": "boolean", "description": "Whether room is ended" },
-        "allowMemberUploads": { "type": "boolean", "description": "Whether members can upload" },
+        "isPaused": { "type": "boolean", "description": "Whether room transfers are paused" },
+        "isEnded": { "type": "boolean", "description": "Whether room session has ended" },
+        "isPasswordProtected": { "type": "boolean", "description": "Whether room requires password authentication" },
+        "roomPasswordHash": { "type": "string", "description": "Salted cryptographic hash of room password (never plaintext)" },
+        "allowMemberUploads": { "type": "boolean", "description": "Whether room members can upload files" },
+        "files": { "type": "array", "description": "Validated file metadata entries (max 500)" },
+        "members": { "type": "array", "description": "Active room participants (max 15)" },
         "createdAt": { "type": "number", "description": "Creation timestamp" },
         "updatedAt": { "type": "number", "description": "Last updated timestamp" }
       },
       "required": ["code"]
+    },
+    "payments": {
+      "title": "PaymentOrder",
+      "description": "Server-only Cashfree payment records and idempotency ledger",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "planId": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "status": { "type": "string" },
+        "credited": { "type": "boolean" }
+      },
+      "required": ["orderId", "planId", "amount", "currency", "status"]
+    },
+    "r2_multipart_sessions": {
+      "title": "R2MultipartSession",
+      "description": "Server-only Cloudflare R2 multipart upload session ownership ledger",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "roomCode": { "type": "string" },
+        "r2Key": { "type": "string" },
+        "uploadId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["sessionId", "roomCode", "r2Key", "uploadId", "ownerId"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "users",
-      "description": "User profiles and subscription details"
+      "description": "User profiles with protected subscription and RBAC fields"
     },
-    "/rooms/{roomId}": {
+    "/rooms/{roomCode}": {
       "schema": "rooms",
-      "description": "Active file transfer rooms"
+      "description": "Active file transfer rooms (direct lookup by code only; no public listing or delete)"
+    },
+    "/payments/{orderId}": {
+      "schema": "payments",
+      "description": "Server-only Cashfree payment ledger (zero client access)"
+    },
+    "/r2_multipart_sessions/{sessionId}": {
+      "schema": "r2_multipart_sessions",
+      "description": "Server-only R2 multipart upload session records (zero client access)"
     }
   }
 }

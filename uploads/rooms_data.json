@@ -3,8 +3,8 @@
     "code": "AIR888",
     "isPaused": false,
     "isEnded": false,
-    "createdAt": 1792117011856,
-    "updatedAt": 1792117011856,
+    "createdAt": 1796759753403,
+    "updatedAt": 1796759753403,
     "files": [
       {
         "id": "demo-doc-1",
@@ -13,7 +13,11 @@
         "type": "application/pdf",
         "uploadedAt": 1789589110608,
         "category": "document",
-        "dataUrl": "data:application/pdf;base64,JVBERi0xLjQKJcTl8uXrp/Og0MTGCjQgMCBvYmoKPDwKL0tpZHMgWyAzIDAgUiBdCi9Db3VudCAxCj4+CmVuZG9iagoxIDAgb2JqCjw8Ci9UeXBlIC9DYXRhbG9nCi9QYWdlcyA0IDAgUgo+PgplbmRvYmoKMyAwIG9iago8PAovVHlwZSAvUGFnZQovUGFyZW50IDQgMCBSCi9NZWRpYUJveCBbIDAgMCA1OTUgODQyIF0KL0NvbnRlbnRzIDUgMCBSCi9SZXNvdXJjZXMgPDwKL0ZvbnQgPDwKL0YxIDYgMCBSCj4+Cj4+Cj4+CmVuZG9iag=="
+        "dataUrl": "data:application/pdf;base64,JVBERi0xLjQKJcTl8uXrp/Og0MTGCjQgMCBvYmoKPDwKL0tpZHMgWyAzIDAgUiBdCi9Db3VudCAxCj4+CmVuZG9iagoxIDAgb2JqCjw8Ci9UeXBlIC9DYXRhbG9nCi9QYWdlcyA0IDAgUgo+PgplbmRvYmoKMyAwIG9iago8PAovVHlwZSAvUGFnZQovUGFyZW50IDQgMCBSCi9NZWRpYUJveCBbIDAgMCA1OTUgODQyIF0KL0NvbnRlbnRzIDUgMCBSCi9SZXNvdXJjZXMgPDwKL0ZvbnQgPDwKL0YxIDYgMCBSCj4+Cj4+Cj4+CmVuZG9iag==",
+        "isChunkedInFirestore": false,
+        "chunkCount": 0,
+        "isUploading": false,
+        "uploadProgress": 100
       },
       {
         "id": "demo-code-2",
@@ -22,7 +26,11 @@
         "type": "application/json",
         "uploadedAt": 1789589410608,
         "category": "code",
-        "dataUrl": "data:application/json;base64,ewogICJhcHBOYW1lIjogIkFpclNoYXJlIiwKICAicHJvdG9jb2wiOiAiUmVhbC10aW1lIDYtZGlnaXQgZHJvcCIsCiAgIm1heFN5bmNTaXplIjogIjE1TUIgcGVyIGZpbGUiLAogICJmZWF0dXJlcyI6IFsKICAgICJ6ZXJvLWxvZ2luIiwKICAgICJpbnN0YW50LWRyb3AiLAogICAgImNyb3NzLWRldmljZSIsCiAgICAiaW5zdGFudC1wcmV2aWV3IgogIF0KfQ=="
+        "dataUrl": "data:application/json;base64,ewogICJhcHBOYW1lIjogIkFpclNoYXJlIiwKICAicHJvdG9jb2wiOiAiUmVhbC10aW1lIDYtZGlnaXQgZHJvcCIsCiAgIm1heFN5bmNTaXplIjogIjE1TUIgcGVyIGZpbGUiLAogICJmZWF0dXJlcyI6IFsKICAgICJ6ZXJvLWxvZ2luIiwKICAgICJpbnN0YW50LWRyb3AiLAogICAgImNyb3NzLWRldmljZSIsCiAgICAiaW5zdGFudC1wcmV2aWV3IgogIF0KfQ==",
+        "isChunkedInFirestore": false,
+        "chunkCount": 0,
+        "isUploading": false,
+        "uploadProgress": 100
       }
     ],
     "members": [
@@ -31,9 +39,9 @@
         "name": "Host",
         "color": "sky",
         "isHost": true,
-        "joinedAt": 1792109553382,
+        "joinedAt": 1796759753403,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -58,7 +66,7 @@
         "isHost": true,
         "joinedAt": 1789591115722,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -84,7 +92,7 @@
         "isHost": true,
         "joinedAt": 1790855278829,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -110,7 +118,7 @@
         "isHost": true,
         "joinedAt": 1791444768141,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -136,7 +144,7 @@
         "isHost": true,
         "joinedAt": 1791585054869,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -165,7 +173,7 @@
         "isHost": true,
         "joinedAt": 1791586014287,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -194,7 +202,7 @@
         "isHost": true,
         "joinedAt": 1791624086591,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "m_mv26w61j_hu7it1h",
@@ -220,7 +228,7 @@
         "isHost": true,
         "joinedAt": 1791625334294,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -237,23 +245,8 @@
     "isEnded": false,
     "allowMemberUploads": false,
     "createdAt": 1791934418810,
-    "updatedAt": 1791934418810,
-    "files": [
-      {
-        "id": "test_file_1791934418748",
-        "name": "test_speed.txt",
-        "size": 1048576,
-        "type": "text/plain",
-        "category": "document",
-        "uploadedAt": 1791934418810,
-        "downloadUrl": "/uploads/1791934418792-928173849-test_speed.txt",
-        "storagePath": "/app/applet/uploads/1791934418792-928173849-test_speed.txt",
-        "thumbnailUrl": "",
-        "uploaderId": "",
-        "uploaderName": "",
-        "uploaderColor": ""
-      }
-    ],
+    "updatedAt": 1796759768403,
+    "files": [],
     "lastHostActivityTimestamp": 1791934418810,
     "members": [
       {
@@ -263,7 +256,7 @@
         "isHost": true,
         "joinedAt": 1791934418810,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -275,36 +268,8 @@
     "isEnded": false,
     "allowMemberUploads": false,
     "createdAt": 1791949449527,
-    "updatedAt": 1791949548793,
-    "files": [
-      {
-        "id": "file_test_123",
-        "name": "testfile.txt",
-        "size": 19,
-        "type": "text/plain",
-        "category": "document",
-        "uploadedAt": 1791949449527,
-        "downloadUrl": "/uploads/1791949449522-537929131-testfile.txt",
-        "storagePath": "/app/applet/uploads/1791949449522-537929131-testfile.txt",
-        "thumbnailUrl": "",
-        "uploaderId": "",
-        "uploaderName": "",
-        "uploaderColor": ""
-      },
-      {
-        "id": "file_chunk_test",
-        "name": "chunktest.txt",
-        "size": 24,
-        "type": "text/plain",
-        "category": "document",
-        "uploadedAt": 1791949548793,
-        "downloadUrl": "/uploads/1791949548793-file_chunk_test-chunktest.txt",
-        "storagePath": "/app/applet/uploads/1791949548793-file_chunk_test-chunktest.txt",
-        "uploaderId": "",
-        "uploaderName": "",
-        "uploaderColor": ""
-      }
-    ],
+    "updatedAt": 1796759768403,
+    "files": [],
     "lastHostActivityTimestamp": 1791949548793,
     "members": [
       {
@@ -314,7 +279,7 @@
         "isHost": true,
         "joinedAt": 1791949449527,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -341,7 +306,7 @@
         "isHost": true,
         "joinedAt": 1791986075268,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -368,7 +333,7 @@
         "isHost": true,
         "joinedAt": 1792032144010,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "m_mv8xq6wx_4cdb7ke",
@@ -396,7 +361,7 @@
         "isHost": true,
         "joinedAt": 1792033048019,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -423,7 +388,7 @@
         "isHost": true,
         "joinedAt": 1792108076017,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host_1",
@@ -450,7 +415,7 @@
         "isHost": true,
         "joinedAt": 1792108159415,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -477,7 +442,7 @@
         "isHost": true,
         "joinedAt": 1792108743882,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -504,7 +469,7 @@
         "isHost": true,
         "joinedAt": 1792108787707,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -531,7 +496,7 @@
         "isHost": true,
         "joinedAt": 1792109277868,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "m_mva665q1_5svt3tp",
@@ -558,7 +523,7 @@
         "isHost": true,
         "joinedAt": 1792113674929,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host_prod",
@@ -581,7 +546,7 @@
         "isHost": true,
         "joinedAt": 1792115587584,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -604,7 +569,7 @@
         "isHost": true,
         "joinedAt": 1792115598864,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host",
@@ -631,7 +596,7 @@
         "isHost": true,
         "joinedAt": 1792116934737,
         "canUpload": true,
-        "lastSeen": 1792117011856
+        "lastSeen": 1798572321716
       }
     ],
     "hostId": "host1",
@@ -650,8 +615,493 @@
     "updatedAt": 1792117015688,
     "lastHostActivityTimestamp": 1792117015683,
     "files": [],
-    "members": [],
+    "members": [
+      {
+        "id": "host1",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1792116992621,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
     "hostId": "host1",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECAE834",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:cf93af11c38be193317032eee40e1455:bdd27f6e81c17d4b77884150ec56e63a0fcbc4a5d6e39a1134c0c2a1a3cb78b5",
+    "hostSecret": "88c346daf832c110d16f838680051201e739595f5df4aed6",
+    "createdAt": 1796762031804,
+    "updatedAt": 1796762031804,
+    "lastHostActivityTimestamp": 1796762031804,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762031804,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECB97F0",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": false,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "6c1621c2dc5481e8925652bfb1ff9f330ec59547f4eeffef",
+    "createdAt": 1796762031828,
+    "updatedAt": 1796762031828,
+    "lastHostActivityTimestamp": 1796762031828,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762031828,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECAD3CD",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:c55c3290d98be44611435b378885a603:d37079dfb203fe7d3e555df6988105074b44b2c20443d1ac5c27b1d5b68507d0",
+    "hostSecret": "489a1b7960bd96ba710b8ee8750c739d9331dd86eb984081",
+    "createdAt": 1796762105015,
+    "updatedAt": 1796762105209,
+    "lastHostActivityTimestamp": 1796762105049,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762105015,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECBD2B3",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "1f2ebf4d7ab8358522139a7c2bab08e95136e6eadb931765",
+    "createdAt": 1796762105033,
+    "updatedAt": 1796762105211,
+    "lastHostActivityTimestamp": 1796762105168,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762105033,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECA4D99",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:dc7d08dd8d987a0ca3655fef0b7660ca:39edb47fe19a5fb463d8ba3cce2e50306131bdde9e828f6bc7dd8500c0a6fcd0",
+    "hostSecret": "ef46d4c10ace5a62d173463da492bf4ae58050f7b59c263c",
+    "createdAt": 1796762199328,
+    "updatedAt": 1796762199548,
+    "lastHostActivityTimestamp": 1796762199360,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762199328,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECB3C73",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "f903f08948abb60e00264d120070b7c63c68b7dc9b7e244c",
+    "createdAt": 1796762199346,
+    "updatedAt": 1796762199549,
+    "lastHostActivityTimestamp": 1796762199346,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762199346,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECA55BA",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:4fce2aa1c9c3353105c184c136a587b8:0e152fc19a48d144489887cce5ef8d28f16c9cd5225c81f4c0a05c095e9e606b",
+    "hostSecret": "124fbf04bf8ed45358f58f19ed42690416f6026fae32f85e",
+    "createdAt": 1796762357648,
+    "updatedAt": 1796762358199,
+    "lastHostActivityTimestamp": 1796762357727,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762357648,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECB1B4D",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "0dd632aee24cc57f461c3ac0ff1ef34081a2e0ad583dc2c6",
+    "createdAt": 1796762357710,
+    "updatedAt": 1796762358201,
+    "lastHostActivityTimestamp": 1796762357710,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796762357710,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECA7EB4",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:f36c618c7107a1f15c3d4541e3043553:c2529ff60850ff89cf7ba31785139cb1e49cd021fa74cc49fc02046e61664da4",
+    "hostSecret": "ebe46b659f0716d489928c37c7802bfc44224fc73e4e1b33",
+    "createdAt": 1796763415424,
+    "updatedAt": 1796763417399,
+    "lastHostActivityTimestamp": 1796763417195,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796763415424,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECBC016",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "942502e32779f60ae1a37d47f6e1c92f1c2a1319ae4cfd8e",
+    "createdAt": 1796763415523,
+    "updatedAt": 1796763417402,
+    "lastHostActivityTimestamp": 1796763415523,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796763415523,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECAD856",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:37c6d061166a2e9c7f49df5c27cb7662:899cbb2f473ed5ea05180d22e4315ae5cb61037b1b22b58968f4e2ee8517d6df",
+    "hostSecret": "b07dd20cc7fc20cb3c1b0e6db86c72e092e32ca61a17e1a9",
+    "createdAt": 1796763566500,
+    "updatedAt": 1796763566846,
+    "lastHostActivityTimestamp": 1796763566807,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796763566500,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECB8212",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "32707d38dbaaf183fe9475d0e2062d08c480c977c5358774",
+    "createdAt": 1796763566518,
+    "updatedAt": 1796763566848,
+    "lastHostActivityTimestamp": 1796763566518,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796763566518,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECA788E",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:0fbb7aa445b844858643d386064d6c6e:379e8e91ffa631d98a8a11be53eeb5afb087383077030cd3415e725aea1d150e",
+    "hostSecret": "3bb4cf6d8c82620c17c421d53186274bb9bc76d6f8d51aed",
+    "createdAt": 1796763683155,
+    "updatedAt": 1796763683482,
+    "lastHostActivityTimestamp": 1796763683442,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796763683155,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECB2A62",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "a8997a9b0d036c49441ae0d3f301b641999e0cb85a3ad533",
+    "createdAt": 1796763683178,
+    "updatedAt": 1796763683484,
+    "lastHostActivityTimestamp": 1796763683178,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796763683178,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECA6194",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:75dfd92876e8fcc94f23095b02659ca7:e8d352af4063f06d264bd0a2077d8b10556dfe26aae44a304f8d1cc1354175de",
+    "hostSecret": "570ec98829a0cf1723d38a062ea371dedaea054fea2512af",
+    "createdAt": 1796764756502,
+    "updatedAt": 1796764757123,
+    "lastHostActivityTimestamp": 1796764757043,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796764756502,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECBA376",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "31ef8cc95513e06d1567315ba6e99e444833e77622f29bc9",
+    "createdAt": 1796764756539,
+    "updatedAt": 1796764757125,
+    "lastHostActivityTimestamp": 1796764756539,
+    "files": [],
+    "members": [
+      {
+        "id": "host",
+        "name": "Host",
+        "color": "sky",
+        "isHost": true,
+        "joinedAt": 1796764756539,
+        "canUpload": true,
+        "lastSeen": 1798572321716
+      }
+    ],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECA10F8",
+    "roomName": "Private Audit Room A",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": false,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": true,
+    "roomPasswordHash": "scrypt:fd64205aab213563d9e26bdbe64c5196:ec2476392abb5861558a392bf8194cfb0db9b6b77d22dffb4179d88ab43c03fe",
+    "hostSecret": "e0d29906e274af71bed4af5c5ed555b7e88c8144bf605cfd",
+    "createdAt": 1798572321686,
+    "updatedAt": 1798572322023,
+    "lastHostActivityTimestamp": 1798572321978,
+    "files": [],
+    "members": [],
+    "hostId": "host",
+    "hostName": "Host"
+  },
+  {
+    "code": "SECB9843",
+    "roomName": "Audit Room B",
+    "isPaused": false,
+    "isEnded": true,
+    "allowMemberUploads": true,
+    "sessionDurationDays": 1,
+    "isPasswordProtected": false,
+    "hostSecret": "e7b9f490806a180eddbb8bb4d67f13a0c24af7cb1a7dfd42",
+    "createdAt": 1798572321716,
+    "updatedAt": 1798572322026,
+    "lastHostActivityTimestamp": 1798572321716,
+    "files": [],
+    "members": [],
+    "hostId": "host",
     "hostName": "Host"
   }
 ]

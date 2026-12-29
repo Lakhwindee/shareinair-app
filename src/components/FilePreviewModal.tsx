@@ -19,7 +19,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { FileItem } from '../types';
-import { formatFileSize, formatRelativeTime, downloadFile, resolvePlayableFileUrl } from '../utils/fileUtils';
+import { formatFileSize, formatRelativeTime, downloadFile, resolvePlayableFileUrl, buildAuthorizedMediaUrl } from '../utils/fileUtils';
+import { apiFetch } from '../services/sessionSecurity';
 import { CrystalMusicPlayer } from './CrystalMusicPlayer';
 import { CrystalVideoPlayer } from './CrystalVideoPlayer';
 
@@ -54,6 +55,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
 
   const [mediaError, setMediaError] = useState(false);
 
+  const fileId = file?.id || '';
   useEffect(() => {
     let cancelled = false;
     setZoom(1);
@@ -68,8 +70,9 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
       file.blobUrl ||
       file.dataUrl ||
       file.thumbnailUrl ||
+      buildAuthorizedMediaUrl(file, roomCode, true) ||
       file.downloadUrl ||
-      (roomCode && file.id ? `/api/rooms/${roomCode}/files/${file.id}/view` : null);
+      null;
 
     if (initialUrl) {
       setPreviewUrl(initialUrl);
@@ -80,7 +83,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
       file.type.startsWith('text/') ||
       /\.(txt|json|md|js|jsx|ts|tsx|css|html|xml|csv|yml|yaml|py|java|c|cpp|go|rs|sql)$/i.test(file.name);
 
-    // Resolve full playable/previewable Blob URL (from Firestore chunks, DataURL, or Server API)
+    // Resolve full playable/previewable Blob URL (from Server/R2, DataURL, or Firestore chunks)
     (async () => {
       try {
         if (isTextOrCode) setLoadingText(true);
@@ -89,7 +92,9 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           setPreviewUrl(resolved);
           setMediaError(false);
           if (isTextOrCode) {
-            const res = await fetch(resolved);
+            const res = resolved.startsWith('blob:') || resolved.startsWith('data:')
+              ? await fetch(resolved)
+              : await apiFetch(resolved);
             const txt = await res.text();
             if (!cancelled) setTextContent(txt);
           }
@@ -112,7 +117,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [file, isOpen, roomCode]);
+  }, [fileId, isOpen, roomCode]);
 
   if (!isOpen || !file) return null;
 

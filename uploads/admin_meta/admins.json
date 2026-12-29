@@ -1,0 +1,20 @@
+[
+  {
+    "id": "6db301dc-cb91-4076-a694-95c12a7e15d1",
+    "email": "manindersinghjudge@gmail.com",
+    "name": "Super Admin (Owner)",
+    "role": "super_admin",
+    "createdAt": 1796758895547,
+    "lastLoginAt": 1798572321846,
+    "isPrimary": true
+  },
+  {
+    "id": "e4e51c9a-5acd-4864-b86e-12c0e49f8e0b",
+    "email": "info@shareinair.com",
+    "name": "Administrator",
+    "role": "super_admin",
+    "createdAt": 1796758895547,
+    "lastLoginAt": 0,
+    "isPrimary": false
+  }
+]

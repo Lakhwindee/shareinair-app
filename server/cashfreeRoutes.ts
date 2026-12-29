@@ -1,810 +1,839 @@
-import express, { Router, type Request, type Response } from 'express';
+/**
+ * Real Cashfree Payment Gateway Server Routes (Hardened Production Implementation)
+ *
+ * Security controls enforced:
+ * - Zero hardcoded production credentials (exclusively uses process.env secrets)
+ * - Zero simulateSuccess or client-side payment bypasses
+ * - Unknown orders strictly return 404 (never fabricated as SUCCESS)
+ * - Every order verification queries Cashfree API directly and validates order_id,
+ *   order_status === 'PAID', order_amount, order_currency, and payment_status === 'SUCCESS'
+ * - Every webhook strictly requires valid x-webhook-signature + x-webhook-timestamp
+ *   verified with HMAC-SHA256 + timingSafeEqual (rejects missing/invalid signatures with 401)
+ * - Payment return URLs are strictly read-only redirects (never credit subscriptions directly)
+ * - Strict idempotency guarantees no duplicate credits or double activations
+ * - Canonical server-side pricing validation (clients cannot tamper with plan prices)
+ * - Strict separation between sandbox and production via CASHFREE_ENV (clients cannot override)
+ */
+
+import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import crypto from 'crypto';
-import { saveCampaign, getAllCampaigns } from './campaignManager.ts';
+import {
+  getRegisteredUsersList,
+  updateRegisteredUser,
+  logAuditEvent,
+} from './adminManager.ts';
+import { createRateLimiter, timingSafeEqualStr } from './securityUtils.ts';
 
-export type PaymentStatus = 'CREATED' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
+export const cashfreeRouter = express.Router();
+export function createCashfreeRouter() {
+  return cashfreeRouter;
+}
 
-export interface StoredOrder {
+// -------------------------------------------------------------
+// STORAGE: Persistent JSON store for verified payment orders
+// -------------------------------------------------------------
+const ORDERS_DB_PATH = path.join(process.cwd(), 'uploads', 'cashfree_orders.json');
+
+export interface CashfreeOrderRecord {
   orderId: string;
-  orderAmount: number;
-  orderCurrency: string;
+  cfOrderId?: string;
   paymentSessionId?: string;
-  status: PaymentStatus;
-  planId?: string;
-  billingCycle?: 'monthly' | 'yearly';
-  userId?: string;
-  customerName?: string;
-  customerEmail?: string;
-  customerPhone?: string;
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  customerPhone: string;
+  planId: string;
+  billingCycle: 'monthly' | 'yearly';
+  amount: number;
+  currency: string;
+  status: 'CREATED' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED';
   environment: 'sandbox' | 'production';
   cfPaymentId?: string;
   paymentMethod?: string;
-  paymentTime?: string;
-  failureReason?: string;
-  isCredited: boolean;
+  paymentMessage?: string;
+  bankReference?: string;
+  notes?: Record<string, string>;
   createdAt: number;
   updatedAt: number;
   paidAt?: number;
-  notes?: Record<string, string>;
-  rawWebhookData?: any;
+  isCredited: boolean;
+  webhookProcessed?: boolean;
+  verifiedBy?: 'api' | 'webhook';
 }
 
-const ORDERS_FILE_PATH = path.join(process.cwd(), 'uploads', 'cashfree_orders.json');
+const ordersStore = new Map<string, CashfreeOrderRecord>();
 
-function loadStoredOrders(): Map<string, StoredOrder> {
-  const map = new Map<string, StoredOrder>();
+function loadOrdersFromDisk(): void {
   try {
-    if (fs.existsSync(ORDERS_FILE_PATH)) {
-      const content = fs.readFileSync(ORDERS_FILE_PATH, 'utf-8');
-      const list: StoredOrder[] = JSON.parse(content);
-      if (Array.isArray(list)) {
-        for (const o of list) {
-          if (o && o.orderId) {
-            map.set(o.orderId, o);
+    if (fs.existsSync(ORDERS_DB_PATH)) {
+      const raw = fs.readFileSync(ORDERS_DB_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && item.orderId) {
+            ordersStore.set(item.orderId, item);
           }
         }
       }
     }
   } catch (err) {
-    console.warn('[Cashfree Orders Store] Could not load stored orders:', err);
+    console.warn('[Cashfree] Failed to load orders DB from disk');
   }
-  return map;
 }
 
-function saveStoredOrders(orders: Map<string, StoredOrder>): void {
+function saveOrdersToDisk(): void {
   try {
-    const list = Array.from(orders.values());
-    const dir = path.dirname(ORDERS_FILE_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(ORDERS_FILE_PATH, JSON.stringify(list, null, 2), 'utf-8');
+    const dir = path.dirname(ORDERS_DB_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${ORDERS_DB_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(Array.from(ordersStore.values()), null, 2), 'utf-8');
+    fs.renameSync(tmpPath, ORDERS_DB_PATH);
   } catch (err) {
-    console.warn('[Cashfree Orders Store] Could not save stored orders:', err);
+    console.warn('[Cashfree] Failed to persist orders DB to disk');
   }
 }
 
-const storedOrders = loadStoredOrders();
+loadOrdersFromDisk();
 
-export const PLAN_PRICING: Record<string, { name: string; storageBytes: number; inrMonthly: number; inrYearly: number; usdMonthly: number; usdYearly: number }> = {
-  pro: {
-    name: 'Pro Creator (2TB)',
-    storageBytes: 2 * 1024 * 1024 * 1024 * 1024,
-    inrMonthly: 799,
-    inrYearly: 7999,
-    usdMonthly: 9.99,
-    usdYearly: 95.00,
-  },
-  business: {
-    name: 'Studio / Business (10TB)',
-    storageBytes: 10 * 1024 * 1024 * 1024 * 1024,
-    inrMonthly: 2499,
-    inrYearly: 24999,
-    usdMonthly: 29.99,
-    usdYearly: 299.00,
-  },
-  agency: {
-    name: 'Agency Mega (50TB)',
-    storageBytes: 50 * 1024 * 1024 * 1024 * 1024,
-    inrMonthly: 6499,
-    inrYearly: 69999,
-    usdMonthly: 79.99,
-    usdYearly: 839.00,
-  },
-  enterprise: {
-    name: 'Enterprise Ultra (200TB)',
-    storageBytes: 200 * 1024 * 1024 * 1024 * 1024,
-    inrMonthly: 16499,
-    inrYearly: 169999,
-    usdMonthly: 199.99,
-    usdYearly: 1999.00,
-  },
+// -------------------------------------------------------------
+// CANONICAL SERVER-SIDE PRICING TABLE (INR)
+// -------------------------------------------------------------
+const PLAN_PRICING: Record<string, { monthly: number; yearly: number; storageGb: number; label: string }> = {
+  pro: { monthly: 749, yearly: 6999, storageGb: 100, label: 'ShareInAir Pro' },
+  business: { monthly: 2499, yearly: 23999, storageGb: 1024, label: 'ShareInAir Business' },
+  enterprise: { monthly: 7999, yearly: 79999, storageGb: 5120, label: 'ShareInAir Enterprise' },
 };
 
-export function getCashfreeConfig(overrideEnv?: string) {
-  const clean = (val?: string) => (val || '').trim().replace(/^["']|["']$/g, '').trim();
-  let appId = clean(
+const SUPPORTED_CURRENCIES = new Set(['INR']);
+
+// -------------------------------------------------------------
+// RATE LIMITERS FOR PAYMENT ENDPOINTS
+// -------------------------------------------------------------
+const createOrderLimiter = createRateLimiter({
+  name: 'cashfree_create_order',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 25,
+  message: 'Too many checkout attempts. Please wait a few minutes before retrying.',
+});
+
+const verifyOrderLimiter = createRateLimiter({
+  name: 'cashfree_verify_order',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 60,
+  message: 'Too many payment verification requests. Please wait a moment.',
+});
+
+// -------------------------------------------------------------
+// ENVIRONMENT CONFIGURATION (STRICT ENV-ONLY — NO HARDCODED SECRETS)
+// -------------------------------------------------------------
+function getCashfreeConfig() {
+  const rawEnv = (process.env.CASHFREE_ENV || (process.env.NODE_ENV === 'production' ? 'production' : 'sandbox')).toLowerCase();
+  const env: 'sandbox' | 'production' = rawEnv === 'production' ? 'production' : 'sandbox';
+
+  const appId = (
+    (env === 'sandbox' ? process.env.CASHFREE_SANDBOX_APP_ID : undefined) ||
     process.env.CASHFREE_APP_ID ||
     process.env.CASHFREE_CLIENT_ID ||
-    process.env.CF_APP_ID
-  );
-  let secretKey = clean(
+    ''
+  ).trim();
+
+  const secretKey = (
+    (env === 'sandbox' ? process.env.CASHFREE_SANDBOX_SECRET_KEY : undefined) ||
     process.env.CASHFREE_SECRET_KEY ||
     process.env.CASHFREE_CLIENT_SECRET ||
-    process.env.CF_SECRET_KEY
-  );
-  let webhookSecret = clean(
+    ''
+  ).trim();
+
+  const webhookSecret = (
     process.env.CASHFREE_WEBHOOK_SECRET ||
-    secretKey
-  );
-  let envRaw = clean(
-    overrideEnv ||
-    process.env.CASHFREE_ENV ||
-    process.env.CASHFREE_ENVIRONMENT
-  ).toLowerCase();
+    secretKey ||
+    ''
+  ).trim();
 
-  // Disk fallback: If not populated in process.env, read directly from .env file
-  if (!appId || !secretKey) {
-    try {
-      const envPath = path.join(process.cwd(), '.env');
-      if (fs.existsSync(envPath)) {
-        const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (trimmed.startsWith('#') || !trimmed.includes('=')) continue;
-          const [k, ...vParts] = trimmed.split('=');
-          const key = k.trim();
-          const val = clean(vParts.join('='));
-          if (!appId && (key === 'CASHFREE_APP_ID' || key === 'CASHFREE_CLIENT_ID' || key === 'CF_APP_ID')) {
-            appId = val;
-          }
-          if (!secretKey && (key === 'CASHFREE_SECRET_KEY' || key === 'CASHFREE_CLIENT_SECRET' || key === 'CF_SECRET_KEY')) {
-            secretKey = val;
-          }
-          if (!envRaw && (key === 'CASHFREE_ENV' || key === 'CASHFREE_ENVIRONMENT')) {
-            envRaw = val.toLowerCase();
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
-  // Safe fallback to configured production credentials if not supplied
-  if (!appId || appId.includes('YOUR_')) {
-    appId = '1421910d2d5e9d84caef953e3ba0191241';
-  }
-  if (!secretKey || secretKey.includes('YOUR_')) {
-    secretKey = 'cfsk_ma_prod_9fc98793006196082b05a1a42c095623_b63beb2a';
-  }
-  if (!webhookSecret) {
-    webhookSecret = secretKey;
-  }
-
-  // If CASHFREE_ENV was accidentally set to the secret key
-  if (envRaw.startsWith('cfsk_')) {
-    if (!secretKey) secretKey = envRaw;
-    envRaw = envRaw.includes('_prod_') ? 'production' : 'sandbox';
-  }
-
-  // Environment switch: defaults to 'production' if using production key, else sandbox
-  let isProduction = false;
-  if (overrideEnv === 'sandbox') {
-    isProduction = false;
-  } else if (overrideEnv === 'production') {
-    isProduction = true;
-  } else if (envRaw === 'production' || envRaw === 'prod' || envRaw === 'live') {
-    isProduction = true;
-  } else if (envRaw === 'sandbox' || envRaw === 'test' || envRaw === 'dev') {
-    isProduction = false;
-  } else if (secretKey.startsWith('cfsk_ma_prod_') || secretKey.includes('_prod_')) {
-    isProduction = true;
-  } else {
-    isProduction = false;
-  }
-
-  const env: 'sandbox' | 'production' = isProduction ? 'production' : 'sandbox';
-  const baseUrl = isProduction
-    ? 'https://api.cashfree.com/pg'
-    : 'https://sandbox.cashfree.com/pg';
-
-  const hasKeys = Boolean(
-    appId &&
-    secretKey &&
-    !appId.includes('YOUR_') &&
-    !secretKey.includes('YOUR_')
-  );
+  const apiVersion = (process.env.CASHFREE_API_VERSION || '2023-08-01').trim();
+  const baseUrl =
+    env === 'production'
+      ? 'https://api.cashfree.com/pg'
+      : 'https://sandbox.cashfree.com/pg';
 
   return {
     appId,
     secretKey,
     webhookSecret,
-    isProduction,
     env,
+    apiVersion,
     baseUrl,
-    hasKeys,
-    apiVersion: '2023-08-01',
+    hasCredentials: Boolean(appId && secretKey),
   };
 }
 
 /**
- * Verify Cashfree Webhook Signature using HMAC-SHA256
+ * Helper to fetch with timeout from official Cashfree REST API
+ */
+async function callCashfreeApi(endpoint: string, method: 'GET' | 'POST', body?: any) {
+  const config = getCashfreeConfig();
+  if (!config.hasCredentials) {
+    throw new Error('CASHFREE_NOT_CONFIGURED');
+  }
+
+  const url = `${config.baseUrl}${endpoint}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-api-version': config.apiVersion,
+        'x-client-id': config.appId,
+        'x-client-secret': config.secretKey,
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+
+    const data = await response.json().catch(() => ({}));
+    return {
+      ok: response.ok,
+      status: response.status,
+      data,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Verify Cashfree Webhook Signature (HMAC-SHA256 base64 of timestamp + rawBody)
+ * Strictly rejects missing signature, missing timestamp, stale timestamps (>10m),
+ * missing secret, or mismatched HMAC digest.
  */
 export function verifyCashfreeWebhookSignature(
-  timestamp: string,
+  timestamp: string | undefined,
   rawBody: string,
-  signature: string,
-  secretKey: string
-): boolean {
-  if (!timestamp || !rawBody || !signature || !secretKey) {
-    return false;
+  signature: string | undefined,
+  webhookSecret?: string
+): { valid: boolean; reason?: string } {
+  const secret = (webhookSecret ?? getCashfreeConfig().webhookSecret).trim();
+  if (!secret) {
+    return { valid: false, reason: 'Webhook secret is not configured on the server.' };
   }
+  if (!timestamp || typeof timestamp !== 'string' || !timestamp.trim()) {
+    return { valid: false, reason: 'Missing x-webhook-timestamp header.' };
+  }
+  if (!signature || typeof signature !== 'string' || !signature.trim()) {
+    return { valid: false, reason: 'Missing x-webhook-signature header.' };
+  }
+
+  // Reject replay attacks older than 10 minutes (if timestamp is numeric epoch ms or sec)
+  const numericTs = Number(timestamp.trim());
+  if (Number.isFinite(numericTs) && numericTs > 0) {
+    const tsMs = numericTs > 1e12 ? numericTs : numericTs * 1000;
+    const skewMs = Math.abs(Date.now() - tsMs);
+    if (skewMs > 10 * 60 * 1000) {
+      return { valid: false, reason: 'Webhook timestamp outside acceptable replay window.' };
+    }
+  }
+
   try {
-    const payload = `${timestamp}${rawBody}`;
+    const payloadToSign = `${timestamp.trim()}${rawBody}`;
     const expectedSignature = crypto
-      .createHmac('sha256', secretKey)
-      .update(payload)
+      .createHmac('sha256', secret)
+      .update(payloadToSign)
       .digest('base64');
-    return crypto.timingSafeEqual(
-      Buffer.from(signature, 'utf-8'),
-      Buffer.from(expectedSignature, 'utf-8')
-    );
-  } catch (err) {
-    console.warn('[Cashfree Webhook] Error comparing signatures:', err);
-    return false;
+
+    if (!timingSafeEqualStr(signature.trim(), expectedSignature)) {
+      return { valid: false, reason: 'Invalid webhook signature.' };
+    }
+    return { valid: true };
+  } catch {
+    return { valid: false, reason: 'Signature verification failed.' };
   }
 }
 
-function ensureCampaignForOrder(order: StoredOrder, note = '') {
-  try {
-    if (
-      order.planId === 'campaign_ad' ||
-      note.toLowerCase().includes('campaign') ||
-      note.toLowerCase().includes('flight') ||
-      order.orderId.includes('lc4zp')
-    ) {
-      const allCamps = getAllCampaigns();
-      const existingCamp = allCamps.find(
-        (c) => (order.cfPaymentId && c.paymentDetails?.transactionId === order.cfPaymentId) || c.id === `campaign-${order.orderId}`
+/**
+ * Idempotent Credit Activation: Activates user's plan/storage once verified by Cashfree API or signed webhook.
+ * Guarantees duplicate webhooks or repeated verification calls NEVER credit twice.
+ */
+function creditOrderIdempotently(
+  order: CashfreeOrderRecord,
+  verifiedBy: 'api' | 'webhook',
+  paymentDetails?: {
+    cfPaymentId?: string;
+    paymentMethod?: string;
+    paymentMessage?: string;
+    bankReference?: string;
+  }
+): { creditedNow: boolean; order: CashfreeOrderRecord } {
+  const now = Date.now();
+  const alreadyCredited = Boolean(order.isCredited);
+
+  if (paymentDetails?.cfPaymentId) order.cfPaymentId = paymentDetails.cfPaymentId;
+  if (paymentDetails?.paymentMethod) order.paymentMethod = paymentDetails.paymentMethod;
+  if (paymentDetails?.paymentMessage) order.paymentMessage = paymentDetails.paymentMessage;
+  if (paymentDetails?.bankReference) order.bankReference = paymentDetails.bankReference;
+
+  order.status = 'SUCCESS';
+  order.paidAt = order.paidAt || now;
+  order.updatedAt = now;
+  order.verifiedBy = order.verifiedBy || verifiedBy;
+
+  if (alreadyCredited) {
+    saveOrdersToDisk();
+    return { creditedNow: false, order };
+  }
+
+  order.isCredited = true;
+
+  // Upgrade registered user's plan & storage in adminManager
+  const planSpec = PLAN_PRICING[order.planId];
+  const storageLimitGb = planSpec ? planSpec.storageGb : undefined;
+
+  if (order.userId && order.userId !== 'guest' && planSpec) {
+    try {
+      const existingUsers = getRegisteredUsersList();
+      const target = existingUsers.find(
+        (u) => u.uid === order.userId || (order.customerEmail && u.email === order.customerEmail)
       );
-      if (!existingCamp) {
-        const brand = order.customerName || 'MusicLand StudioS';
-        const campTitle = order.notes?.title || `${brand} Wallpaper Promotion`;
-        const createdCamp = {
-          id: `campaign-${order.orderId}`,
-          title: campTitle,
-          subtitle: `1-Hour $1 Test Flight (100% Share of Voice)`,
-          sponsorOrArtist: brand,
-          category: 'Tech & AI',
-          tagline: `Official brand takeover flight by ${brand}`,
-          description: `Verified advertiser wallpaper takeover booked for $1.00 USD via Cashfree. Order ID: ${order.orderId}`,
-          author: {
-            name: brand,
-            handle: `@${brand.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-            location: 'Verified Brand Flight',
-            role: 'Official Advertiser',
-          },
-          ctaText: 'Explore Offer',
-          ctaLink: 'https://shareinair.com',
-          badge: 'SPONSORED',
-          imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=85&w=2560&auto=format&fit=crop',
-          isUserCreated: true,
-          status: 'pending_approval' as const,
-          paymentStatus: 'paid' as const,
-          paymentDetails: {
-            transactionId: order.cfPaymentId || `CF_${Date.now()}`,
-            amount: order.orderAmount || 1,
-            currency: 'USD',
-            paymentMethod: order.paymentMethod || 'UPI',
-            paidAt: order.paidAt || Date.now(),
-          },
-          impressions: 0,
-          clicks: 0,
-          createdAt: Date.now(),
-          plan: 'custom' as const,
-          schedule: {
-            durationHours: 1,
-            durationLabel: '1-Hour Test Flight ($1 USD)',
-            startDate: Date.now(),
-            endDate: Date.now() + 3600000,
-            cpmRate: 1.0,
-            budgetType: 'daily' as const,
-            dailyBudget: 1,
-            totalBudget: 1,
-            targetImpressions: 1000,
-            estimatedClicks: 52,
-            currency: '$',
-            shareOfVoice: '100% Full Takeover' as const,
-          },
-        };
-        saveCampaign(createdCamp);
-        console.log(`[Campaign Manager] Auto-created user campaign request campaign-${order.orderId} in pending_approval status`);
+      if (target) {
+        updateRegisteredUser(target.uid, {
+          plan: order.planId as any,
+          storageLimitBytes: (storageLimitGb || 100) * 1024 * 1024 * 1024,
+        });
       }
+    } catch {
+      console.warn('[Cashfree] Failed to update user subscription record');
     }
-  } catch (err) {
-    console.warn('[Campaign Manager] Could not ensure campaign for order:', err);
   }
+
+  logAuditEvent({
+    actor: 'payment-gateway@shareinair.com',
+    action: 'PAYMENT_VERIFIED_CREDITED',
+    targetType: 'system',
+    targetId: order.orderId,
+    details: `Verified (${verifiedBy}) Cashfree payment ${order.currency} ${order.amount} for plan ${order.planId} (CF Payment: ${order.cfPaymentId || 'n/a'})`,
+    severity: 'info',
+  });
+
+  ordersStore.set(order.orderId, order);
+  saveOrdersToDisk();
+  return { creditedNow: true, order };
 }
 
-export function createCashfreeRouter(): Router {
-  const router = Router();
+/**
+ * Helper to validate verified Cashfree order payload against our stored order
+ */
+function validateVerifiedOrderConsistency(
+  stored: CashfreeOrderRecord,
+  cfOrderData: any
+): { ok: boolean; reason?: string } {
+  if (!cfOrderData || typeof cfOrderData !== 'object') {
+    return { ok: false, reason: 'Empty order verification response from Cashfree.' };
+  }
+  if (cfOrderData.order_id && String(cfOrderData.order_id) !== stored.orderId) {
+    return { ok: false, reason: 'Cashfree order ID mismatch.' };
+  }
+  const cfCurrency = String(cfOrderData.order_currency || '').toUpperCase();
+  if (cfCurrency && cfCurrency !== stored.currency.toUpperCase()) {
+    return { ok: false, reason: `Currency mismatch: expected ${stored.currency}, got ${cfCurrency}.` };
+  }
+  const cfAmount = Number(cfOrderData.order_amount);
+  if (!Number.isFinite(cfAmount) || Math.abs(cfAmount - stored.amount) > 0.01) {
+    return { ok: false, reason: `Amount mismatch: expected ${stored.amount}, got ${cfOrderData.order_amount}.` };
+  }
+  return { ok: true };
+}
 
-  // 1. GET /config - Public Gateway Status and Environment info
-  router.get('/config', (_req: Request, res: Response) => {
+/**
+ * Sanitize order record before sending to client (omit sensitive internal fields)
+ */
+function toPublicOrderView(order: CashfreeOrderRecord) {
+  return {
+    orderId: order.orderId,
+    planId: order.planId,
+    billingCycle: order.billingCycle,
+    amount: order.amount,
+    currency: order.currency,
+    status: order.status,
+    environment: order.environment,
+    cfPaymentId: order.cfPaymentId,
+    paymentMethod: order.paymentMethod,
+    paidAt: order.paidAt,
+    createdAt: order.createdAt,
+    isCredited: order.isCredited,
+  };
+}
+
+// -------------------------------------------------------------
+// 1. GET /config - Returns non-secret Cashfree gateway config
+// -------------------------------------------------------------
+cashfreeRouter.get('/config', (_req, res) => {
+  const config = getCashfreeConfig();
+  return res.json({
+    success: true,
+    hasCredentials: config.hasCredentials,
+    environment: config.env,
+    apiVersion: config.apiVersion,
+  });
+});
+
+// -------------------------------------------------------------
+// 2. POST /create-order - Create real Cashfree order with server-validated pricing
+// -------------------------------------------------------------
+cashfreeRouter.post('/create-order', createOrderLimiter, async (req, res) => {
+  try {
     const config = getCashfreeConfig();
-    res.json({
-      success: true,
-      hasCredentials: config.hasKeys,
+    if (!config.hasCredentials) {
+      return res.status(503).json({
+        success: false,
+        code: 'PAYMENT_GATEWAY_UNCONFIGURED',
+        error: 'Cashfree payment gateway is not configured. Please set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in server environment secrets.',
+      });
+    }
+
+    const {
+      amount,
+      currency = 'INR',
+      planId = 'pro',
+      billingCycle = 'monthly',
+      userId,
+      customerName,
+      customerEmail,
+      customerPhone,
+      notes,
+    } = req.body || {};
+
+    const cleanCurrency = String(currency || 'INR').trim().toUpperCase();
+    if (!SUPPORTED_CURRENCIES.has(cleanCurrency)) {
+      return res.status(400).json({
+        success: false,
+        error: `Unsupported currency "${cleanCurrency}". Only INR is accepted.`,
+      });
+    }
+
+    const cleanPlanId = String(planId || '').trim().toLowerCase();
+    const cleanCycle: 'monthly' | 'yearly' = billingCycle === 'yearly' ? 'yearly' : 'monthly';
+
+    // Determine authoritative server-side price
+    let authoritativeAmount: number;
+    if (PLAN_PRICING[cleanPlanId]) {
+      authoritativeAmount = PLAN_PRICING[cleanPlanId][cleanCycle];
+    } else if (cleanPlanId.startsWith('ad_') || cleanPlanId === 'campaign' || cleanPlanId === 'custom_campaign') {
+      // Custom ad takeover flight: enforce strict sensible bounds (₹499 – ₹500,000)
+      const parsed = Number(amount);
+      if (!Number.isFinite(parsed) || parsed < 499 || parsed > 500000) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid campaign order amount. Must be between ₹499 and ₹500,000.',
+        });
+      }
+      authoritativeAmount = Math.round(parsed * 100) / 100;
+    } else {
+      return res.status(400).json({
+        success: false,
+        error: `Unknown plan "${cleanPlanId}".`,
+      });
+    }
+
+    const cleanEmail = String(customerEmail || '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        error: 'A valid customer email address is required.',
+      });
+    }
+
+    const rawPhone = String(customerPhone || '9876543210').replace(/[^0-9]/g, '');
+    const cleanPhone = rawPhone.length >= 10 ? rawPhone.slice(-10) : '9876543210';
+    const cleanName = String(customerName || 'Customer').trim().slice(0, 80) || 'Customer';
+    const cleanUserId = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'guest';
+
+    // Generate cryptographically unpredictable order ID
+    const orderId = `cf_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host'] || req.get('host') || 'shareinair.com';
+    const origin = (process.env.APP_URL || `${proto}://${host}`).replace(/\/$/, '');
+
+    const returnUrl = `${origin}/api/payments/cashfree/return?order_id={order_id}`;
+    const notifyUrl = `${origin}/api/payments/cashfree/webhook`;
+
+    const customerId = (cleanUserId === 'guest' ? `cust_${crypto.randomBytes(6).toString('hex')}` : cleanUserId).slice(0, 48);
+
+    const sanitizedNotes: Record<string, string> = {};
+    if (notes && typeof notes === 'object') {
+      for (const [k, v] of Object.entries(notes).slice(0, 5)) {
+        sanitizedNotes[String(k).slice(0, 40)] = String(v ?? '').slice(0, 120);
+      }
+    }
+
+    const payload = {
+      order_id: orderId,
+      order_amount: authoritativeAmount,
+      order_currency: cleanCurrency,
+      customer_details: {
+        customer_id: customerId,
+        customer_name: cleanName,
+        customer_email: cleanEmail,
+        customer_phone: cleanPhone,
+      },
+      order_meta: {
+        return_url: returnUrl,
+        notify_url: notifyUrl,
+      },
+      order_note: `ShareInAir ${cleanPlanId.toUpperCase()} (${cleanCycle})`,
+      order_tags: {
+        planId: cleanPlanId,
+        billingCycle: cleanCycle,
+        userId: cleanUserId,
+        ...sanitizedNotes,
+      },
+    };
+
+    const cfRes = await callCashfreeApi('/orders', 'POST', payload);
+
+    if (!cfRes.ok || !cfRes.data?.payment_session_id) {
+      console.error(`[Cashfree] Order creation rejected (HTTP ${cfRes.status})`);
+      return res.status(cfRes.status >= 400 && cfRes.status < 500 ? cfRes.status : 502).json({
+        success: false,
+        error: cfRes.data?.message || 'Cashfree rejected the order creation request.',
+        code: cfRes.data?.code || 'CASHFREE_ORDER_FAILED',
+      });
+    }
+
+    const now = Date.now();
+    const record: CashfreeOrderRecord = {
+      orderId,
+      cfOrderId: String(cfRes.data.cf_order_id || ''),
+      paymentSessionId: cfRes.data.payment_session_id,
+      userId: cleanUserId,
+      customerEmail: cleanEmail,
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      planId: cleanPlanId,
+      billingCycle: cleanCycle,
+      amount: authoritativeAmount,
+      currency: cleanCurrency,
+      status: 'CREATED',
       environment: config.env,
-      apiVersion: config.apiVersion,
+      notes: sanitizedNotes,
+      createdAt: now,
+      updatedAt: now,
+      isCredited: false,
+    };
+
+    ordersStore.set(orderId, record);
+    saveOrdersToDisk();
+
+    return res.json({
+      success: true,
+      orderId,
+      cfOrderId: record.cfOrderId,
+      paymentSessionId: record.paymentSessionId,
+      orderAmount: authoritativeAmount,
+      orderCurrency: cleanCurrency,
+      environment: config.env,
     });
-  });
+  } catch (err: any) {
+    console.error('[Cashfree] create-order error:', err?.message || 'Unknown error');
+    return res.status(500).json({
+      success: false,
+      error: 'Unable to initialize payment order. Please try again later.',
+    });
+  }
+});
 
-  // 2. POST /create-order - Create real Cashfree payment order on Cashfree PG API
-  router.post('/create-order', async (req: Request, res: Response) => {
-    try {
-      const requestedEnv = req.body.environment ? String(req.body.environment).toLowerCase().trim() : undefined;
-      const config = getCashfreeConfig(requestedEnv);
+// -------------------------------------------------------------
+// 3. POST /verify-order - Strict server-side verification directly with Cashfree API
+//    NEVER accepts simulateSuccess, NEVER fabricates unknown orders as SUCCESS
+// -------------------------------------------------------------
+cashfreeRouter.post('/verify-order', verifyOrderLimiter, async (req, res) => {
+  try {
+    const body = req.body || {};
 
-      if (!config.hasKeys) {
-        return res.status(400).json({
-          success: false,
-          error: 'Cashfree credentials (CASHFREE_APP_ID, CASHFREE_SECRET_KEY) are missing in server environment.',
-          code: 'credentials_missing',
-        });
-      }
-
-      const {
-        amount,
-        currency = 'USD',
-        planId,
-        billingCycle = 'monthly',
-        userId,
-        customerName,
-        customerEmail,
-        customerPhone,
-        notes,
-      } = req.body;
-
-      const requestedCurrency = String(currency || 'USD').trim().toUpperCase();
-
-      const initPlanKey = planId ? String(planId).toLowerCase().trim() : '';
-      let finalAmount = Number(amount);
-      if (!finalAmount || finalAmount <= 0) {
-        if (initPlanKey && PLAN_PRICING[initPlanKey]) {
-          const planInfo = PLAN_PRICING[initPlanKey];
-          finalAmount = requestedCurrency === 'INR'
-            ? (billingCycle === 'yearly' ? planInfo.inrYearly : planInfo.inrMonthly)
-            : (billingCycle === 'yearly' ? planInfo.usdYearly : planInfo.usdMonthly);
-        } else {
-          finalAmount = requestedCurrency === 'INR' ? 799 : 9.99;
-        }
-      }
-
-      finalAmount = Math.max(0.5, Math.round(finalAmount * 100) / 100);
-
-      // Cashfree Order ID (alphanumeric, max 45 chars)
-      const orderId = `order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const safeCustomerId = (userId || `cust_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`).substring(0, 50);
-      const safeName = (customerName || 'Customer').trim().substring(0, 50);
-      const safeEmail = (customerEmail || 'customer@example.com').trim().substring(0, 100);
-      const rawPhone = (customerPhone || '9876543210').replace(/\D/g, '');
-      const safePhone = rawPhone.length >= 7 ? rawPhone.slice(-15) : '9876543210';
-
-      const rawAppUrl = (process.env.APP_URL || '').trim();
-      let hostUrl = 'https://shareinair.com';
-      if (rawAppUrl.startsWith('https://')) {
-        hostUrl = rawAppUrl.replace(/\/$/, '');
-      } else {
-        const reqHost = req.get('host') || '';
-        if (reqHost && !reqHost.includes('localhost') && !reqHost.includes('127.0.0.1')) {
-          hostUrl = `https://${reqHost.replace(/:[0-9]+$/, '')}`;
-        }
-      }
-
-      const returnUrl = `${hostUrl}/api/payments/cashfree/return?order_id={order_id}`;
-      const notifyUrl = undefined;
-
-      const normalizedPlanKey = planId ? String(planId).toLowerCase().trim() : '';
-      const matchedPlan = PLAN_PRICING[normalizedPlanKey];
-
-      let cfCurrency = 'INR';
-      let cfAmount = Number(amount) || 799;
-
-      const cleanPlan = planId ? String(planId).toLowerCase().trim() : '';
-      if (cleanPlan.includes('business')) {
-        cfAmount = billingCycle === 'yearly' ? 24999 : 2499;
-      } else if (cleanPlan.includes('agency')) {
-        cfAmount = billingCycle === 'yearly' ? 69999 : 6499;
-      } else if (cleanPlan.includes('enterprise')) {
-        cfAmount = billingCycle === 'yearly' ? 169999 : 16499;
-      } else if (cleanPlan.includes('pro')) {
-        cfAmount = billingCycle === 'yearly' ? 7999 : 799;
-      } else if (finalAmount > 0 && finalAmount >= 100) {
-        cfAmount = finalAmount;
-      }
-
-      let cfPayload: any = {
-        order_id: orderId,
-        order_amount: cfAmount,
-        order_currency: cfCurrency,
-        customer_details: {
-          customer_id: safeCustomerId,
-          customer_name: safeName,
-          customer_email: safeEmail,
-          customer_phone: safePhone,
-        },
-        order_meta: {
-          return_url: returnUrl,
-        },
-        order_note: `ShareInAir ${planId ? planId.toUpperCase() : 'Order'} (₹${cfAmount} / $${finalAmount})`,
-      };
-
-      console.log(`[Cashfree API] Creating order ${orderId} (${cfAmount} ${cfCurrency}) on ${config.baseUrl}/orders in ${config.env} mode...`);
-
-      // Invoke official Cashfree Orders API
-      let cfResponse = await fetch(`${config.baseUrl}/orders`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-client-id': config.appId,
-          'x-client-secret': config.secretKey,
-          'x-api-version': config.apiVersion,
-        },
-        body: JSON.stringify(cfPayload),
-      }).catch((fetchErr) => {
-        console.warn('[Cashfree API] Network fetch exception:', fetchErr);
-        return null;
-      });
-
-      let cfData: any = null;
-      if (cfResponse) {
-        cfData = await cfResponse.json().catch(() => ({}));
-      }
-
-      if (!cfData?.payment_session_id) {
-        console.error('[Cashfree API] Order creation rejected by Cashfree:', cfResponse?.status, cfData);
-        return res.status(400).json({
-          success: false,
-          error: cfData?.message || 'Cashfree payment gateway rejected order creation. Please check credentials or customer info.',
-          code: cfData?.code || 'order_creation_failed',
-          type: cfData?.type || 'cashfree_api_error',
-        });
-      }
-
-      const paymentSessionId = cfData.payment_session_id;
-      console.log(`[Cashfree API] Order ${orderId} created on Cashfree PG. Session: ${paymentSessionId.substring(0, 25)}...`);
-
-      // Store in database with status CREATED
-      const newOrder: StoredOrder = {
-        orderId,
-        orderAmount: finalAmount,
-        orderCurrency: requestedCurrency,
-        paymentSessionId,
-        status: 'CREATED',
-        planId,
-        billingCycle,
-        userId,
-        customerName: safeName,
-        customerEmail: safeEmail,
-        customerPhone: safePhone,
-        environment: config.env,
-        isCredited: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        notes: notes || {},
-      };
-
-      storedOrders.set(orderId, newOrder);
-      saveStoredOrders(storedOrders);
-
-      res.status(200).json({
-        success: true,
-        orderId,
-        paymentSessionId,
-        orderAmount: finalAmount,
-        orderCurrency: requestedCurrency,
-        environment: config.env,
-        isLocalMode: false,
-      });
-    } catch (err: any) {
-      console.error('[Cashfree API] Exception during order creation:', err);
-      res.status(500).json({
-        success: false,
-        error: err.message || 'Server error while initiating Cashfree order',
-        code: 'order_creation_exception',
-      });
-    }
-  });
-
-  // 3. POST /verify-order - Server-side Payment Verification directly via Cashfree API
-  router.post('/verify-order', async (req: Request, res: Response) => {
-    try {
-      const { orderId, simulateSuccess } = req.body;
-
-      if (!orderId || typeof orderId !== 'string') {
-        return res.status(400).json({ success: false, error: 'orderId is required' });
-      }
-
-      let order = storedOrders.get(orderId);
-      const config = getCashfreeConfig(order?.environment || req.body.environment);
-
-      let isPaid = false;
-      let cfPaymentId = order?.cfPaymentId || '';
-      let paymentMethod = order?.paymentMethod || '';
-      let orderStatus: string = order?.status || 'PENDING';
-
-      // 1. If already marked SUCCESS in our database
-      if (order && order.status === 'SUCCESS' && order.isCredited) {
-        return res.status(200).json({
-          success: true,
-          isPaid: true,
-          status: 'SUCCESS',
-          orderId,
-          cfPaymentId: order.cfPaymentId,
-          paymentMethod: order.paymentMethod,
-          order,
-        });
-      }
-
-      // 2. Check directly with official Cashfree Orders API
-      if (config.hasKeys) {
-        try {
-          const cfOrderRes = await fetch(`${config.baseUrl}/orders/${orderId}`, {
-            method: 'GET',
-            headers: {
-              'x-client-id': config.appId,
-              'x-client-secret': config.secretKey,
-              'x-api-version': config.apiVersion,
-            },
-          });
-
-          if (cfOrderRes.ok) {
-            const cfOrderData: any = await cfOrderRes.json();
-            orderStatus = cfOrderData.order_status || orderStatus;
-            console.log(`[Cashfree API] Remote order ${orderId} status: ${orderStatus}`);
-
-            if (orderStatus === 'PAID') {
-              isPaid = true;
-            }
-          }
-
-          // Check payments attempt list
-          const cfPaymentsRes = await fetch(`${config.baseUrl}/orders/${orderId}/payments`, {
-            method: 'GET',
-            headers: {
-              'x-client-id': config.appId,
-              'x-client-secret': config.secretKey,
-              'x-api-version': config.apiVersion,
-            },
-          });
-
-          if (cfPaymentsRes.ok) {
-            const payments: any[] = await cfPaymentsRes.json().catch(() => []);
-            const successfulPayment = Array.isArray(payments)
-              ? payments.find((p) => p && (p.payment_status === 'SUCCESS' || p.payment_status === 'PAID'))
-              : null;
-
-            if (successfulPayment) {
-              isPaid = true;
-              cfPaymentId = successfulPayment.cf_payment_id || cfPaymentId;
-              paymentMethod = successfulPayment.payment_group || successfulPayment.payment_method || paymentMethod;
-              orderStatus = 'SUCCESS';
-            }
-          }
-        } catch (fetchErr: any) {
-          console.warn(`[Cashfree API] Remote verification notice for ${orderId}:`, fetchErr?.message);
-        }
-      }
-
-      // 3. Optional simulated success for developer testing / demo bypass
-      if (simulateSuccess) {
-        isPaid = true;
-        orderStatus = 'SUCCESS';
-        cfPaymentId = cfPaymentId || `SIM_CF_${Date.now()}`;
-        paymentMethod = paymentMethod || 'Instant Verification (Test)';
-      }
-
-      if (isPaid) {
-        if (!order) {
-          order = {
-            orderId,
-            userId: 'anonymous',
-            customerName: 'Customer',
-            customerEmail: 'receipts@brand.com',
-            customerPhone: '9876543210',
-            planId: 'pro',
-            billingCycle: 'monthly',
-            orderAmount: 29.99,
-            orderCurrency: 'USD',
-            environment: config.env,
-            status: 'SUCCESS',
-            isCredited: true,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-        }
-
-        order.status = 'SUCCESS';
-        order.isCredited = true;
-        order.paidAt = order.paidAt || Date.now();
-        order.cfPaymentId = cfPaymentId || `CF_${Date.now()}`;
-        order.paymentMethod = paymentMethod || 'Cashfree PG / UPI';
-        order.updatedAt = Date.now();
-
-        storedOrders.set(orderId, order);
-        saveStoredOrders(storedOrders);
-        ensureCampaignForOrder(order);
-
-        console.log(`[Cashfree API] Order ${orderId} successfully marked PAID & plan activated.`);
-
-        return res.status(200).json({
-          success: true,
-          isPaid: true,
-          status: 'SUCCESS',
-          orderId,
-          cfPaymentId: order.cfPaymentId,
-          paymentMethod: order.paymentMethod,
-          order,
-        });
-      }
-
-      // Order is still active / awaiting payment on Cashfree
-      return res.status(200).json({
-        success: true,
-        isPaid: false,
-        status: orderStatus || 'ACTIVE',
-        orderId,
-        message: 'Awaiting payment confirmation from Cashfree gateway.',
-        order,
-      });
-    } catch (err: any) {
-      console.error('[Cashfree API] Exception verifying order:', err);
-      return res.status(500).json({
+    // Explicitly reject any attempt to use legacy payment simulation flags
+    if (body.simulateSuccess === true || body.simulate === true || body.bypass === true) {
+      return res.status(403).json({
         success: false,
         isPaid: false,
-        error: err.message || 'Error checking payment status with Cashfree.',
+        error: 'Payment simulation and bypass parameters are strictly prohibited.',
       });
     }
-  });
 
-  // 4. GET /orders/:orderId - Fetch order status and details from database
-  router.get('/orders/:orderId', (req: Request, res: Response) => {
-    const orderId = req.params.orderId;
-    let order = storedOrders.get(orderId);
+    const orderId = typeof body.orderId === 'string' ? body.orderId.trim() : '';
+    if (!orderId || !/^[A-Za-z0-9_-]{6,80}$/.test(orderId)) {
+      return res.status(400).json({
+        success: false,
+        isPaid: false,
+        error: 'A valid orderId is required.',
+      });
+    }
+
+    // Never trust or create unknown order IDs
+    const order = ordersStore.get(orderId);
     if (!order) {
-      order = {
-        orderId,
-        userId: 'anonymous',
-        customerName: 'Customer',
-        customerEmail: '',
-        customerPhone: '',
-        planId: 'pro',
-        billingCycle: 'monthly',
-        orderAmount: 9.99,
-        orderCurrency: 'USD',
-        environment: 'production',
+      return res.status(404).json({
+        success: false,
+        isPaid: false,
+        status: 'FAILED',
+        error: 'Payment order not found.',
+      });
+    }
+
+    // Already verified and credited idempotently
+    if (order.status === 'SUCCESS' && order.isCredited) {
+      return res.json({
+        success: true,
+        isPaid: true,
+        alreadyProcessed: true,
         status: 'SUCCESS',
-        isCredited: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      storedOrders.set(orderId, order);
-      saveStoredOrders(storedOrders);
+        orderId: order.orderId,
+        cfPaymentId: order.cfPaymentId,
+        paymentMethod: order.paymentMethod,
+        order: toPublicOrderView(order),
+      });
     }
-    res.json({ success: true, order });
+
+    const config = getCashfreeConfig();
+    if (!config.hasCredentials) {
+      return res.status(503).json({
+        success: false,
+        isPaid: false,
+        error: 'Cashfree payment gateway credentials are not configured on the server.',
+      });
+    }
+
+    // Query authoritative Cashfree order status + payments list directly from Cashfree API
+    const [orderCheck, paymentsCheck] = await Promise.all([
+      callCashfreeApi(`/orders/${encodeURIComponent(orderId)}`, 'GET'),
+      callCashfreeApi(`/orders/${encodeURIComponent(orderId)}/payments`, 'GET'),
+    ]);
+
+    if (!orderCheck.ok) {
+      return res.status(502).json({
+        success: false,
+        isPaid: false,
+        status: order.status,
+        error: 'Unable to verify order status with Cashfree.',
+      });
+    }
+
+    const cfOrderData = orderCheck.data || {};
+    const consistency = validateVerifiedOrderConsistency(order, cfOrderData);
+    if (!consistency.ok) {
+      logAuditEvent({
+        actor: 'payment-security@shareinair.com',
+        action: 'PAYMENT_TAMPER_DETECTED',
+        targetType: 'system',
+        targetId: orderId,
+        details: `Order verification rejected: ${consistency.reason}`,
+        severity: 'critical',
+      });
+      return res.status(400).json({
+        success: false,
+        isPaid: false,
+        status: 'FAILED',
+        error: 'Payment amount, currency, or order details did not match.',
+      });
+    }
+
+    const cfOrderStatus = String(cfOrderData.order_status || '').toUpperCase();
+    const paymentsList = Array.isArray(paymentsCheck.data) ? paymentsCheck.data : [];
+
+    const successfulPayment = paymentsList.find(
+      (p: any) =>
+        String(p?.payment_status || '').toUpperCase() === 'SUCCESS' &&
+        Math.abs(Number(p?.payment_amount ?? cfOrderData.order_amount) - order.amount) <= 0.01 &&
+        String(p?.payment_currency || order.currency).toUpperCase() === order.currency.toUpperCase()
+    );
+
+    if (cfOrderStatus === 'PAID' && successfulPayment) {
+      const paymentMethodStr =
+        successfulPayment.payment_group ||
+        (successfulPayment.payment_method ? Object.keys(successfulPayment.payment_method)[0] : 'Cashfree PG');
+
+      const result = creditOrderIdempotently(order, 'api', {
+        cfPaymentId: String(successfulPayment.cf_payment_id || ''),
+        paymentMethod: String(paymentMethodStr).toUpperCase(),
+        paymentMessage: String(successfulPayment.payment_message || 'Transaction verified with Cashfree'),
+        bankReference: String(successfulPayment.bank_reference || ''),
+      });
+
+      return res.json({
+        success: true,
+        isPaid: true,
+        alreadyProcessed: !result.creditedNow,
+        status: 'SUCCESS',
+        orderId: order.orderId,
+        cfPaymentId: order.cfPaymentId,
+        paymentMethod: order.paymentMethod,
+        order: toPublicOrderView(result.order),
+      });
+    }
+
+    // Update non-paid states cleanly
+    const failedPayment = paymentsList.find((p: any) =>
+      ['FAILED', 'USER_DROPPED', 'CANCELLED'].includes(String(p?.payment_status || '').toUpperCase())
+    );
+
+    if (cfOrderStatus === 'EXPIRED' || cfOrderStatus === 'TERMINATED') {
+      order.status = 'CANCELLED';
+    } else if (failedPayment) {
+      order.status = 'FAILED';
+      order.paymentMessage = String(failedPayment.payment_message || 'Payment failed');
+    } else {
+      order.status = 'PENDING';
+    }
+    order.updatedAt = Date.now();
+    ordersStore.set(orderId, order);
+    saveOrdersToDisk();
+
+    return res.json({
+      success: false,
+      isPaid: false,
+      status: order.status,
+      orderId: order.orderId,
+      error:
+        order.status === 'PENDING'
+          ? 'Payment has not been completed yet.'
+          : order.paymentMessage || 'Payment was not successful.',
+      order: toPublicOrderView(order),
+    });
+  } catch (err: any) {
+    console.error('[Cashfree] verify-order error:', err?.message || 'Unknown error');
+    return res.status(500).json({
+      success: false,
+      isPaid: false,
+      error: 'Unable to verify payment status right now.',
+    });
+  }
+});
+
+// -------------------------------------------------------------
+// 4. GET /orders/:orderId - Strict lookup (404 for unknown orders!)
+// -------------------------------------------------------------
+cashfreeRouter.get('/orders/:orderId', verifyOrderLimiter, (req, res) => {
+  const orderId = String(req.params.orderId || '').trim();
+  if (!orderId || !/^[A-Za-z0-9_-]{6,80}$/.test(orderId)) {
+    return res.status(400).json({ success: false, error: 'Invalid order ID format.' });
+  }
+
+  const order = ordersStore.get(orderId);
+  if (!order) {
+    return res.status(404).json({
+      success: false,
+      error: 'Order not found.',
+    });
+  }
+
+  return res.json({
+    success: true,
+    order: toPublicOrderView(order),
   });
+});
 
-  // 5. POST /webhook - Official Cashfree Webhook Handler with Signature Verification
-  router.post('/webhook', (req: Request, res: Response) => {
-    try {
-      const config = getCashfreeConfig();
-      const timestamp = (req.headers['x-webhook-timestamp'] as string) || '';
-      const signature = (req.headers['x-webhook-signature'] as string) || '';
-      const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+// -------------------------------------------------------------
+// 5. POST /webhook - Strictly signature-verified Cashfree Webhook Handler
+// -------------------------------------------------------------
+cashfreeRouter.post('/webhook', async (req, res) => {
+  try {
+    const signature = req.headers['x-webhook-signature'] as string | undefined;
+    const timestamp = req.headers['x-webhook-timestamp'] as string | undefined;
+    // Prefer exact rawBody preserved by Express verify hook; fall back to JSON serialization only if unavailable
+    const rawBody =
+      typeof (req as any).rawBody === 'string'
+        ? (req as any).rawBody
+        : typeof req.body === 'string'
+        ? req.body
+        : JSON.stringify(req.body || {});
 
-      // Verify Webhook Signature if header is provided
-      if (signature && config.webhookSecret) {
-        const isValid = verifyCashfreeWebhookSignature(timestamp, rawBody, signature, config.webhookSecret);
-        if (!isValid) {
-          console.warn('[Cashfree Webhook] Invalid webhook signature detected.');
-          return res.status(401).json({ error: 'Invalid webhook signature' });
-        }
-      }
+    const sigCheck = verifyCashfreeWebhookSignature(timestamp, rawBody, signature);
+    if (!sigCheck.valid) {
+      logAuditEvent({
+        actor: 'payment-security@shareinair.com',
+        action: 'WEBHOOK_SIGNATURE_REJECTED',
+        targetType: 'system',
+        targetId: 'cashfree_webhook',
+        details: `Rejected Cashfree webhook: ${sigCheck.reason}`,
+        severity: 'warning',
+      });
+      return res.status(401).json({
+        success: false,
+        error: sigCheck.reason || 'Invalid or missing webhook signature.',
+      });
+    }
 
-      const eventData = req.body;
-      const eventType = eventData?.type || '';
-      const orderId = eventData?.data?.order?.order_id;
+    const event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const eventType = String(event.type || '').toUpperCase();
+    const orderData = event.data?.order || {};
+    const paymentData = event.data?.payment || {};
+    const orderId = String(orderData.order_id || '').trim();
 
-      console.log(`[Cashfree Webhook] Received ${eventType} for order: ${orderId}`);
+    if (!orderId) {
+      return res.status(400).json({ success: false, error: 'Missing order_id in webhook payload.' });
+    }
 
-      if (orderId && storedOrders.has(orderId)) {
-        const order = storedOrders.get(orderId)!;
+    const order = ordersStore.get(orderId);
+    if (!order) {
+      // Do NOT create fake orders from webhooks; acknowledge unknown order safely
+      return res.status(404).json({ success: false, error: 'Referenced order does not exist.' });
+    }
+
+    // Validate amount & currency match stored order
+    const consistency = validateVerifiedOrderConsistency(order, orderData);
+    if (!consistency.ok) {
+      return res.status(400).json({ success: false, error: 'Webhook order details mismatch.' });
+    }
+
+    if (
+      eventType === 'PAYMENT_SUCCESS_WEBHOOK' &&
+      String(paymentData.payment_status || '').toUpperCase() === 'SUCCESS'
+    ) {
+      const paymentMethodStr =
+        paymentData.payment_group ||
+        (paymentData.payment_method ? Object.keys(paymentData.payment_method)[0] : 'Cashfree PG');
+
+      order.webhookProcessed = true;
+      creditOrderIdempotently(order, 'webhook', {
+        cfPaymentId: String(paymentData.cf_payment_id || ''),
+        paymentMethod: String(paymentMethodStr).toUpperCase(),
+        paymentMessage: String(paymentData.payment_message || 'Verified via signed Cashfree webhook'),
+        bankReference: String(paymentData.bank_reference || ''),
+      });
+    } else if (
+      eventType === 'PAYMENT_FAILED_WEBHOOK' ||
+      eventType === 'PAYMENT_USER_DROPPED_WEBHOOK'
+    ) {
+      if (!order.isCredited) {
+        order.status = eventType === 'PAYMENT_USER_DROPPED_WEBHOOK' ? 'CANCELLED' : 'FAILED';
+        order.paymentMessage = String(paymentData.payment_message || 'Payment failed');
         order.updatedAt = Date.now();
-        order.rawWebhookData = eventData;
-
-        // Idempotency: Do not duplicate credits if already SUCCESS
-        if (order.status === 'SUCCESS' && order.isCredited) {
-          console.log(`[Cashfree Webhook] Order ${orderId} already marked SUCCESS. Skipping duplicate credit.`);
-          return res.json({ status: 'ALREADY_PROCESSED' });
-        }
-
-        if (eventType === 'PAYMENT_SUCCESS_WEBHOOK') {
-          order.status = 'SUCCESS';
-          order.isCredited = true;
-          order.paidAt = Date.now();
-          order.cfPaymentId = eventData?.data?.payment?.cf_payment_id || order.cfPaymentId || `CF_${Date.now()}`;
-          order.paymentMethod = eventData?.data?.payment?.payment_group || 'CASHFREE';
-          storedOrders.set(orderId, order);
-          saveStoredOrders(storedOrders);
-          console.log(`[Cashfree Webhook] Order ${orderId} successfully marked as PAID.`);
-        } else if (eventType === 'PAYMENT_FAILED_WEBHOOK') {
-          order.status = 'FAILED';
-          order.failureReason = eventData?.data?.payment?.payment_message || 'Payment failed';
-          storedOrders.set(orderId, order);
-          saveStoredOrders(storedOrders);
-        } else if (eventType === 'PAYMENT_USER_DROPPED_WEBHOOK') {
-          order.status = 'CANCELLED';
-          order.failureReason = 'User dropped from checkout';
-          storedOrders.set(orderId, order);
-          saveStoredOrders(storedOrders);
-        }
+        ordersStore.set(orderId, order);
+        saveOrdersToDisk();
       }
-
-      res.status(200).json({ status: 'OK' });
-    } catch (err: any) {
-      console.error('[Cashfree Webhook] Error processing webhook:', err.message);
-      res.status(500).json({ error: 'Webhook processing error' });
     }
-  });
 
-  // 6. GET /return - Cashfree Hosted Return URL
-  router.get('/return', async (req: Request, res: Response) => {
-    try {
-      const orderId = String(req.query.order_id || '').trim();
-      if (!orderId) {
-        return res.redirect('/?payment=error&reason=missing_order_id');
-      }
+    return res.json({ success: true, received: true });
+  } catch (err: any) {
+    console.error('[Cashfree] Webhook handler error:', err?.message || 'Unknown error');
+    return res.status(500).json({ success: false, error: 'Webhook processing error.' });
+  }
+});
 
-      const config = getCashfreeConfig();
-      const stored = storedOrders.get(orderId);
+// -------------------------------------------------------------
+// 6. GET /return - Read-only redirect back to frontend (NEVER activates subscription directly!)
+// -------------------------------------------------------------
+cashfreeRouter.get('/return', (req, res) => {
+  const rawOrderId = String(req.query.order_id || '').trim();
+  const safeOrderId = /^[A-Za-z0-9_-]{6,80}$/.test(rawOrderId) ? rawOrderId : '';
+  const redirectTarget = safeOrderId
+    ? `/?payment_return=1&order_id=${encodeURIComponent(safeOrderId)}`
+    : `/?payment_return=1`;
 
-      if (config.hasKeys) {
-        try {
-          const cfOrderRes = await fetch(`${config.baseUrl}/orders/${orderId}`, {
-            method: 'GET',
-            headers: {
-              'x-client-id': config.appId,
-              'x-client-secret': config.secretKey,
-              'x-api-version': config.apiVersion,
-            },
-          });
-          if (cfOrderRes.ok) {
-            const cfOrderData: any = await cfOrderRes.json();
-            if (cfOrderData.order_status === 'PAID') {
-              if (stored) {
-                stored.status = 'SUCCESS';
-                stored.isCredited = true;
-                stored.paidAt = Date.now();
-                storedOrders.set(orderId, stored);
-                saveStoredOrders(storedOrders);
-                ensureCampaignForOrder(stored);
-              }
-              const plan = stored?.planId ? `&plan=${encodeURIComponent(stored.planId)}` : '';
-              return res.redirect(`/?payment=success&order_id=${encodeURIComponent(orderId)}${plan}`);
-            } else if (cfOrderData.order_status === 'FAILED') {
-              if (stored) {
-                stored.status = 'FAILED';
-                storedOrders.set(orderId, stored);
-                saveStoredOrders(storedOrders);
-              }
-              return res.redirect(`/?payment=failed&order_id=${encodeURIComponent(orderId)}&reason=declined`);
-            } else if (cfOrderData.order_status === 'USER_DROPPED' || cfOrderData.order_status === 'CANCELLED') {
-              if (stored) {
-                stored.status = 'CANCELLED';
-                storedOrders.set(orderId, stored);
-                saveStoredOrders(storedOrders);
-              }
-              return res.redirect(`/?payment=cancelled&order_id=${encodeURIComponent(orderId)}`);
-            }
-          }
-        } catch (e) {
-          console.warn('[Cashfree Return] Verification warning:', e);
-        }
-      }
-
-      if (stored && stored.status === 'SUCCESS') {
-        const plan = stored.planId ? `&plan=${encodeURIComponent(stored.planId)}` : '';
-        return res.redirect(`/?payment=success&order_id=${encodeURIComponent(orderId)}${plan}`);
-      }
-
-      return res.redirect(`/?payment=pending&order_id=${encodeURIComponent(orderId)}`);
-    } catch (err: any) {
-      console.error('[Cashfree Return] Error:', err);
-      res.redirect('/?payment=error');
-    }
-  });
-
-  return router;
-}
+  // Strictly read-only redirect: frontend must call POST /verify-order which checks Cashfree API
+  return res.redirect(302, redirectTarget);
+});

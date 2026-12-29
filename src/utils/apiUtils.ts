@@ -4,6 +4,8 @@
  * This utility ensures we NEVER attempt to parse HTML as JSON and seamlessly uses direct Firestore.
  */
 
+import { apiFetch } from '../services/sessionSecurity';
+
 let _isStaticDetected: boolean | null = null;
 let _backendCheckPromise: Promise<boolean> | null = null;
 
@@ -89,7 +91,7 @@ export async function safeFetchJson<T = any>(
   init?: RequestInit
 ): Promise<T | null> {
   try {
-    const res = await fetch(input, init);
+    const res = await apiFetch(input, init);
     const ct = res.headers.get('content-type') || '';
     if (res.status === 405 || (res.status === 404 && ct.includes('text/html')) || ct.includes('text/html')) {
       _isStaticDetected = true;

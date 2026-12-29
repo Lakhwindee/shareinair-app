@@ -1,5 +1,6 @@
 import { FileCategory, FileItem } from '../types';
 import { fetchFileFromFirestoreChunks } from '../services/firebase';
+import { apiFetch, getRoomAccessToken, getRoomHostToken } from '../services/sessionSecurity';
 
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -116,9 +117,89 @@ export function getCachedFileBlobUrl(fileId: string): string | undefined {
   return resolvedBlobUrlCache.get(fileId);
 }
 
+function normalizeSameOriginUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  if (rawUrl.startsWith('/')) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (typeof window !== 'undefined' && parsed.origin === window.location.origin) {
+      return parsed.pathname + parsed.search;
+    }
+    if (parsed.pathname.startsWith('/api/rooms/')) {
+      return parsed.pathname + parsed.search;
+    }
+  } catch {}
+  return rawUrl;
+}
+
+function appendRoomAuthQuery(url: string, roomCode: string): string {
+  if (!url || !roomCode) return url;
+  if (!url.startsWith('/api/rooms/')) return url;
+  if (url.includes('dlToken=') || url.includes('roomToken=') || url.includes('hostToken=')) return url;
+  const hostToken = getRoomHostToken(roomCode);
+  const roomToken = getRoomAccessToken(roomCode);
+  const sep = url.includes('?') ? '&' : '?';
+  if (hostToken) return `${url}${sep}hostToken=${encodeURIComponent(hostToken)}`;
+  if (roomToken) return `${url}${sep}roomToken=${encodeURIComponent(roomToken)}`;
+  return url;
+}
+
+/**
+ * Returns an authorized streaming URL suitable for native <video> / <audio> elements
+ * (which cannot attach custom x-room-token / x-host-token headers).
+ */
+export function buildAuthorizedMediaUrl(file: FileItem, roomCode?: string, preferView = true): string {
+  const cleanCode = (roomCode || '').trim().toUpperCase();
+  if (file.blobUrl && file.blobUrl.startsWith('blob:')) return file.blobUrl;
+  if (file.dataUrl && file.dataUrl.startsWith('data:')) return file.dataUrl;
+
+  if (file.downloadUrl && file.downloadUrl.includes('dlToken=')) {
+    const norm = normalizeSameOriginUrl(file.downloadUrl);
+    if (preferView && norm.includes('/download')) {
+      return norm.replace('/download', '/view');
+    }
+    return norm;
+  }
+
+  if (cleanCode && file.id) {
+    const base = `/api/rooms/${cleanCode}/files/${encodeURIComponent(file.id)}/${preferView ? 'view' : 'download'}`;
+    return appendRoomAuthQuery(base, cleanCode);
+  }
+
+  if (file.downloadUrl) {
+    return appendRoomAuthQuery(normalizeSameOriginUrl(file.downloadUrl), cleanCode);
+  }
+  return '';
+}
+
+function buildCandidateFileUrls(file: FileItem, roomCode: string, preferDownload = false): string[] {
+  const urls: string[] = [];
+  const cleanCode = (roomCode || '').trim().toUpperCase();
+
+  if (file.downloadUrl && !file.downloadUrl.startsWith('/uploads/') && !file.downloadUrl.startsWith('/api/download/')) {
+    const norm = normalizeSameOriginUrl(file.downloadUrl);
+    if (!preferDownload && norm.includes('/download') && norm.startsWith('/api/rooms/')) {
+      urls.push(appendRoomAuthQuery(norm.replace('/download', '/view'), cleanCode));
+    }
+    urls.push(appendRoomAuthQuery(norm, cleanCode));
+  }
+
+  if (cleanCode && file.id) {
+    const viewUrl = appendRoomAuthQuery(`/api/rooms/${cleanCode}/files/${encodeURIComponent(file.id)}/view`, cleanCode);
+    const dlUrl = appendRoomAuthQuery(`/api/rooms/${cleanCode}/files/${encodeURIComponent(file.id)}/download`, cleanCode);
+    if (preferDownload) {
+      urls.push(dlUrl, viewUrl);
+    } else {
+      urls.push(viewUrl, dlUrl);
+    }
+  }
+
+  return Array.from(new Set(urls.filter(Boolean)));
+}
+
 /**
  * Resolves a guaranteed playable/previewable URL (preferring an in-memory Blob URL)
- * across local memory, inline DataURL, Firestore binary chunks, and Server/Cloud endpoints.
+ * across local memory, inline DataURL, Firestore binary chunks, and authorized Server/R2 endpoints.
  */
 export async function resolvePlayableFileUrl(
   file: FileItem,
@@ -144,40 +225,15 @@ export async function resolvePlayableFileUrl(
       if (blob.size > 0) {
         const objUrl = URL.createObjectURL(blob);
         if (file.id) resolvedBlobUrlCache.set(file.id, objUrl);
-        file.blobUrl = objUrl;
         return objUrl;
       }
     } catch {}
     return file.dataUrl;
   }
 
-  // 3. Build candidate HTTP URLs (local relative endpoints + full downloadUrl)
-  const candidateUrls: string[] = [];
-  if (cleanCode && file.id) {
-    candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/view`);
-    candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/download`);
-  }
-  if (file.storagePath) {
-    const fn = file.storagePath.split('/').pop()?.split('\\').pop()?.split('?')[0];
-    if (fn) {
-      candidateUrls.push(`/uploads/${fn}`);
-      candidateUrls.push(`/api/download/${fn}?name=${encodeURIComponent(file.name)}`);
-    }
-  }
-  if (file.downloadUrl) {
-    candidateUrls.push(file.downloadUrl);
-    if (file.downloadUrl.startsWith('http')) {
-      try {
-        const parsed = new URL(file.downloadUrl);
-        if (parsed.pathname && parsed.pathname.startsWith('/')) {
-          candidateUrls.push(parsed.pathname + parsed.search);
-        }
-      } catch {}
-    }
-  }
+  // 3. Build authorized HTTP URLs (prioritizing tokenized downloadUrl over bare paths)
+  const candidateUrls = buildCandidateFileUrls(file, cleanCode, false);
 
-  // 4. If file is chunked in Firestore, try reconstructing the binary Blob from Firestore chunks
-  // (or try fast local server fetch first if on the same server, falling back immediately to Firestore chunks)
   const tryFirestoreChunks = async (): Promise<string | null> => {
     if (!cleanCode || !file.id) return null;
     const chunkCountsToTry = Array.from(
@@ -203,7 +259,6 @@ export async function resolvePlayableFileUrl(
         if (blob && blob.size > 0) {
           const objUrl = URL.createObjectURL(blob);
           resolvedBlobUrlCache.set(file.id, objUrl);
-          file.blobUrl = objUrl;
           return objUrl;
         }
       } catch {}
@@ -211,16 +266,11 @@ export async function resolvePlayableFileUrl(
     return null;
   };
 
-  if (file.isChunkedInFirestore && cleanCode && file.id) {
-    const chunkBlobUrl = await tryFirestoreChunks();
-    if (chunkBlobUrl) return chunkBlobUrl;
-  }
-
-  // 5. Try fetching from candidate HTTP URLs
+  // 4. Try fast authorized server/R2 fetch FIRST via apiFetch (works on readonly window.fetch too!)
   for (const rawUrl of candidateUrls) {
     if (!rawUrl) continue;
     try {
-      const response = await fetch(rawUrl);
+      const response = await apiFetch(rawUrl);
       if (response.ok) {
         const contentType = (response.headers.get('content-type') || '').toLowerCase();
         if (!contentType.includes('text/html') && !contentType.includes('application/json')) {
@@ -232,7 +282,6 @@ export async function resolvePlayableFileUrl(
                 : blob;
             const objUrl = URL.createObjectURL(finalBlob);
             if (file.id) resolvedBlobUrlCache.set(file.id, objUrl);
-            file.blobUrl = objUrl;
             return objUrl;
           }
         }
@@ -240,11 +289,11 @@ export async function resolvePlayableFileUrl(
     } catch {}
   }
 
-  // 6. Ultimate fallback: attempt Firestore chunk reconstruction even if flag wasn't set yet
-  const fallbackChunkUrl = await tryFirestoreChunks();
-  if (fallbackChunkUrl) return fallbackChunkUrl;
+  // 5. Fallback: reconstruct binary Blob from Firestore chunks (cross-domain / Worker / static fallback)
+  const chunkBlobUrl = await tryFirestoreChunks();
+  if (chunkBlobUrl) return chunkBlobUrl;
 
-  return file.downloadUrl || candidateUrls[0] || '';
+  return candidateUrls[0] || file.downloadUrl || '';
 }
 
 export async function downloadFile(
@@ -254,39 +303,43 @@ export async function downloadFile(
 ): Promise<void> {
   const cleanCode = (roomCode || '').trim().toUpperCase();
 
-  // 1. Resolve playable/downloadable Blob URL across Memory, DataURL, Firestore Chunks, and Server APIs
-  try {
-    const resolvedUrl = await resolvePlayableFileUrl(file, cleanCode, onProgress);
-    if (resolvedUrl && (resolvedUrl.startsWith('blob:') || resolvedUrl.startsWith('data:'))) {
-      triggerBlobDownload(resolvedUrl, file.name);
-      return;
-    }
-  } catch (err) {
-    console.warn('Primary resolvePlayableFileUrl notice during download:', err);
+  // 1. Check cached / local blob or inline dataUrl first
+  if (file.id && resolvedBlobUrlCache.has(file.id)) {
+    triggerBlobDownload(resolvedBlobUrlCache.get(file.id)!, file.name);
+    return;
+  }
+  if (file.blobUrl && file.blobUrl.startsWith('blob:')) {
+    if (file.id) resolvedBlobUrlCache.set(file.id, file.blobUrl);
+    triggerBlobDownload(file.blobUrl, file.name);
+    return;
+  }
+  if (file.dataUrl && file.dataUrl.startsWith('data:')) {
+    try {
+      const res = await fetch(file.dataUrl);
+      const blob = await res.blob();
+      if (blob.size > 0) {
+        const objUrl = URL.createObjectURL(blob);
+        if (file.id) resolvedBlobUrlCache.set(file.id, objUrl);
+        triggerBlobDownload(objUrl, file.name);
+        return;
+      }
+    } catch {}
+    triggerBlobDownload(file.dataUrl, file.name);
+    return;
   }
 
-  // 2. Direct candidate URL fetch fallback
-  const candidateUrls: string[] = [];
-  if (cleanCode && file.id) {
-    candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/download`);
-    candidateUrls.push(`/api/rooms/${cleanCode}/files/${file.id}/view`);
-  }
-  if (file.downloadUrl) {
-    const sep = file.downloadUrl.includes('?') ? '&' : '?';
-    candidateUrls.push(`${file.downloadUrl}${sep}download=1&name=${encodeURIComponent(file.name)}`);
-  }
-  if (file.storagePath) {
-    const fn = file.storagePath.split('/').pop()?.split('\\').pop()?.split('?')[0];
-    if (fn) {
-      candidateUrls.push(`/uploads/${fn}?download=1&name=${encodeURIComponent(file.name)}`);
-      candidateUrls.push(`/api/download/${fn}?name=${encodeURIComponent(file.name)}`);
-    }
+  // 2. For large files (> 25MB), trigger native direct authorized download to avoid exhausting RAM
+  const candidateUrls = buildCandidateFileUrls(file, cleanCode, true);
+  if ((file.size || 0) > 25 * 1024 * 1024 && candidateUrls.length > 0) {
+    triggerBlobDownload(candidateUrls[0], file.name);
+    return;
   }
 
+  // 3. Fetch authorized binary blob via apiFetch (handles tokens cleanly across Safari/iOS/iframes)
   for (const rawUrl of candidateUrls) {
     if (!rawUrl) continue;
     try {
-      const response = await fetch(rawUrl);
+      const response = await apiFetch(rawUrl);
       if (response.ok) {
         const contentType = (response.headers.get('content-type') || '').toLowerCase();
         if (!contentType.includes('text/html') && !contentType.includes('application/json')) {
@@ -302,6 +355,23 @@ export async function downloadFile(
     } catch (fetchErr) {
       console.warn(`Fetch blob attempt failed for ${rawUrl}:`, fetchErr);
     }
+  }
+
+  // 4. Fallback: reconstruct from Firestore chunks
+  try {
+    const resolvedUrl = await resolvePlayableFileUrl(file, cleanCode, onProgress);
+    if (resolvedUrl && (resolvedUrl.startsWith('blob:') || resolvedUrl.startsWith('data:'))) {
+      triggerBlobDownload(resolvedUrl, file.name);
+      return;
+    }
+  } catch (err) {
+    console.warn('Firestore chunk fallback notice during download:', err);
+  }
+
+  // 5. Last resort: let browser attempt direct authorized link download (handles cross-origin R2 redirects with CORS)
+  if (candidateUrls.length > 0) {
+    triggerBlobDownload(candidateUrls[0], file.name);
+    return;
   }
 
   throw new Error('File download unavailable. Please wait a moment for cloud sync to complete and try again.');

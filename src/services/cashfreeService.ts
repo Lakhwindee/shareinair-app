@@ -13,7 +13,7 @@ export interface CashfreeGatewayConfig {
 }
 
 export interface CreateOrderParams {
-  amount: number;
+  amount?: number;
   currency?: string;
   planId?: string;
   billingCycle?: 'monthly' | 'yearly';
@@ -22,7 +22,6 @@ export interface CreateOrderParams {
   customerEmail?: string;
   customerPhone?: string;
   notes?: Record<string, string>;
-  environment?: 'sandbox' | 'production';
 }
 
 export interface CreateOrderResponse {
@@ -32,7 +31,6 @@ export interface CreateOrderResponse {
   orderAmount?: number;
   orderCurrency?: string;
   environment?: 'sandbox' | 'production';
-  isLocalMode?: boolean;
   error?: string;
   code?: string;
   type?: string;
@@ -64,10 +62,10 @@ export async function getCashfreeConfig(): Promise<CashfreeGatewayConfig> {
     }
     return await res.json();
   } catch (err: any) {
-    console.warn('[Cashfree Client] Config fetch notice, using default live config:', err);
+    console.warn('[Cashfree Client] Config fetch failed:', err?.message || err);
     return {
-      success: true,
-      hasCredentials: true,
+      success: false,
+      hasCredentials: false,
       environment: 'production',
       apiVersion: '2023-08-01',
     };
@@ -128,14 +126,14 @@ export async function createCashfreeOrder(params: CreateOrderParams): Promise<Cr
  * Verify payment status with the backend.
  * Checks directly with Cashfree's server. Never replaces failures with fake success.
  */
-export async function verifyCashfreeOrder(orderId: string, simulateSuccess = false): Promise<VerifyOrderResponse> {
+export async function verifyCashfreeOrder(orderId: string): Promise<VerifyOrderResponse> {
   try {
     let response = await fetch('/api/payments/cashfree/verify-order', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ orderId, simulateSuccess }),
+      body: JSON.stringify({ orderId }),
     });
 
     if (response.status === 404) {
@@ -144,7 +142,7 @@ export async function verifyCashfreeOrder(orderId: string, simulateSuccess = fal
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ orderId, simulateSuccess }),
+        body: JSON.stringify({ orderId }),
       });
     }
 

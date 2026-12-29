@@ -17,7 +17,7 @@ import {
   Tv,
 } from 'lucide-react';
 import { FileItem } from '../types';
-import { formatFileSize, formatRelativeTime, downloadFile, resolvePlayableFileUrl, getCachedFileBlobUrl } from '../utils/fileUtils';
+import { formatFileSize, formatRelativeTime, downloadFile, resolvePlayableFileUrl, getCachedFileBlobUrl, buildAuthorizedMediaUrl } from '../utils/fileUtils';
 
 interface CrystalVideoPlayerProps {
   file: FileItem;
@@ -58,7 +58,7 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
   const [resolvedBlobUrl, setResolvedBlobUrl] = useState<string>('');
   const triedCloudResolveRef = useRef<boolean>(false);
 
-  // Candidate URLs in priority order for playback
+  // Candidate URLs in priority order for playback (native streaming auth tokens included!)
   const candidateUrls = useCallback((): string[] => {
     const urls: string[] = [];
     const cachedBlob = file.id ? getCachedFileBlobUrl(file.id) : undefined;
@@ -70,11 +70,11 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
     if (file.dataUrl && file.dataUrl.startsWith('data:')) {
       urls.push(file.dataUrl);
     }
-    if (roomCode && file.id) {
-      urls.push(`/api/rooms/${roomCode}/files/${file.id}/view`);
-      urls.push(`/api/rooms/${roomCode}/files/${file.id}/download`);
-    }
-    if (file.downloadUrl) {
+    const authViewUrl = buildAuthorizedMediaUrl(file, roomCode, true);
+    const authDlUrl = buildAuthorizedMediaUrl(file, roomCode, false);
+    if (authViewUrl) urls.push(authViewUrl);
+    if (authDlUrl) urls.push(authDlUrl);
+    if (file.downloadUrl && !file.downloadUrl.startsWith('/uploads/') && !file.downloadUrl.startsWith('/api/download/')) {
       urls.push(file.downloadUrl);
     }
     return Array.from(new Set(urls.filter(Boolean)));
@@ -116,27 +116,39 @@ export const CrystalVideoPlayer: React.FC<CrystalVideoPlayerProps> = ({
     setBufferedPct(0);
 
     const startVideo = async () => {
-      if (file.isChunkedInFirestore || (!file.blobUrl && !file.dataUrl)) {
-        triedCloudResolveRef.current = true;
-        try {
-          const url = await resolvePlayableFileUrl(file, roomCode);
-          if (!cancelled && url) {
-            setResolvedBlobUrl(url);
-            if (videoRef.current) {
-              videoRef.current.src = url;
-              videoRef.current.load();
-              videoRef.current.play().then(() => { if (!cancelled) setIsPlaying(true); }).catch(() => {});
-              return;
-            }
-          }
-        } catch {}
+      const initialCandidates = candidateUrls();
+      const firstDirect = initialCandidates[0] || '';
+      const isLargeStream = (file.size || 0) > 25 * 1024 * 1024;
+
+      // For local blob/dataUrl or large streams, start playing immediately with zero RAM buffering delay
+      if (firstDirect && (firstDirect.startsWith('blob:') || firstDirect.startsWith('data:') || isLargeStream)) {
+        if (!cancelled && videoRef.current) {
+          videoRef.current.src = firstDirect;
+          videoRef.current.load();
+          videoRef.current.play().then(() => { if (!cancelled) setIsPlaying(true); }).catch(() => {});
+          return;
+        }
       }
 
-      if (!cancelled && videoRef.current && activeUrl) {
-        videoRef.current.src = activeUrl;
+      // For small/chunked files, try authorized streaming URL first; fallback resolves blob/Firestore chunks
+      if (firstDirect && videoRef.current) {
+        videoRef.current.src = firstDirect;
         videoRef.current.load();
         videoRef.current.play().then(() => { if (!cancelled) setIsPlaying(true); }).catch(() => {});
+        return;
       }
+
+      // No direct URL available: reconstruct from server/Firestore chunks
+      triedCloudResolveRef.current = true;
+      try {
+        const url = await resolvePlayableFileUrl(file, roomCode);
+        if (!cancelled && url && videoRef.current) {
+          setResolvedBlobUrl(url);
+          videoRef.current.src = url;
+          videoRef.current.load();
+          videoRef.current.play().then(() => { if (!cancelled) setIsPlaying(true); }).catch(() => {});
+        }
+      } catch {}
     };
 
     startVideo();

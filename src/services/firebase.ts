@@ -1,5 +1,11 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
+  apiFetch,
+  ensureSignedAnonymousUserId,
+  getRoomAuthHeaders,
+  isValidRealEtag,
+} from './sessionSecurity';
+import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
@@ -445,9 +451,12 @@ export async function logoutUser(): Promise<void> {
   }
 }
 
+const completedUploadIds = new Set<string>();
 let lastFirestoreProgressTime = 0;
+
 export async function syncInProgressFileToFirestore(code: string, fileItem: any, force = false) {
   if (isFirestoreQuotaExhausted()) return;
+  if (!fileItem?.id || completedUploadIds.has(fileItem.id)) return;
   const now = Date.now();
   if (!force && now - lastFirestoreProgressTime < 1200) return;
   lastFirestoreProgressTime = now;
@@ -457,7 +466,20 @@ export async function syncInProgressFileToFirestore(code: string, fileItem: any,
     const roomDocRef = doc(db, 'rooms', cleanCode);
     const roomSnap = await getDoc(roomDocRef);
     if (!roomSnap.exists()) return;
+    // Re-check after async getDoc in case the file finished while reading
+    if (completedUploadIds.has(fileItem.id)) return;
     const currentFiles: any[] = roomSnap.data().files || [];
+
+    const existingIdx = currentFiles.findIndex((f: any) => f.id === fileItem.id);
+    // NEVER overwrite an already-completed file back to isUploading: true!
+    if (existingIdx >= 0) {
+      const existing = currentFiles[existingIdx];
+      const existingReady = Boolean(existing?.downloadUrl || existing?.url || existing?.dataUrl || existing?.isChunkedInFirestore);
+      if (existing?.isUploading === false || Number(existing?.uploadProgress) >= 100 || existingReady) {
+        completedUploadIds.add(fileItem.id);
+        return;
+      }
+    }
 
     const cleanInProg = {
       id: fileItem.id,
@@ -482,7 +504,6 @@ export async function syncInProgressFileToFirestore(code: string, fileItem: any,
       uploadSpeed: fileItem.uploadSpeed || '',
     };
 
-    const existingIdx = currentFiles.findIndex((f: any) => f.id === fileItem.id);
     let updatedFiles: any[];
     if (existingIdx >= 0) {
       updatedFiles = [...currentFiles];
@@ -565,8 +586,8 @@ export function subscribeToRoom(
           updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
           files: (data.files || []).map((f: any) => {
             const hasReadyUrl = Boolean(f.downloadUrl || f.url || f.dataUrl || f.isChunkedInFirestore);
-            const isUploading = f.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
-            const uploadProgress = f.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
+            const isUploading = !hasReadyUrl && Number(f.uploadProgress ?? 0) < 100 && Boolean(f.isUploading);
+            const uploadProgress = isUploading ? Number(f.uploadProgress ?? 0) : 100;
             return {
               id: f.id,
               name: f.name,
@@ -608,7 +629,7 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2000);
-    const res = await fetch(`/api/rooms/${cleanCode}`, { signal: controller.signal });
+    const res = await apiFetch(`/api/rooms/${cleanCode}`, { signal: controller.signal });
     clearTimeout(timeout);
     if (res.ok) {
       const data = await res.json();
@@ -633,8 +654,8 @@ export async function getRoomFromServer(code: string): Promise<Room | null> {
           updatedAt: data.updatedAt || Date.now(),
           files: (data.files || []).map((f: any) => {
             const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
-            const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
-            const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
+            const isUploading = !hasReadyUrl && Number(f?.uploadProgress ?? 0) < 100 && Boolean(f?.isUploading);
+            const uploadProgress = isUploading ? Number(f?.uploadProgress ?? 0) : 100;
             return {
               id: f?.id || '',
               name: f?.name || 'File',
@@ -715,8 +736,8 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
               updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (data.updatedAt || Date.now()),
               files: (data.files || []).map((f: any) => {
                 const hasReadyUrl = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore);
-                const isUploading = f?.isUploading !== undefined ? Boolean(f.isUploading) : !hasReadyUrl;
-                const uploadProgress = f?.uploadProgress !== undefined ? Number(f.uploadProgress) : (hasReadyUrl ? 100 : 0);
+                const isUploading = !hasReadyUrl && Number(f?.uploadProgress ?? 0) < 100 && Boolean(f?.isUploading);
+                const uploadProgress = isUploading ? Number(f?.uploadProgress ?? 0) : 100;
                 return {
                   id: f?.id || '',
                   name: f?.name || 'File',
@@ -832,17 +853,37 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
     if (!f || !f.id) continue;
     const existing = mergedFilesMap.get(f.id);
     if (existing) {
+      const eitherReady = Boolean(
+        existing.downloadUrl ||
+        f.downloadUrl ||
+        existing.dataUrl ||
+        f.dataUrl ||
+        existing.isChunkedInFirestore ||
+        f.isChunkedInFirestore ||
+        existing.isUploading === false ||
+        f.isUploading === false ||
+        Number(existing.uploadProgress) >= 100 ||
+        Number(f.uploadProgress) >= 100
+      );
+      const bestUrl =
+        (existing.downloadUrl && existing.downloadUrl.includes('dlToken='))
+          ? existing.downloadUrl
+          : (f.downloadUrl && f.downloadUrl.includes('dlToken='))
+          ? f.downloadUrl
+          : (f.downloadUrl?.startsWith('http') && !f.downloadUrl.includes('/api/rooms/'))
+          ? f.downloadUrl
+          : (existing.downloadUrl || f.downloadUrl || '');
       mergedFilesMap.set(f.id, {
         ...existing,
         ...f,
-        downloadUrl: f.downloadUrl?.startsWith('http') ? f.downloadUrl : (existing.downloadUrl || f.downloadUrl || ''),
+        downloadUrl: bestUrl,
         storagePath: existing.storagePath || f.storagePath || '',
         dataUrl: f.dataUrl || existing.dataUrl || '',
         thumbnailUrl: f.thumbnailUrl || existing.thumbnailUrl || '',
         isChunkedInFirestore: Boolean(f.isChunkedInFirestore || existing.isChunkedInFirestore),
         chunkCount: Number(f.chunkCount || existing.chunkCount || 0),
-        isUploading: Boolean(f.isUploading && existing.isUploading),
-        uploadProgress: (!f.isUploading || !existing.isUploading) ? 100 : Math.max(f.uploadProgress || 0, existing.uploadProgress || 0),
+        isUploading: !eitherReady && Boolean(f.isUploading && existing.isUploading),
+        uploadProgress: eitherReady ? 100 : Math.max(f.uploadProgress || 0, existing.uploadProgress || 0),
       });
     } else {
       mergedFilesMap.set(f.id, f);
@@ -874,7 +915,7 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
     const hostUserId = auth.currentUser?.uid || room.hostUserId;
     const hostEmail = auth.currentUser?.email || room.hostEmail;
 
-    await fetch(`/api/rooms`, {
+    await apiFetch(`/api/rooms`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -919,39 +960,45 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
       isPaused: Boolean(room.isPaused),
       isEnded: false,
       isPasswordProtected: Boolean(room.isPasswordProtected),
-      roomPassword: room.roomPassword || '',
       customBranding: room.customBranding || null,
       hostId: room.hostId || '',
       hostName: room.hostName || '',
-      hostUserId: auth.currentUser?.uid || room.hostUserId || '',
       hostEmail: auth.currentUser?.email || room.hostEmail || '',
       members: finalMembers,
       createdAt: room.createdAt || Date.now(),
       updatedAt: Date.now(),
-      files: (room.files || []).map((f) => ({
-        id: f.id,
-        name: f.name || 'File',
-        folderName: f.folderName || '',
-        size: Number(f.size) || 0,
-        type: f.type || 'application/octet-stream',
-        category: f.category || getFileCategory(f.name || '', f.type || ''),
-        uploadedAt: f.uploadedAt || Date.now(),
-        downloadUrl: f.downloadUrl || '',
-        storagePath: f.storagePath || '',
-        thumbnailUrl: f.thumbnailUrl || '',
-        isUploading: Boolean(f.isUploading),
-        uploadProgress: f.uploadProgress !== undefined ? Number(f.uploadProgress) : (f.isUploading ? 0 : 100),
-        uploadedBytes: f.uploadedBytes !== undefined ? Number(f.uploadedBytes) : 0,
-        uploadSpeed: f.uploadSpeed || '',
-        error: f.error || '',
-        isChunkedInFirestore: Boolean(f.isChunkedInFirestore),
-        chunkCount: Number(f.chunkCount) || 0,
-        uploaderId: f.uploaderId || '',
-        uploaderName: f.uploaderName || '',
-        uploaderColor: f.uploaderColor || '',
-        dataUrl: f.dataUrl ? (f.dataUrl.length > 500000 ? '' : f.dataUrl) : '',
-      })),
+      files: (room.files || []).map((f) => {
+        const isReady = Boolean(f.downloadUrl || f.dataUrl || f.isChunkedInFirestore || Number(f.uploadProgress) >= 100);
+        const normalizedUploading = !isReady && Boolean(f.isUploading);
+        return {
+          id: f.id,
+          name: f.name || 'File',
+          folderName: f.folderName || '',
+          size: Number(f.size) || 0,
+          type: f.type || 'application/octet-stream',
+          category: f.category || getFileCategory(f.name || '', f.type || ''),
+          uploadedAt: f.uploadedAt || Date.now(),
+          downloadUrl: f.downloadUrl || '',
+          storagePath: f.storagePath || '',
+          thumbnailUrl: f.thumbnailUrl || '',
+          isUploading: normalizedUploading,
+          uploadProgress: normalizedUploading ? Number(f.uploadProgress ?? 0) : 100,
+          uploadedBytes: normalizedUploading ? Number(f.uploadedBytes ?? 0) : Number(f.size || 0),
+          uploadSpeed: normalizedUploading ? (f.uploadSpeed || '') : '',
+          error: f.error || '',
+          isChunkedInFirestore: Boolean(f.isChunkedInFirestore),
+          chunkCount: Number(f.chunkCount) || 0,
+          uploaderId: f.uploaderId || '',
+          uploaderName: f.uploaderName || '',
+          uploaderColor: f.uploaderColor || '',
+          dataUrl: f.dataUrl ? (f.dataUrl.length > 250000 || f.isChunkedInFirestore ? '' : f.dataUrl) : '',
+        };
+      }),
     };
+
+    if (auth.currentUser?.uid) {
+      updatePayload.hostUserId = auth.currentUser.uid;
+    }
 
     if (room.allowMemberUploads !== undefined) {
       updatePayload.allowMemberUploads = Boolean(room.allowMemberUploads);
@@ -1554,9 +1601,7 @@ export async function uploadLargeFileInHttpChunks(
   // 1. Check if server already has any chunks from an earlier or interrupted session
   let receivedChunks = new Set<number>();
   try {
-    const statusRes = await fetch(`/api/rooms/${cleanCode}/chunk-upload-status/${fileId}`, {
-      headers: { 'x-anonymous-user-id': getStoredAnonymousUserId() }
-    });
+    const statusRes = await apiFetch(`/api/rooms/${cleanCode}/chunk-upload-status/${fileId}`);
     if (statusRes.ok) {
       const statusData = await statusRes.json();
       if (Array.isArray(statusData?.receivedChunks)) {
@@ -1657,6 +1702,9 @@ export async function uploadLargeFileInHttpChunks(
     let attempts = 0;
     const MAX_ATTEMPTS = 5;
 
+    const signedAnonId = (await ensureSignedAnonymousUserId()) || getStoredAnonymousUserId();
+    const roomAuthHeaders = getRoomAuthHeaders(cleanCode);
+
     while (attempts < MAX_ATTEMPTS) {
       try {
         const result = await new Promise<any>((resolve, reject) => {
@@ -1667,7 +1715,9 @@ export async function uploadLargeFileInHttpChunks(
           xhr.open('POST', `/api/rooms/${cleanCode}/chunk-upload`);
 
           xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-          xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
+          xhr.setRequestHeader('x-anonymous-user-id', signedAnonId);
+          if (roomAuthHeaders['x-host-token']) xhr.setRequestHeader('x-host-token', roomAuthHeaders['x-host-token']);
+          if (roomAuthHeaders['x-room-token']) xhr.setRequestHeader('x-room-token', roomAuthHeaders['x-room-token']);
           xhr.setRequestHeader('x-file-id', fileId);
           xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
           xhr.setRequestHeader('x-chunk-index', String(chunkIndex));
@@ -1771,9 +1821,7 @@ export async function uploadLargeFileInHttpChunks(
 
   if (!finalServerFile) {
     try {
-      const roomRes = await fetch(`/api/rooms/${cleanCode}/files`, {
-        headers: { 'x-anonymous-user-id': getStoredAnonymousUserId() }
-      });
+      const roomRes = await apiFetch(`/api/rooms/${cleanCode}`);
       if (roomRes.ok) {
         const roomData = await roomRes.json();
         const found = Array.isArray(roomData?.files) ? roomData.files.find((f: any) => f.id === fileId) : null;
@@ -1793,7 +1841,7 @@ export async function uploadLargeFileInHttpChunks(
     type: file.type || 'application/octet-stream',
     category: getFileCategory(file.name, file.type),
     uploadedAt: Date.now(),
-    downloadUrl: finalServerFile?.downloadUrl || `/api/download/${fileId}_${safeName}`,
+    downloadUrl: finalServerFile?.downloadUrl || `/api/rooms/${cleanCode}/files/${encodeURIComponent(fileId)}/download`,
     storagePath: finalServerFile?.storagePath || `uploads/${fileId}_${safeName}`,
     uploaderId: uploaderInfo?.id || finalServerFile?.uploaderId || '',
     uploaderName: uploaderInfo?.name || finalServerFile?.uploaderName || '',
@@ -1817,29 +1865,37 @@ async function uploadLargeFileDirectToR2(
   const totalParts = Math.max(1, Math.ceil(file.size / PART_SIZE));
   const CONCURRENCY = 4;
 
-  const initRes = await fetch('/api/storage/r2/multipart/init', {
+  const signedAnonId = (await ensureSignedAnonymousUserId()) || getStoredAnonymousUserId();
+  const roomAuthHeaders = getRoomAuthHeaders(cleanCode);
+
+  const initRes = await apiFetch('/api/storage/r2/multipart/init', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-anonymous-user-id': getStoredAnonymousUserId(),
+      ...roomAuthHeaders,
+      'x-anonymous-user-id': signedAnonId,
     },
     body: JSON.stringify({
       roomCode: cleanCode,
-      fileId,
       fileName: file.name,
       fileSize: file.size,
       mimeType: file.type || 'application/octet-stream',
+      folderName: uploaderInfo?.folderName,
+      uploaderId: uploaderInfo?.id,
+      uploaderName: uploaderInfo?.name,
+      uploaderColor: uploaderInfo?.color,
     }),
   });
 
   if (!initRes.ok) {
-    throw new Error(`R2 multipart init failed (${initRes.status})`);
+    const errBody = await initRes.json().catch(() => ({}));
+    throw new Error(errBody?.error || `R2 multipart init failed (${initRes.status})`);
   }
   const initData = await initRes.json();
-  const uploadId: string = initData.uploadId;
-  const r2Key: string = initData.r2Key;
-  if (!uploadId || !r2Key) {
-    throw new Error('Missing R2 uploadId or r2Key');
+  const sessionId: string = initData.sessionId;
+  const serverFileId: string = initData.fileId || fileId;
+  if (!sessionId) {
+    throw new Error('Missing server-issued R2 upload sessionId');
   }
 
   cancelledUploads.delete(fileId);
@@ -1901,21 +1957,37 @@ async function uploadLargeFileDirectToR2(
             throw new Error('Upload cancelled');
           }
           try {
-            const signRes = await fetch('/api/storage/r2/multipart/sign-part', {
+            const signRes = await apiFetch('/api/storage/r2/multipart/sign-part', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ r2Key, uploadId, partNumber }),
+              headers: {
+                'Content-Type': 'application/json',
+                ...roomAuthHeaders,
+                'x-anonymous-user-id': signedAnonId,
+              },
+              body: JSON.stringify({ sessionId, partNumber }),
             });
-            if (!signRes.ok) throw new Error(`Sign part failed (${signRes.status})`);
+            if (!signRes.ok) {
+              const errBody = await signRes.json().catch(() => ({}));
+              throw new Error(errBody?.error || `Sign part failed (${signRes.status})`);
+            }
             const signData = await signRes.json();
-            if (!signData?.url) throw new Error('Missing signed R2 part URL');
+            const targetPutUrl = signData?.url || signData?.signedUrl;
+            if (!targetPutUrl) throw new Error('Missing signed R2 part URL');
+
+            const isSameOriginUpload = targetPutUrl.startsWith('/');
 
             uploadedEtag = await new Promise<string>((resolve, reject) => {
               const xhr = new XMLHttpRequest();
               fileXhrs.add(xhr);
               const cleanup = () => fileXhrs.delete(xhr);
 
-              xhr.open('PUT', signData.url);
+              xhr.open('PUT', targetPutUrl);
+              if (isSameOriginUpload) {
+                xhr.setRequestHeader('x-anonymous-user-id', signedAnonId);
+                if (roomAuthHeaders['x-host-token']) xhr.setRequestHeader('x-host-token', roomAuthHeaders['x-host-token']);
+                if (roomAuthHeaders['x-room-token']) xhr.setRequestHeader('x-room-token', roomAuthHeaders['x-room-token']);
+              }
+
               xhr.upload.onprogress = (e) => {
                 if (e.lengthComputable) {
                   partBytesLoaded[idx] = e.loaded;
@@ -1925,7 +1997,21 @@ async function uploadLargeFileDirectToR2(
               xhr.onload = () => {
                 cleanup();
                 if (xhr.status >= 200 && xhr.status < 300) {
-                  const etag = xhr.getResponseHeader('ETag') || xhr.getResponseHeader('etag') || `"part-${partNumber}"`;
+                  let etag = xhr.getResponseHeader('ETag') || xhr.getResponseHeader('etag') || '';
+                  if (!etag && isSameOriginUpload) {
+                    try {
+                      const bodyJson = JSON.parse(xhr.responseText);
+                      etag = bodyJson?.etag || '';
+                    } catch {}
+                  }
+                  if (!isValidRealEtag(etag)) {
+                    reject(
+                      new Error(
+                        'Upload failed: R2 did not expose a valid ETag header. Ensure bucket CORS ExposeHeaders includes ETag.'
+                      )
+                    );
+                    return;
+                  }
                   resolve(etag);
                 } else {
                   reject(new Error(`R2 part PUT failed (${xhr.status})`));
@@ -1947,8 +2033,8 @@ async function uploadLargeFileDirectToR2(
           }
         }
 
-        if (!uploadedEtag) {
-          throw lastErr || new Error(`Failed uploading R2 part ${partNumber}`);
+        if (!uploadedEtag || !isValidRealEtag(uploadedEtag)) {
+          throw lastErr || new Error(`Failed uploading R2 part ${partNumber} with valid ETag`);
         }
         partBytesLoaded[idx] = end - start;
         completedParts.push({ PartNumber: partNumber, ETag: uploadedEtag });
@@ -1959,20 +2045,15 @@ async function uploadLargeFileDirectToR2(
     const workers = Array.from({ length: Math.min(CONCURRENCY, totalParts) }, () => uploadPartWorker());
     await Promise.all(workers);
 
-    const completeRes = await fetch('/api/storage/r2/multipart/complete', {
+    const completeRes = await apiFetch('/api/storage/r2/multipart/complete', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-anonymous-user-id': getStoredAnonymousUserId(),
+        ...roomAuthHeaders,
+        'x-anonymous-user-id': signedAnonId,
       },
       body: JSON.stringify({
-        roomCode: cleanCode,
-        fileId,
-        fileName: file.name,
-        fileSize: file.size,
-        mimeType: file.type || 'application/octet-stream',
-        r2Key,
-        uploadId,
+        sessionId,
         parts: completedParts,
         folderName: uploaderInfo?.folderName,
         uploaderId: uploaderInfo?.id,
@@ -1983,30 +2064,35 @@ async function uploadLargeFileDirectToR2(
     });
 
     if (!completeRes.ok) {
-      throw new Error(`R2 multipart complete failed (${completeRes.status})`);
+      const errBody = await completeRes.json().catch(() => ({}));
+      throw new Error(errBody?.error || `R2 multipart complete failed (${completeRes.status})`);
     }
     const completeData = await completeRes.json();
     onProgress?.(100, file.size, '');
 
     return {
-      id: fileId,
-      name: file.name,
+      id: completeData?.file?.id || serverFileId,
+      name: completeData?.file?.name || file.name,
       folderName: uploaderInfo?.folderName || completeData?.file?.folderName || undefined,
-      size: file.size,
-      type: file.type || 'application/octet-stream',
+      size: completeData?.file?.size || file.size,
+      type: completeData?.file?.type || file.type || 'application/octet-stream',
       category: getFileCategory(file.name, file.type),
-      uploadedAt: Date.now(),
-      downloadUrl: completeData?.file?.downloadUrl || `/api/rooms/${cleanCode}/files/${fileId}/download`,
-      storagePath: `r2:${r2Key}`,
+      uploadedAt: completeData?.file?.uploadedAt || Date.now(),
+      downloadUrl: completeData?.file?.downloadUrl || `/api/rooms/${cleanCode}/files/${encodeURIComponent(serverFileId)}/download`,
+      storagePath: completeData?.file?.storagePath || `r2:${serverFileId}`,
       uploaderId: uploaderInfo?.id || '',
       uploaderName: uploaderInfo?.name || '',
       uploaderColor: uploaderInfo?.color || '',
     };
   } catch (err) {
-    fetch('/api/storage/r2/multipart/abort', {
+    apiFetch('/api/storage/r2/multipart/abort', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ r2Key, uploadId }),
+      headers: {
+        'Content-Type': 'application/json',
+        ...roomAuthHeaders,
+        'x-anonymous-user-id': signedAnonId,
+      },
+      body: JSON.stringify({ sessionId }),
     }).catch(() => {});
     throw err;
   }
@@ -2086,13 +2172,11 @@ export async function uploadFileUniversally(
       })
     : Promise.resolve('');
 
+  completedUploadIds.delete(fileId);
   // Start Cloud Persistence in parallel (Firestore binary chunks for files <= 25MB + Firebase Storage attempt)
-  // This guarantees that receivers on ANY domain, Cloudflare Worker isolate, or mobile device can play and download the file!
+  // Do NOT pass parallel progress callback so it cannot oscillate or prematurely emit 100% against HTTP upload!
   const firestoreChunksPromise = (file.size <= 25 * 1024 * 1024 && !isFirestoreQuotaExhausted())
-    ? uploadChunksToFirestore(cleanCode, file, fileId, (pct, loaded, spd) => {
-        // Report progress if HTTP upload hasn't reported higher yet
-        onProgress?.(Math.min(98, pct), loaded, spd);
-      }).catch((e) => {
+    ? uploadChunksToFirestore(cleanCode, file, fileId).catch((e) => {
         console.warn('Firestore chunk backup notice:', e);
         return 0;
       })
@@ -2187,6 +2271,9 @@ export async function uploadFileUniversally(
       let speedStr = '';
       let smoothedSpeed = 0;
 
+      const signedAnonIdDirect = (await ensureSignedAnonymousUserId()) || getStoredAnonymousUserId();
+      const roomAuthDirect = getRoomAuthHeaders(cleanCode);
+
       const data = await new Promise<any>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         fileXhrs.add(xhr);
@@ -2199,7 +2286,9 @@ export async function uploadFileUniversally(
         }
 
         xhr.open('POST', `/api/rooms/${cleanCode}/upload`);
-        xhr.setRequestHeader('x-anonymous-user-id', getStoredAnonymousUserId());
+        xhr.setRequestHeader('x-anonymous-user-id', signedAnonIdDirect);
+        if (roomAuthDirect['x-host-token']) xhr.setRequestHeader('x-host-token', roomAuthDirect['x-host-token']);
+        if (roomAuthDirect['x-room-token']) xhr.setRequestHeader('x-room-token', roomAuthDirect['x-room-token']);
 
         xhr.upload.onprogress = (e) => {
           if (cancelledUploads.has(fileId)) {
@@ -2353,15 +2442,14 @@ export async function uploadFileUniversally(
     }
     finalDownloadUrl = fbStorageUrl;
   } else if (finalDownloadUrl && finalDownloadUrl.startsWith('/')) {
-    // Preserve relative path in storagePath and qualify downloadUrl if origin is available
+    // Keep same-origin API URLs relative so Firestore & Express match identically (prevents receiver flicker)
     if (!finalStoragePath) {
       finalStoragePath = finalDownloadUrl;
     }
-    if (typeof window !== 'undefined' && window.location?.origin && window.location.origin.startsWith('http')) {
-      finalDownloadUrl = `${window.location.origin}${finalDownloadUrl}`;
-    }
+  } else if (finalDownloadUrl && typeof window !== 'undefined' && finalDownloadUrl.startsWith(window.location.origin + '/api/')) {
+    finalDownloadUrl = finalDownloadUrl.slice(window.location.origin.length);
   } else if (!finalDownloadUrl && (isChunkedInFirestore || inlineDataUrl)) {
-    finalDownloadUrl = `/api/rooms/${cleanCode}/files/${fileId}/download`;
+    finalDownloadUrl = `/api/rooms/${cleanCode}/files/${encodeURIComponent(fileId)}/download`;
   }
 
   if (cancelledUploads.has(fileId)) {
@@ -2371,6 +2459,9 @@ export async function uploadFileUniversally(
   if (!finalDownloadUrl && !isChunkedInFirestore && !inlineDataUrl) {
     throw new Error('Upload failed: server did not provide a download URL.');
   }
+
+  // Mark completed BEFORE writing to Firestore so any in-flight syncInProgressFileToFirestore call cannot revert it!
+  completedUploadIds.add(fileId);
 
   // ONLY after real server & cloud confirmation:
   onProgress?.(100, file.size, '');
@@ -2423,7 +2514,7 @@ export async function uploadFileUniversally(
       thumbnailUrl: fileItem.thumbnailUrl || '',
       downloadUrl: fileItem.downloadUrl || '',
       storagePath: fileItem.storagePath || '',
-      dataUrl: fileItem.dataUrl || '',
+      dataUrl: fileItem.dataUrl && !fileItem.isChunkedInFirestore && fileItem.dataUrl.length <= 250000 ? fileItem.dataUrl : '',
       isChunkedInFirestore: Boolean(fileItem.isChunkedInFirestore),
       chunkCount: Number(fileItem.chunkCount) || 0,
       uploaderId: fileItem.uploaderId || '',
