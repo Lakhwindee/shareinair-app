@@ -7,3 +7,10 @@ directory = "./dist"
 
 [vars]
 NODE_ENV = "production"
+
+# Bind your Cloudflare R2 bucket to enable persistent storage and 10 GB+ multipart uploads.
+# First create the bucket in Cloudflare Dashboard (or run: npx wrangler r2 bucket create shareinair-files),
+# then uncomment the two lines below (or bind "R2_BUCKET" under Worker Settings -> Bindings):
+# [[r2_buckets]]
+# binding = "R2_BUCKET"
+# bucket_name = "shareinair-files"
