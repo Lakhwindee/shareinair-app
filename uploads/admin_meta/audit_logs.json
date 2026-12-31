@@ -1,5 +1,177 @@
 [
   {
+    "id": "log_1798708924414_uf1zf",
+    "timestamp": 1798708924414,
+    "actor": "mod@audit.local",
+    "action": "PRIVILEGE_ESCALATION_BLOCKED",
+    "targetType": "system",
+    "details": "Role \"moderator\" denied access to super-admin endpoint DELETE /api/admin/rooms/SECB44D3",
+    "ipAddress": "127.0.0.1",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924412_ihe2v",
+    "timestamp": 1798708924412,
+    "actor": "mod@audit.local",
+    "action": "ADMIN_LOGIN",
+    "targetType": "user",
+    "targetId": "4681d994-8167-4d51-9e0b-679bca3be872",
+    "details": "Admin logged in successfully (moderator) from IP: 203.0.113.100",
+    "ipAddress": "203.0.113.100",
+    "severity": "info"
+  },
+  {
+    "id": "log_1798708924409_k2emo",
+    "timestamp": 1798708924409,
+    "actor": "manindersinghjudge@gmail.com",
+    "action": "ADMIN_LOGIN_SUCCESS",
+    "targetType": "user",
+    "details": "Admin Super Admin (Owner) (super_admin) authenticated successfully.",
+    "ipAddress": "203.0.113.99",
+    "severity": "info"
+  },
+  {
+    "id": "log_1798708924409_9ifpl",
+    "timestamp": 1798708924409,
+    "actor": "manindersinghjudge@gmail.com",
+    "action": "ADMIN_LOGIN",
+    "targetType": "user",
+    "targetId": "6db301dc-cb91-4076-a694-95c12a7e15d1",
+    "details": "Admin logged in successfully (super_admin) from IP: 203.0.113.99",
+    "ipAddress": "203.0.113.99",
+    "severity": "info"
+  },
+  {
+    "id": "log_1798708924405_9dd11",
+    "timestamp": 1798708924405,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.75 (4 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.75",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924400_78wd0",
+    "timestamp": 1798708924400,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.74 (4 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.74",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924394_27s9g",
+    "timestamp": 1798708924394,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.73 (4 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.73",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924391_htx3c",
+    "timestamp": 1798708924391,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.72 (4 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.72",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924386_9g61y",
+    "timestamp": 1798708924386,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.71 (4 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.71",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924382_2afka",
+    "timestamp": 1798708924382,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.70 (4 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.70",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924374_z9p3v",
+    "timestamp": 1798708924374,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.55 (0 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.55",
+    "severity": "critical"
+  },
+  {
+    "id": "log_1798708924323_3ip11",
+    "timestamp": 1798708924323,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.55 (1 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.55",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924319_hszq6",
+    "timestamp": 1798708924319,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.55 (2 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.55",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924315_d3bzf",
+    "timestamp": 1798708924315,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.55 (3 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.55",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924310_1fy5g",
+    "timestamp": 1798708924310,
+    "actor": "Unknown",
+    "action": "LOGIN_REJECTED",
+    "targetType": "user",
+    "details": "Failed admin login attempt from IP: 203.0.113.55 (4 attempts remaining before lockout)",
+    "ipAddress": "203.0.113.55",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924296_3qt1l",
+    "timestamp": 1798708924296,
+    "actor": "payment-security@shareinair.com",
+    "action": "WEBHOOK_SIGNATURE_REJECTED",
+    "targetType": "system",
+    "targetId": "cashfree_webhook",
+    "details": "Rejected Cashfree webhook: Invalid webhook signature.",
+    "severity": "warning"
+  },
+  {
+    "id": "log_1798708924292_qrkuv",
+    "timestamp": 1798708924292,
+    "actor": "payment-security@shareinair.com",
+    "action": "WEBHOOK_SIGNATURE_REJECTED",
+    "targetType": "system",
+    "targetId": "cashfree_webhook",
+    "details": "Rejected Cashfree webhook: Missing x-webhook-timestamp header.",
+    "severity": "warning"
+  },
+  {
     "id": "log_1798572321851_eml2e",
     "timestamp": 1798572321851,
     "actor": "mod@audit.local",

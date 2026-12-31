@@ -1,11 +1,11 @@
 [
   {
-    "token": "ash_adm_bc074395f8ae8626b610adca8fb97b87ad4dca79b6ad2f6984f3780f77f369d9",
+    "token": "ash_adm_e2135ef6b7111a17f278c56d15864772a01865e696b7fd42018d02def9d9e1e2",
     "adminId": "6db301dc-cb91-4076-a694-95c12a7e15d1",
     "email": "manindersinghjudge@gmail.com",
     "role": "super_admin",
-    "createdAt": 1798572321846,
-    "expiresAt": 1798658721846,
+    "createdAt": 1798708924408,
+    "expiresAt": 1798795324408,
     "ipAddress": "203.0.113.99",
     "userAgent": "node"
   }

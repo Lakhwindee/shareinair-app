@@ -88,9 +88,10 @@ const INLINE_SAFE_MIMES = new Set([
 ]);
 
 const CANONICAL_PLAN_PRICING: Record<string, { monthly: number; annual: number; name: string }> = {
-  pro: { monthly: 799, annual: 7990, name: 'Pro Plan' },
-  business: { monthly: 1999, annual: 19990, name: 'Business Plan' },
-  enterprise: { monthly: 4999, annual: 49990, name: 'Enterprise Plan' },
+  pro: { monthly: 799, annual: 7999, name: 'Pro Plan' },
+  business: { monthly: 2499, annual: 24999, name: 'Business Plan' },
+  agency: { monthly: 6499, annual: 69999, name: 'Agency Plan' },
+  enterprise: { monthly: 16499, annual: 169999, name: 'Enterprise Plan' },
 };
 
 const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
@@ -1739,7 +1740,8 @@ export const onRequest = async (context: any): Promise<Response> => {
 
     const body: any = await request.json().catch(() => ({}));
     const planId = String(body.planId || '').toLowerCase();
-    const billingCycle = String(body.billingCycle || 'monthly').toLowerCase() === 'annual' ? 'annual' : 'monthly';
+    const rawCycle = String(body.billingCycle || 'monthly').toLowerCase();
+    const billingCycle = rawCycle === 'annual' || rawCycle === 'yearly' ? 'annual' : 'monthly';
     const plan = CANONICAL_PLAN_PRICING[planId];
     if (!plan) {
       return jsonResponse(request, env, { success: false, error: 'Invalid subscription plan selected.' }, 400);

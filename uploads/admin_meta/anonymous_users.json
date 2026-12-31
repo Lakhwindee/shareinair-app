@@ -457,5 +457,39 @@
     "abuseFlags": [],
     "ipAddress": "198.51.100.34",
     "userAgent": "node"
+  },
+  {
+    "anonymousUserId": "anon_726eca367a59e79ac417d12a",
+    "createdAt": 1798708924076,
+    "lastActiveAt": 1798708924210,
+    "storageUsedBytes": 46,
+    "storageQuotaBytes": 10737418240,
+    "fileCount": 1,
+    "folderCount": 0,
+    "uploadCount": 1,
+    "downloadCount": 0,
+    "shareCount": 0,
+    "status": "active",
+    "riskScore": 0,
+    "abuseFlags": [],
+    "ipAddress": "198.51.100.11",
+    "userAgent": "node"
+  },
+  {
+    "anonymousUserId": "anon_6d581e06f685f20de635bf8f",
+    "createdAt": 1798708924435,
+    "lastActiveAt": 1798708924435,
+    "storageUsedBytes": 0,
+    "storageQuotaBytes": 10737418240,
+    "fileCount": 0,
+    "folderCount": 0,
+    "uploadCount": 0,
+    "downloadCount": 0,
+    "shareCount": 0,
+    "status": "active",
+    "riskScore": 0,
+    "abuseFlags": [],
+    "ipAddress": "198.51.100.34",
+    "userAgent": "node"
   }
 ]

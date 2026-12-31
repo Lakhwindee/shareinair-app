@@ -183,7 +183,8 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
     amountINR = billingCycle === 'yearly' ? planData.inrYearly : planData.inrMonthly;
   }
 
-  const displayAmount = `$${amountUSD.toLocaleString('en-US', {
+  const displayAmount = `₹${amountINR.toLocaleString('en-IN')}`;
+  const displayUsdRef = `$${amountUSD.toLocaleString('en-US', {
     minimumFractionDigits: amountUSD % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;
@@ -460,7 +461,10 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                     <div className="text-left sm:text-right shrink-0">
                       <div className="text-3xl font-black text-indigo-600">{displayAmount}</div>
                       <div className="text-[11px] text-slate-500 font-semibold mt-0.5">
-                        {isCustomCampaign ? 'One-time total' : billingCycle === 'yearly' ? 'Billed annually' : 'Billed monthly'}
+                        {isCustomCampaign ? 'One-time total' : billingCycle === 'yearly' ? 'Billed annually' : 'Billed monthly'} • INR
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-medium mt-0.5">
+                        ≈ {displayUsdRef} USD
                       </div>
                     </div>
                   </div>

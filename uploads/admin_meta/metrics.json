@@ -1,6 +1,6 @@
 {
-  "totalDownloads": 13,
-  "totalBandwidthBytes": 506,
+  "totalDownloads": 15,
+  "totalBandwidthBytes": 598,
   "fileDownloadCounts": {
     "fileA_1796762105040": 1,
     "fileA_1796762199353": 1,
@@ -9,11 +9,13 @@
     "fileA_1796763566526": 2,
     "fileA_1796763683185": 2,
     "fileA_1796764756602": 2,
-    "fileA_1798572321724": 2
+    "fileA_1798572321724": 2,
+    "fileA_1798708924079": 2
   },
   "hourlyDownloads": {
     "2026-12-08T20": 7,
     "2026-12-08T21": 4,
-    "2026-12-29T19": 2
+    "2026-12-29T19": 2,
+    "2026-12-31T09": 2
   }
 }

@@ -101,9 +101,10 @@ loadOrdersFromDisk();
 // CANONICAL SERVER-SIDE PRICING TABLE (INR)
 // -------------------------------------------------------------
 const PLAN_PRICING: Record<string, { monthly: number; yearly: number; storageGb: number; label: string }> = {
-  pro: { monthly: 749, yearly: 6999, storageGb: 100, label: 'ShareInAir Pro' },
-  business: { monthly: 2499, yearly: 23999, storageGb: 1024, label: 'ShareInAir Business' },
-  enterprise: { monthly: 7999, yearly: 79999, storageGb: 5120, label: 'ShareInAir Enterprise' },
+  pro: { monthly: 799, yearly: 7999, storageGb: 2048, label: 'ShareInAir Pro' },
+  business: { monthly: 2499, yearly: 24999, storageGb: 10240, label: 'ShareInAir Business' },
+  agency: { monthly: 6499, yearly: 69999, storageGb: 51200, label: 'ShareInAir Agency' },
+  enterprise: { monthly: 16499, yearly: 169999, storageGb: 204800, label: 'ShareInAir Enterprise' },
 };
 
 const SUPPORTED_CURRENCIES = new Set(['INR']);
@@ -416,7 +417,8 @@ cashfreeRouter.post('/create-order', createOrderLimiter, async (req, res) => {
     }
 
     const cleanPlanId = String(planId || '').trim().toLowerCase();
-    const cleanCycle: 'monthly' | 'yearly' = billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const rawCycle = String(billingCycle || 'monthly').toLowerCase();
+    const cleanCycle: 'monthly' | 'yearly' = rawCycle === 'yearly' || rawCycle === 'annual' ? 'yearly' : 'monthly';
 
     // Determine authoritative server-side price
     let authoritativeAmount: number;
