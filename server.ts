@@ -4369,7 +4369,7 @@ async function startServer() {
   } else {
     const distPath = fs.existsSync(path.join(process.cwd(), "dist"))
       ? path.join(process.cwd(), "dist")
-      : path.resolve(__dirname);
+      : process.cwd();
 
     app.use(express.static(distPath, { index: false }));
     app.get("*", (_req, res) => {

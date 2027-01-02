@@ -101,10 +101,10 @@ loadOrdersFromDisk();
 // CANONICAL SERVER-SIDE PRICING TABLE (INR)
 // -------------------------------------------------------------
 const PLAN_PRICING: Record<string, { monthly: number; yearly: number; storageGb: number; label: string }> = {
-  pro: { monthly: 799, yearly: 7999, storageGb: 2048, label: 'ShareInAir Pro' },
-  business: { monthly: 2499, yearly: 24999, storageGb: 10240, label: 'ShareInAir Business' },
-  agency: { monthly: 6499, yearly: 69999, storageGb: 51200, label: 'ShareInAir Agency' },
-  enterprise: { monthly: 16499, yearly: 169999, storageGb: 204800, label: 'ShareInAir Enterprise' },
+  pro: { monthly: 937, yearly: 8989, storageGb: 2048, label: 'ShareInAir Pro' },
+  business: { monthly: 2812, yearly: 28114, storageGb: 10240, label: 'ShareInAir Business' },
+  agency: { monthly: 7499, yearly: 78739, storageGb: 51200, label: 'ShareInAir Agency' },
+  enterprise: { monthly: 18749, yearly: 191239, storageGb: 204800, label: 'ShareInAir Enterprise' },
 };
 
 const SUPPORTED_CURRENCIES = new Set(['INR']);

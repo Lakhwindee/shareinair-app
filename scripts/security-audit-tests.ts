@@ -448,8 +448,8 @@ async function runTests() {
     const webhookBody = JSON.stringify({
       type: 'PAYMENT_SUCCESS_WEBHOOK',
       data: {
-        order: { order_id: 'cf_unknown_wh', order_amount: 799, order_currency: 'INR' },
-        payment: { payment_status: 'SUCCESS', payment_amount: 799, payment_currency: 'INR' },
+        order: { order_id: 'cf_unknown_wh', order_amount: 937, order_currency: 'INR' },
+        payment: { payment_status: 'SUCCESS', payment_amount: 937, payment_currency: 'INR' },
       },
     });
     const whNoSig = await fetch(`${baseUrl}/api/payments/cashfree/webhook`, {
@@ -899,7 +899,7 @@ async function runTests() {
         orderId: testOrderId,
         planId: 'pro',
         billingCycle: 'monthly',
-        amount: 799,
+        amount: 937,
         currency: 'INR',
         status: 'PENDING',
         credited: false,
@@ -931,25 +931,25 @@ async function runTests() {
       });
     };
 
-    // 1) Wrong amount (1 INR instead of 799) must NOT credit
+    // 1) Wrong amount (1 INR instead of 937) must NOT credit
     await sendSignedWebhook(1, 'INR');
     const afterWrongAmt = JSON.parse(await (await workerR2.get(`_meta/orders/${testOrderId}.json`))!.text());
 
     // 2) Wrong currency (USD instead of INR) must NOT credit
-    await sendSignedWebhook(799, 'USD');
+    await sendSignedWebhook(937, 'USD');
     const afterWrongCur = JSON.parse(await (await workerR2.get(`_meta/orders/${testOrderId}.json`))!.text());
 
     // 3) Replay with 20-minute-old timestamp must be rejected with 401
-    const oldTsRes = await sendSignedWebhook(799, 'INR', String(Date.now() - 20 * 60 * 1000));
+    const oldTsRes = await sendSignedWebhook(937, 'INR', String(Date.now() - 20 * 60 * 1000));
 
     // 4) Exact amount & currency credits once
-    await sendSignedWebhook(799, 'INR');
+    await sendSignedWebhook(937, 'INR');
     const afterValid = JSON.parse(await (await workerR2.get(`_meta/orders/${testOrderId}.json`))!.text());
     const creditedUpdatedAt = afterValid.updatedAt;
 
     // 5) Duplicate webhook replay must be idempotent (updatedAt unchanged, no re-crediting)
     await new Promise((r) => setTimeout(r, 15));
-    await sendSignedWebhook(799, 'INR');
+    await sendSignedWebhook(937, 'INR');
     const afterDuplicate = JSON.parse(await (await workerR2.get(`_meta/orders/${testOrderId}.json`))!.text());
 
     const t18Pass =

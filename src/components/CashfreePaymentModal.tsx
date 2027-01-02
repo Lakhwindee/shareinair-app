@@ -50,41 +50,43 @@ interface CashfreePaymentModalProps {
   onShowToast: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
+const USD_TO_INR_RATE = 93.75;
+
 const PLAN_INFO: Record<string, { name: string; storage: string; inrMonthly: number; inrYearly: number; usdMonthly: number; usdYearly: number; tag: string }> = {
   pro: {
     name: 'Pro',
     storage: '2 TB Cloud Storage',
-    inrMonthly: 799,
-    inrYearly: 7999,
+    inrMonthly: 937,
+    inrYearly: 8989,
     usdMonthly: 9.99,
-    usdYearly: 95.0,
+    usdYearly: 95.88,
     tag: '14-day room retention • 2 TB secure cloud storage',
   },
   business: {
     name: 'Business',
     storage: '10 TB Cloud Storage',
-    inrMonthly: 2499,
-    inrYearly: 24999,
+    inrMonthly: 2812,
+    inrYearly: 28114,
     usdMonthly: 29.99,
-    usdYearly: 299.0,
+    usdYearly: 299.88,
     tag: '30-day room retention • 10 TB shared workspace',
   },
   agency: {
     name: 'Agency',
     storage: '50 TB Cloud Storage',
-    inrMonthly: 6499,
-    inrYearly: 69999,
+    inrMonthly: 7499,
+    inrYearly: 78739,
     usdMonthly: 79.99,
-    usdYearly: 839.0,
+    usdYearly: 839.88,
     tag: '60-day room retention • 50 TB high-capacity workspace',
   },
   enterprise: {
     name: 'Enterprise',
     storage: '200 TB Cloud Storage',
-    inrMonthly: 16499,
-    inrYearly: 169999,
+    inrMonthly: 18749,
+    inrYearly: 191239,
     usdMonthly: 199.99,
-    usdYearly: 1999.0,
+    usdYearly: 2039.88,
     tag: '90-day room retention • 200 TB enterprise cloud storage',
   },
 };
@@ -177,7 +179,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
   let amountINR = 799;
   if (isCustomCampaign) {
     amountUSD = Math.max(1, Math.round(customAmount * 100) / 100);
-    amountINR = Math.max(10, Math.round(amountUSD * 86.5));
+    amountINR = Math.max(10, Math.round(amountUSD * USD_TO_INR_RATE));
   } else {
     amountUSD = billingCycle === 'yearly' ? planData.usdYearly : planData.usdMonthly;
     amountINR = billingCycle === 'yearly' ? planData.inrYearly : planData.inrMonthly;
@@ -464,7 +466,7 @@ export const CashfreePaymentModal: React.FC<CashfreePaymentModalProps> = ({
                         {isCustomCampaign ? 'One-time total' : billingCycle === 'yearly' ? 'Billed annually' : 'Billed monthly'} • INR
                       </div>
                       <div className="text-[10px] text-slate-400 font-medium mt-0.5">
-                        ≈ {displayUsdRef} USD
+                        ≈ {displayUsdRef} USD (1 USD = ₹{USD_TO_INR_RATE})
                       </div>
                     </div>
                   </div>

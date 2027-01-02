@@ -88,10 +88,10 @@ const INLINE_SAFE_MIMES = new Set([
 ]);
 
 const CANONICAL_PLAN_PRICING: Record<string, { monthly: number; annual: number; name: string }> = {
-  pro: { monthly: 799, annual: 7999, name: 'Pro Plan' },
-  business: { monthly: 2499, annual: 24999, name: 'Business Plan' },
-  agency: { monthly: 6499, annual: 69999, name: 'Agency Plan' },
-  enterprise: { monthly: 16499, annual: 169999, name: 'Enterprise Plan' },
+  pro: { monthly: 937, annual: 8989, name: 'Pro Plan' },
+  business: { monthly: 2812, annual: 28114, name: 'Business Plan' },
+  agency: { monthly: 7499, annual: 78739, name: 'Agency Plan' },
+  enterprise: { monthly: 18749, annual: 191239, name: 'Enterprise Plan' },
 };
 
 const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
@@ -874,7 +874,7 @@ export const onRequest = async (context: any): Promise<Response> => {
             return jsonResponse(request, env, { error: 'This room session has ended.', code, isEnded: true }, 410);
           }
           if (room.isPasswordProtected && room.roomPasswordHash) {
-            const suppliedPwd = String(body.roomPassword || request.headers.get('x-room-password') || '');
+            const suppliedPwd = String(body.roomPassword || body.password || request.headers.get('x-room-password') || '');
             const tokenOk = await verifyRoomAccessToken(env, room, request.headers.get('x-room-token'));
             const hostOk = await verifyHostToken(env, room, request.headers.get('x-host-token'));
             if (!hostOk && !tokenOk && !(await verifyPassword(suppliedPwd, room.roomPasswordHash))) {

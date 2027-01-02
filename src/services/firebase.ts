@@ -904,13 +904,15 @@ export async function getRoomFromFirestore(code: string): Promise<Room | null> {
 export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
   const cleanCode = room.code.trim().toUpperCase();
 
+  let deletedIds: string[] = [];
+  try {
+    const raw = typeof window !== 'undefined' ? localStorage.getItem('airshare_deleted_files_' + cleanCode) : null;
+    if (raw) deletedIds = JSON.parse(raw);
+  } catch {}
+  const deletedIdsSet = new Set(deletedIds);
+
   // Always sync to Express server API for instant multi-client sync
   try {
-    let deletedIds: string[] = [];
-    try {
-      const raw = typeof window !== 'undefined' ? localStorage.getItem('airshare_deleted_files_' + cleanCode) : null;
-      if (raw) deletedIds = JSON.parse(raw);
-    } catch {}
 
     const hostUserId = auth.currentUser?.uid || room.hostUserId;
     const hostEmail = auth.currentUser?.email || room.hostEmail;
@@ -943,6 +945,14 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
   if (isFirestoreQuotaExhausted()) return;
   try {
     const roomDocRef = doc(db, 'rooms', cleanCode);
+    const existingSnap = await Promise.race([
+      getDocFromServer(roomDocRef),
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3000)),
+    ])
+      .catch(() => getDoc(roomDocRef).catch(() => null));
+
+    const existingData = existingSnap && existingSnap.exists() ? existingSnap.data() : null;
+    const currentUid = auth.currentUser?.uid || '';
 
     // Authoritative members list from room state (pruning departed members)
     const finalMembers = (room.members || []).map((m: any) => ({
@@ -954,57 +964,104 @@ export async function createOrUpdateRoomInFirestore(room: Room): Promise<void> {
       canUpload: m?.canUpload !== false,
     }));
 
-    const updatePayload: Record<string, any> = {
-      code: cleanCode,
-      roomName: room.roomName || `Room #${cleanCode}`,
-      isPaused: Boolean(room.isPaused),
-      isEnded: false,
-      isPasswordProtected: Boolean(room.isPasswordProtected),
-      customBranding: room.customBranding || null,
-      hostId: room.hostId || '',
-      hostName: room.hostName || '',
-      hostEmail: auth.currentUser?.email || room.hostEmail || '',
-      members: finalMembers,
-      createdAt: room.createdAt || Date.now(),
-      updatedAt: Date.now(),
-      files: (room.files || []).map((f) => {
-        const isReady = Boolean(f.downloadUrl || f.dataUrl || f.isChunkedInFirestore || Number(f.uploadProgress) >= 100);
-        const normalizedUploading = !isReady && Boolean(f.isUploading);
-        return {
-          id: f.id,
-          name: f.name || 'File',
-          folderName: f.folderName || '',
-          size: Number(f.size) || 0,
-          type: f.type || 'application/octet-stream',
-          category: f.category || getFileCategory(f.name || '', f.type || ''),
-          uploadedAt: f.uploadedAt || Date.now(),
-          downloadUrl: f.downloadUrl || '',
-          storagePath: f.storagePath || '',
-          thumbnailUrl: f.thumbnailUrl || '',
-          isUploading: normalizedUploading,
-          uploadProgress: normalizedUploading ? Number(f.uploadProgress ?? 0) : 100,
-          uploadedBytes: normalizedUploading ? Number(f.uploadedBytes ?? 0) : Number(f.size || 0),
-          uploadSpeed: normalizedUploading ? (f.uploadSpeed || '') : '',
-          error: f.error || '',
-          isChunkedInFirestore: Boolean(f.isChunkedInFirestore),
-          chunkCount: Number(f.chunkCount) || 0,
-          uploaderId: f.uploaderId || '',
-          uploaderName: f.uploaderName || '',
-          uploaderColor: f.uploaderColor || '',
-          dataUrl: f.dataUrl ? (f.dataUrl.length > 250000 || f.isChunkedInFirestore ? '' : f.dataUrl) : '',
-        };
-      }),
+    const normalizeFsFile = (f: any) => {
+      const isReady = Boolean(f?.downloadUrl || f?.url || f?.dataUrl || f?.isChunkedInFirestore || Number(f?.uploadProgress) >= 100);
+      const normalizedUploading = !isReady && Boolean(f?.isUploading);
+      return {
+        id: f.id,
+        name: f.name || 'File',
+        folderName: f.folderName || '',
+        size: Number(f.size) || 0,
+        type: f.type || 'application/octet-stream',
+        category: f.category || getFileCategory(f.name || '', f.type || ''),
+        uploadedAt: f.uploadedAt || Date.now(),
+        downloadUrl: f.downloadUrl || f.url || '',
+        storagePath: f.storagePath || '',
+        thumbnailUrl: f.thumbnailUrl || '',
+        isUploading: normalizedUploading,
+        uploadProgress: normalizedUploading ? Number(f.uploadProgress ?? 0) : 100,
+        uploadedBytes: normalizedUploading ? Number(f.uploadedBytes ?? 0) : Number(f.size || 0),
+        uploadSpeed: normalizedUploading ? (f.uploadSpeed || '') : '',
+        error: f.error || '',
+        isChunkedInFirestore: Boolean(f.isChunkedInFirestore),
+        chunkCount: Number(f.chunkCount) || 0,
+        uploaderId: f.uploaderId || '',
+        uploaderName: f.uploaderName || '',
+        uploaderColor: f.uploaderColor || '',
+        dataUrl: f.dataUrl ? (f.dataUrl.length > 250000 || f.isChunkedInFirestore ? '' : f.dataUrl) : '',
+      };
     };
 
-    if (auth.currentUser?.uid) {
-      updatePayload.hostUserId = auth.currentUser.uid;
+    // Merge incoming files with existing Firestore files so concurrent uploads are never wiped
+    const mergedFilesList: any[] = [];
+    const seenIds = new Set<string>();
+    const existingFiles: any[] = Array.isArray(existingData?.files) ? existingData.files : [];
+    for (const f of room.files || []) {
+      if (!f?.id) continue;
+      seenIds.add(f.id);
+      mergedFilesList.push(normalizeFsFile(f));
+    }
+    for (const ef of existingFiles) {
+      if (!ef?.id || seenIds.has(ef.id) || deletedIdsSet.has(ef.id)) continue;
+      seenIds.add(ef.id);
+      mergedFilesList.push(normalizeFsFile(ef));
     }
 
-    if (room.allowMemberUploads !== undefined) {
-      updatePayload.allowMemberUploads = Boolean(room.allowMemberUploads);
-    }
+    if (existingData) {
+      // Never mutate immutable fields (createdAt, non-empty hostId, existing hostUserId)
+      const isOwnerOrAnonRoom = !existingData.hostUserId || existingData.hostUserId === currentUid;
+      const updatePayload: Record<string, any> = {
+        code: cleanCode,
+        updatedAt: Date.now(),
+        members: finalMembers,
+      };
 
-    await setDoc(roomDocRef, updatePayload, { merge: true });
+      if (room.files !== undefined) {
+        updatePayload.files = mergedFilesList;
+      }
+
+      if (!existingData.hostUserId && currentUid) {
+        updatePayload.hostUserId = currentUid;
+        updatePayload.hostEmail = auth.currentUser?.email || room.hostEmail || '';
+      }
+
+      if (!existingData.hostId && room.hostId) {
+        updatePayload.hostId = room.hostId;
+      }
+
+      if (isOwnerOrAnonRoom) {
+        if (room.roomName) updatePayload.roomName = room.roomName;
+        if (room.isPaused !== undefined) updatePayload.isPaused = Boolean(room.isPaused);
+        if (room.isPasswordProtected !== undefined) updatePayload.isPasswordProtected = Boolean(room.isPasswordProtected);
+        if (room.customBranding !== undefined) updatePayload.customBranding = room.customBranding || null;
+        if (room.allowMemberUploads !== undefined) updatePayload.allowMemberUploads = Boolean(room.allowMemberUploads);
+      }
+
+      await updateDoc(roomDocRef, updatePayload);
+    } else {
+      const createPayload: Record<string, any> = {
+        code: cleanCode,
+        roomName: room.roomName || `Room #${cleanCode}`,
+        isPaused: Boolean(room.isPaused),
+        isEnded: false,
+        isPasswordProtected: Boolean(room.isPasswordProtected),
+        customBranding: room.customBranding || null,
+        hostId: room.hostId || '',
+        hostName: room.hostName || '',
+        hostEmail: auth.currentUser?.email || room.hostEmail || '',
+        members: finalMembers,
+        createdAt: room.createdAt || Date.now(),
+        updatedAt: Date.now(),
+        files: mergedFilesList,
+      };
+      if (currentUid) {
+        createPayload.hostUserId = currentUid;
+      }
+      if (room.allowMemberUploads !== undefined) {
+        createPayload.allowMemberUploads = Boolean(room.allowMemberUploads);
+      }
+      await setDoc(roomDocRef, createPayload, { merge: true });
+    }
   } catch (error: any) {
     handleFirestoreError(error, OperationType.WRITE, `rooms/${cleanCode}`);
   }
@@ -2495,13 +2552,16 @@ export async function uploadFileUniversally(
   };
 
   // Sync completed metadata to Firestore so receivers immediately get isChunkedInFirestore, chunkCount, downloadUrl, and dataUrl!
-  try {
+  // Use updateDoc with ONLY { files, updatedAt } on existing rooms so host-only rule checks (isPaused/isEnded) never block file sync!
+  const syncCompletedFileToFirestore = async (attempt = 1): Promise<void> => {
     const roomDocRef = doc(db, 'rooms', cleanCode);
-    const roomSnap = await getDoc(roomDocRef).catch(() => null);
-    let currentFiles: any[] = [];
-    if (roomSnap && roomSnap.exists()) {
-      currentFiles = roomSnap.data().files || [];
-    }
+    const roomSnap = await Promise.race([
+      getDocFromServer(roomDocRef),
+      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3000)),
+    ]).catch(() => getDoc(roomDocRef).catch(() => null));
+
+    const existingExists = Boolean(roomSnap && roomSnap.exists());
+    const currentFiles: any[] = existingExists ? (roomSnap.data().files || []) : [];
 
     const cleanItem = {
       id: fileItem.id,
@@ -2547,19 +2607,41 @@ export async function uploadFileUniversally(
       updatedFiles = [...currentFiles, cleanItem];
     }
 
-    await setDoc(
-      roomDocRef,
-      {
-        code: cleanCode,
-        isPaused: false,
-        isEnded: false,
-        updatedAt: Date.now(),
-        files: updatedFiles,
-      },
-      { merge: true }
-    );
-  } catch (fsSyncErr) {
-    console.warn('Failed to sync file metadata to Firestore room doc:', fsSyncErr);
+    try {
+      if (existingExists) {
+        await updateDoc(roomDocRef, {
+          files: updatedFiles,
+          updatedAt: Date.now(),
+        });
+      } else {
+        const createDoc: Record<string, any> = {
+          code: cleanCode,
+          roomName: `Room #${cleanCode}`,
+          isPaused: false,
+          isEnded: false,
+          allowMemberUploads: true,
+          hostId: uploaderInfo?.id || 'host',
+          hostName: uploaderInfo?.name || 'Host',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          files: updatedFiles,
+        };
+        if (auth.currentUser?.uid) {
+          createDoc.hostUserId = auth.currentUser.uid;
+        }
+        await setDoc(roomDocRef, createDoc, { merge: true });
+      }
+    } catch (fsSyncErr: any) {
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 400));
+        return syncCompletedFileToFirestore(attempt + 1);
+      }
+      console.error('Failed to sync file metadata to Firestore room doc:', fsSyncErr);
+    }
+  };
+
+  if (!isFirestoreQuotaExhausted()) {
+    await syncCompletedFileToFirestore().catch(() => {});
   }
 
   return fileItem;
